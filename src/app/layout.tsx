@@ -26,6 +26,7 @@ export const metadata: Metadata = {
   title: "VIP Berber Online Randevu",
   description:
     "VIP berber ve kuaför salonları için hızlı ve güvenli online randevu sistemi.",
+  manifest: "/manifest.json?v=2",
   applicationName: "VIP Randevu",
   appleWebApp: {
     capable: true,
@@ -139,6 +140,7 @@ export default function RootLayout({
                       var slug = lockedShopId || (s && s.shopSlug);
                       if (slug) target = '/admin?shop=' + encodeURIComponent(slug);
                     } catch(e) {}
+                    document.documentElement.style.backgroundColor = '#0d0a08';
                     document.documentElement.style.visibility = 'hidden';
                     location.replace(target);
                   }
