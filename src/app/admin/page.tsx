@@ -254,8 +254,14 @@ export default function AdminDashboardPage() {
   const [shopIbanInput, setShopIbanInput] = useState<string>("");
   const [shopDepositInput, setShopDepositInput] = useState<number>(100);
   const [shopLogoUrlInput, setShopLogoUrlInput] = useState<string>("");
+  const [openTimeInput, setOpenTimeInput] = useState<string>("09:00");
+  const [closeTimeInput, setCloseTimeInput] = useState<string>("21:00");
   const [reminderMinutesInput, setReminderMinutesInput] = useState<number>(30);
   const [reminderTemplateInput, setReminderTemplateInput] = useState<string>("");
+  const [isSavingSchedule, setIsSavingSchedule] = useState<boolean>(false);
+  const [scheduleSavedSuccess, setScheduleSavedSuccess] = useState<boolean>(false);
+  const [isSavingReminder, setIsSavingReminder] = useState<boolean>(false);
+  const [reminderSavedSuccess, setReminderSavedSuccess] = useState<boolean>(false);
   const [isCopiedShopUrl, setIsCopiedShopUrl] = useState<boolean>(false);
 
   // ⛔ Saat Kapat / Mola Ekle Modalı State
@@ -285,6 +291,8 @@ export default function AdminDashboardPage() {
       setShopIbanInput(currentShop.iban || "TR33 0006 2000 0001 2345 6789 01");
       setShopDepositInput(currentShop.depositAmount || 100);
       setShopLogoUrlInput(currentShop.logo_url || "");
+      setOpenTimeInput(currentShop.shopSettings?.openTime || "09:00");
+      setCloseTimeInput(currentShop.shopSettings?.closeTime || "21:00");
       setReminderMinutesInput(resolveShopReminderMinutes(currentShop));
       setReminderTemplateInput(resolveShopReminderTemplate(currentShop));
     }
@@ -298,18 +306,45 @@ export default function AdminDashboardPage() {
     currentShop?.iban,
     currentShop?.depositAmount,
     currentShop?.logo_url,
+    currentShop?.shopSettings?.openTime,
+    currentShop?.shopSettings?.closeTime,
     currentShop?.reminderMinutes,
     currentShop?.reminderTemplate,
     currentShop?.shopSettings?.reminderMinutes,
     currentShop?.shopSettings?.reminderTemplate,
   ]);
 
+  const handleSaveScheduleSettings = () => {
+    if (isSavingSchedule) return;
+    setIsSavingSchedule(true);
+    updateShopSettings({
+      openTime: openTimeInput,
+      closeTime: closeTimeInput,
+      reminderMinutes: reminderMinutesInput,
+    });
+    setScheduleSavedSuccess(true);
+    triggerToast(
+      "Saat Ayarları Kaydedildi",
+      `Çalışma saatleri (${openTimeInput} - ${closeTimeInput}) ve hatırlatma süresi güncellendi.`,
+      "success"
+    );
+    setTimeout(() => {
+      setIsSavingSchedule(false);
+    }, 600);
+    setTimeout(() => {
+      setScheduleSavedSuccess(false);
+    }, 2800);
+  };
+
   const handleSaveReminderSettings = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (isSavingReminder) return;
+    setIsSavingReminder(true);
     updateShopSettings({
       reminderMinutes: reminderMinutesInput,
       reminderTemplate: reminderTemplateInput,
     });
+    setReminderSavedSuccess(true);
     triggerToast(
       "WhatsApp Hatırlatma Ayarları Kaydedildi",
       reminderMinutesInput === 0
@@ -317,6 +352,12 @@ export default function AdminDashboardPage() {
         : `Randevuya ${reminderMinutesInput} dk kala otomatik WhatsApp hatırlatması gönderilecek.`,
       "whatsapp"
     );
+    setTimeout(() => {
+      setIsSavingReminder(false);
+    }, 600);
+    setTimeout(() => {
+      setReminderSavedSuccess(false);
+    }, 2800);
   };
 
   const handleSaveShopInfo = (e: React.FormEvent) => {
@@ -4339,13 +4380,23 @@ export default function AdminDashboardPage() {
                       </div>
                     </div>
 
-                    <div className="flex justify-end pt-1">
+                    <div className="flex flex-wrap items-center justify-end gap-3 pt-1">
+                      {reminderSavedSuccess && (
+                        <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
+                          Kaydedildi ✓
+                        </span>
+                      )}
                       <button
                         type="submit"
-                        className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-5 py-2.5 text-xs font-extrabold text-white shadow-md shadow-emerald-600/20 transition active:scale-95 cursor-pointer"
+                        disabled={isSavingReminder}
+                        className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-5 py-2.5 text-xs font-extrabold text-white shadow-md shadow-emerald-600/20 transition active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
                       >
                         <Save className="h-4 w-4" />
-                        <span>Hatırlatma Ayarlarını Kaydet</span>
+                        <span>
+                          {isSavingReminder
+                            ? "Kaydediliyor..."
+                            : "Hatırlatma Ayarlarını Kaydet"}
+                        </span>
                       </button>
                     </div>
                   </form>
@@ -5133,10 +5184,11 @@ export default function AdminDashboardPage() {
                         Açılış
                       </label>
                       <select
-                        value={shopSettings.openTime}
-                        onChange={(e) =>
-                          updateShopSettings({ openTime: e.target.value })
-                        }
+                        value={openTimeInput}
+                        onChange={(e) => {
+                          setOpenTimeInput(e.target.value);
+                          setScheduleSavedSuccess(false);
+                        }}
                         className="w-full rounded-xl border border-stone-300 dark:border-white/15 bg-white dark:bg-[#101012] px-3 py-2.5 text-sm font-bold text-stone-900 dark:text-[#fdf8f5]"
                       >
                         {[
@@ -5167,10 +5219,11 @@ export default function AdminDashboardPage() {
                         Kapanış
                       </label>
                       <select
-                        value={shopSettings.closeTime}
-                        onChange={(e) =>
-                          updateShopSettings({ closeTime: e.target.value })
-                        }
+                        value={closeTimeInput}
+                        onChange={(e) => {
+                          setCloseTimeInput(e.target.value);
+                          setScheduleSavedSuccess(false);
+                        }}
                         className="w-full rounded-xl border border-stone-300 dark:border-white/15 bg-white dark:bg-[#101012] px-3 py-2.5 text-sm font-bold text-stone-900 dark:text-[#fdf8f5]"
                       >
                         {[
@@ -5255,18 +5308,8 @@ export default function AdminDashboardPage() {
                     <select
                       value={reminderMinutesInput}
                       onChange={(e) => {
-                        const nextMin = Number(e.target.value);
-                        setReminderMinutesInput(nextMin);
-                        updateShopSettings({ reminderMinutes: nextMin });
-                        triggerToast(
-                          nextMin === 0
-                            ? "Otomatik Hatırlatma Kapatıldı"
-                            : `Hatırlatma Süresi: ${nextMin} Dk`,
-                          nextMin === 0
-                            ? "Otomatik WhatsApp hatırlatması durduruldu."
-                            : `Randevudan ${nextMin} dakika önce otomatik WhatsApp mesajı gönderilecek.`,
-                          "whatsapp"
-                        );
+                        setReminderMinutesInput(Number(e.target.value));
+                        setScheduleSavedSuccess(false);
                       }}
                       className="rounded-xl border border-stone-300 dark:border-white/15 bg-white dark:bg-[#101012] px-3.5 py-2.5 text-xs font-black text-stone-900 dark:text-[#fdf8f5]"
                     >
@@ -5277,6 +5320,26 @@ export default function AdminDashboardPage() {
                       ))}
                     </select>
                   </div>
+                </div>
+
+                {/* 💾 SAAT VE HATIRLATMA AYARLARINI KAYDET BUTONU */}
+                <div className="flex flex-wrap items-center justify-end gap-3 rounded-2xl border border-amber-500/30 dark:border-[#dfc39e]/30 bg-amber-50/50 dark:bg-[#141416] px-4 py-3 shadow-sm">
+                  {scheduleSavedSuccess && (
+                    <span className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
+                      Kaydedildi ✓
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    disabled={isSavingSchedule}
+                    onClick={handleSaveScheduleSettings}
+                    className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#d4af7a] via-[#e5cbb0] to-[#c69d65] px-5 py-2.5 text-xs font-extrabold text-[#1a110b] shadow-lg shadow-[#dfc39e]/25 transition hover:brightness-110 active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    <Save className="h-4 w-4" />
+                    <span>
+                      {isSavingSchedule ? "Kaydediliyor..." : "Saatleri Kaydet"}
+                    </span>
+                  </button>
                 </div>
 
                 <div className="rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] p-4">
