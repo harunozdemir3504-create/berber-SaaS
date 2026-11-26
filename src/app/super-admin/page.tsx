@@ -103,7 +103,7 @@ export default function SuperAdminPage() {
   const [editingEndDateValue, setEditingEndDateValue] = useState<string>("");
 
   // Evolution API WhatsApp Yönetimi & Hatırlatma Ayarları State (SADECE SUPER ADMIN)
-  const [wpPhoneDrafts, setWpPhoneDrafts] = useState<Record<string, string>>({});
+  const [waPhones, setWaPhones] = useState<Record<string, string>>({});
   const [pairingCodesByShop, setPairingCodesByShop] = useState<Record<string, string>>({});
   const [wpLoadingAction, setWpLoadingAction] = useState<
     Record<string, "connect" | "status" | "disconnect" | null>
@@ -1152,16 +1152,13 @@ export default function SuperAdminPage() {
                       const isWaConnected = Boolean(
                         shop.whatsappEnabled === true && savedInstanceName
                       );
-                      const savedWaPhone = String(
-                        shop.whatsappPhone ??
-                          shop.shopSettings?.whatsappPhone ??
-                          shop.phone ??
-                          ""
-                      );
+                      const shopWaKey = shop.id || shop.slug;
                       const currentWaPhoneInput =
-                        wpPhoneDrafts[shop.slug] !== undefined
-                          ? wpPhoneDrafts[shop.slug]
-                          : savedWaPhone;
+                        waPhones[shopWaKey] ??
+                        shop.whatsappPhone ??
+                        shop.shopSettings?.whatsappPhone ??
+                        shop.phone ??
+                        "";
                       const activePairingCode = pairingCodesByShop[shop.slug] || "";
                       const loadingState = wpLoadingAction[shop.slug] || null;
 
@@ -1408,15 +1405,17 @@ export default function SuperAdminPage() {
 
                             <div className="flex flex-wrap items-center gap-2">
                               <input
-                                type="tel"
+                                type="text"
+                                inputMode="tel"
                                 value={currentWaPhoneInput}
                                 onChange={(e) => {
                                   const val = e.target.value;
-                                  setWpPhoneDrafts((prev) => ({
+                                  setWaPhones((prev) => ({
                                     ...prev,
-                                    [shop.slug]: val,
+                                    [shopWaKey]: val,
                                   }));
                                 }}
+                                onClick={(e) => e.stopPropagation()}
                                 placeholder="905xxxxxxxxx"
                                 className="w-full sm:w-44 rounded-xl border border-teal-500/35 bg-[#0a100f] px-3 py-1.5 font-mono text-xs font-bold text-[#fdf8f5] placeholder:text-stone-500 outline-none focus:border-teal-400"
                               />
