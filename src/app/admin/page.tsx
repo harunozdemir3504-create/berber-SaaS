@@ -259,18 +259,14 @@ export default function AdminDashboardPage() {
   const [openTimeInput, setOpenTimeInput] = useState<string>("09:00");
   const [closeTimeInput, setCloseTimeInput] = useState<string>("21:00");
   const [reminderMinutesInput, setReminderMinutesInput] = useState<number>(30);
-  const [reminderTemplateDraft, setReminderTemplateDraft] = useState<
-    string | undefined
-  >(undefined);
-  const [bookingConfirmationTemplateDraft, setBookingConfirmationTemplateDraft] =
-    useState<string | undefined>(undefined);
+  const [reminderTemplateDraft, setReminderTemplateDraft] = useState<string>("");
+  const [confirmationTemplateDraft, setConfirmationTemplateDraft] =
+    useState<string>("");
+  const initializedTemplateShopRef = useRef<string | null>(null);
   const [isSavingSchedule, setIsSavingSchedule] = useState<boolean>(false);
   const [scheduleSavedSuccess, setScheduleSavedSuccess] = useState<boolean>(false);
   const [isSavingReminder, setIsSavingReminder] = useState<boolean>(false);
   const [reminderSavedSuccess, setReminderSavedSuccess] = useState<boolean>(false);
-  const [isSavingConfirmTpl, setIsSavingConfirmTpl] = useState<boolean>(false);
-  const [confirmTplSavedSuccess, setConfirmTplSavedSuccess] =
-    useState<boolean>(false);
   const [isCopiedShopUrl, setIsCopiedShopUrl] = useState<boolean>(false);
 
   // ⛔ Saat Kapat / Mola Ekle Modalı State
@@ -320,40 +316,49 @@ export default function AdminDashboardPage() {
     currentShop?.shopSettings?.reminderMinutes,
   ]);
 
-  // Şablon taslaklarını yalnızca aktif dükkan (id/slug) değiştiğinde sıfırla;
-  // bulut senkronizasyonu veya polling sırasında kullanıcının yazdığı metni ASLA ezme.
+  // Mesaj şablonu taslaklarını SADECE dükkan ilk yüklendiğinde veya aktif dükkan (id/slug) değiştiğinde doldur.
+  // Polling / Supabase senkronizasyonu tetiklendiğinde kullanıcının yazdığı taslak state'i KESİNLİKLE ezmez.
   useEffect(() => {
-    setReminderTemplateDraft(undefined);
-    setBookingConfirmationTemplateDraft(undefined);
-  }, [currentShop?.id, currentShop?.slug]);
+    if (!hydrated || !currentShop) return;
+    const shopKey = currentShop.id || currentShop.slug;
+    if (!shopKey || initializedTemplateShopRef.current === shopKey) return;
 
-  const reminderTemplateValue =
-    reminderTemplateDraft ?? resolveShopReminderTemplate(currentShop) ?? "";
-  const bookingConfirmationTemplateValue =
-    bookingConfirmationTemplateDraft ??
-    resolveShopBookingConfirmationTemplate(currentShop) ??
-    "";
+    initializedTemplateShopRef.current = shopKey;
+    const savedReminderTpl = resolveShopReminderTemplate(currentShop);
+    const savedConfirmTpl = resolveShopBookingConfirmationTemplate(currentShop);
 
-  const handleSaveBookingConfirmationTemplate = (e?: React.FormEvent) => {
+    setReminderTemplateDraft(
+      savedReminderTpl.trim() !== ""
+        ? savedReminderTpl
+        : DEFAULT_REMINDER_TEMPLATE
+    );
+    setConfirmationTemplateDraft(
+      savedConfirmTpl.trim() !== ""
+        ? savedConfirmTpl
+        : DEFAULT_BOOKING_CONFIRMATION_TEMPLATE
+    );
+  }, [hydrated, currentShop]);
+
+  const handleSaveMessageSettings = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (isSavingConfirmTpl) return;
-    setIsSavingConfirmTpl(true);
+    if (isSavingReminder) return;
+    setIsSavingReminder(true);
     updateShopSettings({
-      bookingConfirmationTemplate: bookingConfirmationTemplateValue,
+      reminderMinutes: reminderMinutesInput,
+      reminderTemplate: reminderTemplateDraft,
+      bookingConfirmationTemplate: confirmationTemplateDraft,
     });
-    setConfirmTplSavedSuccess(true);
+    setReminderSavedSuccess(true);
     triggerToast(
-      "Onay Mesajı Şablonu Kaydedildi",
-      bookingConfirmationTemplateValue.trim()
-        ? "İlk randevu onay mesajı özel şablonunuzla gönderilecek."
-        : "Şablon boş bırakıldığı için varsayılan onay mesajı kullanılacak.",
+      "Mesaj Ayarları Kaydedildi",
+      "Randevu onay mesajı ve hatırlatma mesajı şablonlarınız kalıcı olarak güncellendi.",
       "whatsapp"
     );
     setTimeout(() => {
-      setIsSavingConfirmTpl(false);
+      setIsSavingReminder(false);
     }, 600);
     setTimeout(() => {
-      setConfirmTplSavedSuccess(false);
+      setReminderSavedSuccess(false);
     }, 2800);
   };
 
@@ -364,11 +369,13 @@ export default function AdminDashboardPage() {
       openTime: openTimeInput,
       closeTime: closeTimeInput,
       reminderMinutes: reminderMinutesInput,
+      reminderTemplate: reminderTemplateDraft,
+      bookingConfirmationTemplate: confirmationTemplateDraft,
     });
     setScheduleSavedSuccess(true);
     triggerToast(
-      "Saat Ayarları Kaydedildi",
-      `Çalışma saatleri (${openTimeInput} - ${closeTimeInput}) ve hatırlatma süresi güncellendi.`,
+      "Saat ve Mesaj Ayarları Kaydedildi",
+      `Çalışma saatleri (${openTimeInput} - ${closeTimeInput}) ve mesaj ayarları güncellendi.`,
       "success"
     );
     setTimeout(() => {
@@ -376,30 +383,6 @@ export default function AdminDashboardPage() {
     }, 600);
     setTimeout(() => {
       setScheduleSavedSuccess(false);
-    }, 2800);
-  };
-
-  const handleSaveReminderSettings = (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (isSavingReminder) return;
-    setIsSavingReminder(true);
-    updateShopSettings({
-      reminderMinutes: reminderMinutesInput,
-      reminderTemplate: reminderTemplateValue,
-    });
-    setReminderSavedSuccess(true);
-    triggerToast(
-      "WhatsApp Hatırlatma Ayarları Kaydedildi",
-      reminderMinutesInput === 0
-        ? "Otomatik WhatsApp hatırlatma bu salon için kapatıldı."
-        : `Randevuya ${reminderMinutesInput} dk kala otomatik WhatsApp hatırlatması gönderilecek.`,
-      "whatsapp"
-    );
-    setTimeout(() => {
-      setIsSavingReminder(false);
-    }, 600);
-    setTimeout(() => {
-      setReminderSavedSuccess(false);
     }, 2800);
   };
 
@@ -4345,7 +4328,7 @@ export default function AdminDashboardPage() {
                     );
                   })()}
 
-                  <form onSubmit={handleSaveReminderSettings} className="space-y-4">
+                  <form onSubmit={handleSaveMessageSettings} className="space-y-5">
                     <div className="flex flex-col justify-between gap-2 border-b border-stone-200 dark:border-white/10 pb-3 sm:flex-row sm:items-center">
                       <div>
                         <div className="flex items-center gap-2">
@@ -4353,25 +4336,82 @@ export default function AdminDashboardPage() {
                             <MessageSquare className="h-4 w-4" />
                           </span>
                           <h3 className="text-base font-extrabold text-stone-900 dark:text-[#fdf8f5]">
-                            WhatsApp Hatırlatma Ayarları
+                            WhatsApp Mesaj & Hatırlatma Ayarları
                           </h3>
                         </div>
                         <p className="mt-1 text-xs font-medium text-stone-600 dark:text-stone-400">
-                          WhatsApp otomasyonunuz aktif olduğunda randevudan ne kadar önce hatırlatma gideceğini ve mesaj şablonunu belirleyin.
+                          İlk randevu onay mesajı ve randevu öncesi otomatik hatırlatma mesajı şablonlarınızı buradan düzenleyin.
                         </p>
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                    {/* 1. İLK RANDEVU ONAY MESAJI ŞABLONU */}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <label
+                          htmlFor="admin-confirm-template-info"
+                          className="block text-xs font-extrabold text-stone-900 dark:text-[#fdf8f5]"
+                        >
+                          ✉️ İlk Randevu Onay Mesajı Şablonu
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfirmationTemplateDraft(
+                              DEFAULT_BOOKING_CONFIRMATION_TEMPLATE
+                            );
+                            setReminderSavedSuccess(false);
+                          }}
+                          className="inline-flex shrink-0 items-center gap-1 text-[11px] font-bold text-amber-700 dark:text-[#dfc39e] hover:underline cursor-pointer"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          Varsayılanı Yükle
+                        </button>
+                      </div>
+
+                      <textarea
+                        id="admin-confirm-template-info"
+                        rows={4}
+                        value={confirmationTemplateDraft}
+                        onChange={(e) => {
+                          setConfirmationTemplateDraft(e.target.value);
+                          setReminderSavedSuccess(false);
+                        }}
+                        placeholder={DEFAULT_BOOKING_CONFIRMATION_TEMPLATE}
+                        style={{ userSelect: "text", WebkitUserSelect: "text" }}
+                        className="relative z-20 pointer-events-auto select-text cursor-text w-full rounded-xl border border-stone-300 dark:border-white/15 bg-white dark:bg-[#111113] px-3.5 py-2.5 text-xs font-semibold text-stone-900 dark:text-[#fdf8f5] placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:border-emerald-500 focus:outline-none"
+                      />
+
+                      <div className="rounded-lg border border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-[#101012] px-2.5 py-1.5 text-[11px] font-medium text-stone-600 dark:text-stone-400">
+                        <span className="font-bold text-stone-800 dark:text-stone-200">
+                          Kullanılabilir Değişkenler:{" "}
+                        </span>
+                        <code className="text-emerald-700 dark:text-emerald-300 font-bold">{"{musteri}"}</code>,{" "}
+                        <code className="text-emerald-700 dark:text-emerald-300 font-bold">{"{dukkan}"}</code>,{" "}
+                        <code className="text-emerald-700 dark:text-emerald-300 font-bold">{"{tarih}"}</code>,{" "}
+                        <code className="text-emerald-700 dark:text-emerald-300 font-bold">{"{saat}"}</code>,{" "}
+                        <code className="text-emerald-700 dark:text-emerald-300 font-bold">{"{berber}"}</code>,{" "}
+                        <code className="text-emerald-700 dark:text-emerald-300 font-bold">{"{hizmetler}"}</code>.{" "}
+                        Boş bırakılırsa varsayılan onay mesajı gönderilir.
+                      </div>
+                    </div>
+
+                    {/* 2. HATIRLATMA SÜRESİ VE HATIRLATMA MESAJI ŞABLONU */}
+                    <div className="grid grid-cols-1 gap-4 border-t border-stone-200 dark:border-white/10 pt-4 sm:grid-cols-3">
                       <div>
-                        <label className="block text-xs font-bold text-stone-800 dark:text-[#f3e8dc]">
+                        <label
+                          htmlFor="admin-reminder-minutes-info"
+                          className="block text-xs font-bold text-stone-800 dark:text-[#f3e8dc]"
+                        >
                           ⏰ Hatırlatma Süresi
                         </label>
                         <select
+                          id="admin-reminder-minutes-info"
                           value={reminderMinutesInput}
-                          onChange={(e) =>
-                            setReminderMinutesInput(Number(e.target.value))
-                          }
+                          onChange={(e) => {
+                            setReminderMinutesInput(Number(e.target.value));
+                            setReminderSavedSuccess(false);
+                          }}
                           className="mt-1.5 w-full rounded-xl border border-stone-300 dark:border-white/15 bg-white dark:bg-[#111113] px-3.5 py-2.5 text-xs font-bold text-stone-900 dark:text-[#fdf8f5] focus:border-emerald-500 focus:outline-none"
                         >
                           {REMINDER_MINUTE_OPTIONS.map((opt) => (
@@ -4387,43 +4427,46 @@ export default function AdminDashboardPage() {
 
                       <div className="sm:col-span-2">
                         <div className="flex items-center justify-between gap-2">
-                          <label className="block text-xs font-bold text-stone-800 dark:text-[#f3e8dc]">
-                            📝 Mesaj Şablonu (Opsiyonel)
+                          <label
+                            htmlFor="admin-reminder-template-info"
+                            className="block text-xs font-bold text-stone-800 dark:text-[#f3e8dc]"
+                          >
+                            📝 Hatırlatma Mesajı Şablonu
                           </label>
-                          {reminderTemplateValue.trim() !== "" && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setReminderTemplateDraft("");
-                                setReminderSavedSuccess(false);
-                              }}
-                              className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 dark:text-[#dfc39e] hover:underline"
-                            >
-                              <RotateCcw className="h-3 w-3" />
-                              Varsayılana Sıfırla
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReminderTemplateDraft(DEFAULT_REMINDER_TEMPLATE);
+                              setReminderSavedSuccess(false);
+                            }}
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 dark:text-[#dfc39e] hover:underline cursor-pointer"
+                          >
+                            <RotateCcw className="h-3 w-3" />
+                            Varsayılanı Yükle
+                          </button>
                         </div>
                         <textarea
+                          id="admin-reminder-template-info"
                           rows={3}
-                          value={reminderTemplateValue}
+                          value={reminderTemplateDraft}
                           onChange={(e) => {
                             setReminderTemplateDraft(e.target.value);
                             setReminderSavedSuccess(false);
                           }}
-                          onClick={(e) => e.stopPropagation()}
                           placeholder={DEFAULT_REMINDER_TEMPLATE}
-                          className="mt-1.5 w-full rounded-xl border border-stone-300 dark:border-white/15 bg-white dark:bg-[#111113] px-3.5 py-2.5 text-xs font-semibold text-stone-900 dark:text-[#fdf8f5] placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:border-emerald-500 focus:outline-none"
+                          style={{ userSelect: "text", WebkitUserSelect: "text" }}
+                          className="relative z-20 pointer-events-auto select-text cursor-text mt-1.5 w-full rounded-xl border border-stone-300 dark:border-white/15 bg-white dark:bg-[#111113] px-3.5 py-2.5 text-xs font-semibold text-stone-900 dark:text-[#fdf8f5] placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:border-emerald-500 focus:outline-none"
                         />
                         <div className="mt-1.5 rounded-lg border border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-[#101012] px-2.5 py-1.5 text-[11px] font-medium text-stone-600 dark:text-stone-400">
                           <span className="font-bold text-stone-800 dark:text-stone-200">
                             Kullanılabilir Değişkenler:{" "}
                           </span>
-                          <code className="text-emerald-700 dark:text-emerald-300 font-bold">{"{musteri}"}</code> (Müşteri adı),{" "}
-                          <code className="text-emerald-700 dark:text-emerald-300 font-bold">{"{dukkan}"}</code> (Salon adı),{" "}
-                          <code className="text-emerald-700 dark:text-emerald-300 font-bold">{"{saat}"}</code> (Randevu saati),{" "}
-                          <code className="text-emerald-700 dark:text-emerald-300 font-bold">{"{berber}"}</code> (Berber adı),{" "}
-                          <code className="text-emerald-700 dark:text-emerald-300 font-bold">{"{dakika}"}</code> (Kalan dakika). Boş bırakılırsa varsayılan şablon kullanılır.
+                          <code className="text-emerald-700 dark:text-emerald-300 font-bold">{"{musteri}"}</code>,{" "}
+                          <code className="text-emerald-700 dark:text-emerald-300 font-bold">{"{dukkan}"}</code>,{" "}
+                          <code className="text-emerald-700 dark:text-emerald-300 font-bold">{"{saat}"}</code>,{" "}
+                          <code className="text-emerald-700 dark:text-emerald-300 font-bold">{"{berber}"}</code>,{" "}
+                          <code className="text-emerald-700 dark:text-emerald-300 font-bold">{"{dakika}"}</code>.{" "}
+                          Boş bırakılırsa varsayılan şablon kullanılır.
                         </div>
                       </div>
                     </div>
@@ -4443,82 +4486,7 @@ export default function AdminDashboardPage() {
                         <span>
                           {isSavingReminder
                             ? "Kaydediliyor..."
-                            : "Hatırlatma Ayarlarını Kaydet"}
-                        </span>
-                      </button>
-                    </div>
-                  </form>
-
-                  {/* ✉️ İLK RANDEVU ONAY MESAJI ŞABLONU */}
-                  <form
-                    onSubmit={handleSaveBookingConfirmationTemplate}
-                    className="mt-5 space-y-3 border-t border-stone-200 dark:border-white/10 pt-5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <label className="block text-sm font-extrabold text-stone-900 dark:text-[#fdf8f5]">
-                          ✉️ İlk Randevu Onay Mesajı Şablonu
-                        </label>
-                        <p className="mt-0.5 text-xs font-medium text-stone-600 dark:text-stone-400">
-                          Müşteri randevu oluşturduğu anda otomatik gönderilen ilk onay mesajını özelleştirin.
-                        </p>
-                      </div>
-                      {bookingConfirmationTemplateValue.trim() !== "" && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setBookingConfirmationTemplateDraft("");
-                            setConfirmTplSavedSuccess(false);
-                          }}
-                          className="inline-flex shrink-0 items-center gap-1 text-[11px] font-bold text-amber-700 dark:text-[#dfc39e] hover:underline"
-                        >
-                          <RotateCcw className="h-3 w-3" />
-                          Varsayılana Sıfırla
-                        </button>
-                      )}
-                    </div>
-
-                    <textarea
-                      rows={4}
-                      value={bookingConfirmationTemplateValue}
-                      onChange={(e) => {
-                        setBookingConfirmationTemplateDraft(e.target.value);
-                        setConfirmTplSavedSuccess(false);
-                      }}
-                      onClick={(e) => e.stopPropagation()}
-                      placeholder={DEFAULT_BOOKING_CONFIRMATION_TEMPLATE}
-                      className="w-full rounded-xl border border-stone-300 dark:border-white/15 bg-white dark:bg-[#111113] px-3.5 py-2.5 text-xs font-semibold text-stone-900 dark:text-[#fdf8f5] placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:border-emerald-500 focus:outline-none"
-                    />
-
-                    <div className="rounded-lg border border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-[#101012] px-2.5 py-1.5 text-[11px] font-medium text-stone-600 dark:text-stone-400">
-                      <span className="font-bold text-stone-800 dark:text-stone-200">
-                        Kullanılabilir Değişkenler:{" "}
-                      </span>
-                      <code className="text-emerald-700 dark:text-emerald-300 font-bold">{"{musteri}"}</code>,{" "}
-                      <code className="text-emerald-700 dark:text-emerald-300 font-bold">{"{dukkan}"}</code>,{" "}
-                      <code className="text-emerald-700 dark:text-emerald-300 font-bold">{"{tarih}"}</code>,{" "}
-                      <code className="text-emerald-700 dark:text-emerald-300 font-bold">{"{saat}"}</code>,{" "}
-                      <code className="text-emerald-700 dark:text-emerald-300 font-bold">{"{berber}"}</code>,{" "}
-                      <code className="text-emerald-700 dark:text-emerald-300 font-bold">{"{hizmetler}"}</code>.{" "}
-                      Boş bırakılırsa varsayılan onay mesajı gönderilir.
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-end gap-3 pt-1">
-                      {confirmTplSavedSuccess && (
-                        <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
-                          Kaydedildi ✓
-                        </span>
-                      )}
-                      <button
-                        type="submit"
-                        disabled={isSavingConfirmTpl}
-                        className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-5 py-2.5 text-xs font-extrabold text-white shadow-md shadow-emerald-600/20 transition active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
-                      >
-                        <Save className="h-4 w-4" />
-                        <span>
-                          {isSavingConfirmTpl
-                            ? "Kaydediliyor..."
-                            : "Şablonu Kaydet"}
+                            : "Mesaj Ayarlarını Kaydet"}
                         </span>
                       </button>
                     </div>
@@ -5409,9 +5377,9 @@ export default function AdminDashboardPage() {
                   </div>
                 </div>
 
-                {/* 💬 WHATSAPP OTOMASYONU DURUMU (SALT OKUNUR) & HIZLI SÜRE SEÇİMİ */}
-                <div className="rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] p-4 shadow-sm">
-                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                {/* 💬 WHATSAPP OTOMASYONU DURUMU & MESAJ ŞABLONLARI (DOĞRUDAN DÜZENLENEBİLİR TEXTAREA) */}
+                <div className="rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] p-4 shadow-sm space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-stone-200 dark:border-white/10 pb-3">
                     <div className="space-y-0.5">
                       <span className="flex items-center gap-2 text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
                         <span>
@@ -5425,7 +5393,7 @@ export default function AdminDashboardPage() {
                         </span>
                       </span>
                       <p className="text-xs font-medium text-stone-600 dark:text-stone-400">
-                        Mesaj şablonunu özelleştirmek için &quot;🏢 Salon Bilgileri&quot; sekmesindeki WhatsApp Hatırlatma Ayarları bölümünü kullanabilirsiniz.
+                        Onay ve hatırlatma mesaj şablonlarını aşağıdan doğrudan düzenleyip kaydedebilirsiniz.
                       </p>
                     </div>
                     <select
@@ -5433,6 +5401,7 @@ export default function AdminDashboardPage() {
                       onChange={(e) => {
                         setReminderMinutesInput(Number(e.target.value));
                         setScheduleSavedSuccess(false);
+                        setReminderSavedSuccess(false);
                       }}
                       className="rounded-xl border border-stone-300 dark:border-white/15 bg-white dark:bg-[#101012] px-3.5 py-2.5 text-xs font-black text-stone-900 dark:text-[#fdf8f5]"
                     >
@@ -5442,6 +5411,116 @@ export default function AdminDashboardPage() {
                         </option>
                       ))}
                     </select>
+                  </div>
+
+                  {/* İlk Randevu Onay Mesajı Şablonu Textarea */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor="admin-confirm-template-schedule"
+                        className="block text-xs font-extrabold text-stone-900 dark:text-[#fdf8f5]"
+                      >
+                        ✉️ İlk Randevu Onay Mesajı Şablonu
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmationTemplateDraft(
+                            DEFAULT_BOOKING_CONFIRMATION_TEMPLATE
+                          );
+                          setReminderSavedSuccess(false);
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 dark:text-[#dfc39e] hover:underline cursor-pointer"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        Varsayılanı Yükle
+                      </button>
+                    </div>
+                    <textarea
+                      id="admin-confirm-template-schedule"
+                      rows={4}
+                      value={confirmationTemplateDraft}
+                      onChange={(e) => {
+                        setConfirmationTemplateDraft(e.target.value);
+                        setReminderSavedSuccess(false);
+                        setScheduleSavedSuccess(false);
+                      }}
+                      placeholder={DEFAULT_BOOKING_CONFIRMATION_TEMPLATE}
+                      style={{ userSelect: "text", WebkitUserSelect: "text" }}
+                      className="relative z-20 pointer-events-auto select-text cursor-text w-full rounded-xl border border-stone-300 dark:border-white/15 bg-white dark:bg-[#101012] px-3.5 py-2.5 text-xs font-semibold text-stone-900 dark:text-[#fdf8f5] placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:border-emerald-500 focus:outline-none"
+                    />
+                    <p className="text-[11px] font-medium text-stone-600 dark:text-stone-400">
+                      Değişkenler: <code className="font-bold text-emerald-700 dark:text-emerald-300">{"{musteri}"}</code>,{" "}
+                      <code className="font-bold text-emerald-700 dark:text-emerald-300">{"{dukkan}"}</code>,{" "}
+                      <code className="font-bold text-emerald-700 dark:text-emerald-300">{"{tarih}"}</code>,{" "}
+                      <code className="font-bold text-emerald-700 dark:text-emerald-300">{"{saat}"}</code>,{" "}
+                      <code className="font-bold text-emerald-700 dark:text-emerald-300">{"{berber}"}</code>,{" "}
+                      <code className="font-bold text-emerald-700 dark:text-emerald-300">{"{hizmetler}"}</code>
+                    </p>
+                  </div>
+
+                  {/* Hatırlatma Mesajı Şablonu Textarea */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor="admin-reminder-template-schedule"
+                        className="block text-xs font-extrabold text-stone-900 dark:text-[#fdf8f5]"
+                      >
+                        📝 Hatırlatma Mesajı Şablonu
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReminderTemplateDraft(DEFAULT_REMINDER_TEMPLATE);
+                          setReminderSavedSuccess(false);
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 dark:text-[#dfc39e] hover:underline cursor-pointer"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        Varsayılanı Yükle
+                      </button>
+                    </div>
+                    <textarea
+                      id="admin-reminder-template-schedule"
+                      rows={3}
+                      value={reminderTemplateDraft}
+                      onChange={(e) => {
+                        setReminderTemplateDraft(e.target.value);
+                        setReminderSavedSuccess(false);
+                        setScheduleSavedSuccess(false);
+                      }}
+                      placeholder={DEFAULT_REMINDER_TEMPLATE}
+                      style={{ userSelect: "text", WebkitUserSelect: "text" }}
+                      className="relative z-20 pointer-events-auto select-text cursor-text w-full rounded-xl border border-stone-300 dark:border-white/15 bg-white dark:bg-[#101012] px-3.5 py-2.5 text-xs font-semibold text-stone-900 dark:text-[#fdf8f5] placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:border-emerald-500 focus:outline-none"
+                    />
+                    <p className="text-[11px] font-medium text-stone-600 dark:text-stone-400">
+                      Değişkenler: <code className="font-bold text-emerald-700 dark:text-emerald-300">{"{musteri}"}</code>,{" "}
+                      <code className="font-bold text-emerald-700 dark:text-emerald-300">{"{dukkan}"}</code>,{" "}
+                      <code className="font-bold text-emerald-700 dark:text-emerald-300">{"{saat}"}</code>,{" "}
+                      <code className="font-bold text-emerald-700 dark:text-emerald-300">{"{berber}"}</code>,{" "}
+                      <code className="font-bold text-emerald-700 dark:text-emerald-300">{"{dakika}"}</code>
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-end gap-3 pt-1">
+                    {reminderSavedSuccess && (
+                      <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
+                        Kaydedildi ✓
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      disabled={isSavingReminder}
+                      onClick={() => handleSaveMessageSettings()}
+                      className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-5 py-2.5 text-xs font-extrabold text-white shadow-md shadow-emerald-600/20 transition active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+                    >
+                      <Save className="h-4 w-4" />
+                      <span>
+                        {isSavingReminder
+                          ? "Kaydediliyor..."
+                          : "Mesaj Ayarlarını Kaydet"}
+                      </span>
+                    </button>
                   </div>
                 </div>
 
