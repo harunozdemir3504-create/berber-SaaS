@@ -865,9 +865,11 @@ export default function CustomerBookingPage() {
                             <Clock className="h-2.5 w-2.5" />
                             {service.duration} dk
                           </span>
-                          <span className="text-[12px] font-extrabold tabular-nums text-[#F59E0B]">
-                            {effectivePrice} TL
-                          </span>
+                          {effectivePrice > 0 && (
+                            <span className="text-[12px] font-extrabold tabular-nums text-[#F59E0B]">
+                              {effectivePrice} TL
+                            </span>
+                          )}
                         </div>
                       </button>
                     );
@@ -1103,9 +1105,11 @@ export default function CustomerBookingPage() {
                         <span className="inline-block rounded-lg bg-emerald-500/20 px-2 py-0.5 text-xs font-black text-emerald-300">
                           {selectedDay.chipLabel} • Saat {selectedSlot?.time}
                         </span>
-                        <p className="mt-0.5 text-xs font-black text-slate-300 sm:text-sm">
-                          Toplam: {totalPrice} TL
-                        </p>
+                        {totalPrice > 0 && (
+                          <p className="mt-0.5 text-xs font-black text-slate-300 sm:text-sm">
+                            Toplam: {totalPrice} TL
+                          </p>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1776,13 +1780,17 @@ export default function CustomerBookingPage() {
           <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#F59E0B]/80 to-transparent" />
           <div className="mx-auto flex max-w-xl items-center gap-3 px-3 py-2.5 sm:px-4">
             <div className="min-w-0 flex-1">
-              <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-slate-500">
-                Toplam Tutar
-              </p>
+              {totalPrice > 0 && (
+                <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-slate-500">
+                  Toplam Tutar
+                </p>
+              )}
               <div className="mt-0.5 flex items-baseline gap-1.5 leading-none">
-                <span className="bg-gradient-to-r from-[#FCD34D] via-[#F59E0B] to-[#D97706] bg-clip-text text-lg font-black tabular-nums text-transparent">
-                  {totalPrice} TL
-                </span>
+                {totalPrice > 0 && (
+                  <span className="bg-gradient-to-r from-[#FCD34D] via-[#F59E0B] to-[#D97706] bg-clip-text text-lg font-black tabular-nums text-transparent">
+                    {totalPrice} TL
+                  </span>
+                )}
                 <span className="truncate text-[10px] font-medium text-slate-400">
                   {step === 1
                     ? selectedServices.length > 0
@@ -1939,9 +1947,13 @@ export default function CustomerBookingPage() {
                       </div>
 
                       <div className="pt-2 flex items-center justify-between border-t border-slate-800/60">
-                        <span className="font-black text-[#F59E0B] text-xs">
-                          {apt.totalPrice} TL
-                        </span>
+                        {typeof apt.totalPrice === "number" && apt.totalPrice > 0 ? (
+                          <span className="font-black text-[#F59E0B] text-xs">
+                            {apt.totalPrice} TL
+                          </span>
+                        ) : (
+                          <span />
+                        )}
                         <button
                           type="button"
                           onClick={() => handleCancelFromLookup(apt.id)}

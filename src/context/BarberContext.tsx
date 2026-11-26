@@ -62,6 +62,8 @@ export interface UpdateShopDetailsInput {
   iban?: string;
   depositAmount?: number;
   logo_url?: string;
+  reminderMinutes?: number;
+  reminderTemplate?: string;
 }
 
 interface NewShopInput {
@@ -101,7 +103,12 @@ interface BarberContextType {
   toggleShopAutoSms: (slug: string, enabled?: boolean) => void;
   updateShopWhatsAppConfig: (
     slug: string,
-    config: { whatsapp_enabled?: boolean; whatsapp_reg_id?: string | null }
+    config: {
+      whatsapp_enabled?: boolean;
+      whatsapp_reg_id?: string | null;
+      reminderMinutes?: number;
+      reminderTemplate?: string;
+    }
   ) => void;
   updateShopPinBySlug: (slug: string, newPin: string) => void;
   updateShopDetails: (slug: string, details: UpdateShopDetailsInput) => void;
@@ -633,6 +640,20 @@ function mergeShopsSafely(
           lShop.whatsapp_reg_id !== undefined && lShop.whatsapp_reg_id !== null
             ? lShop.whatsapp_reg_id
             : existingRemote.whatsapp_reg_id;
+        const mergedReminderMinutes =
+          lShop.reminderMinutes !== undefined
+            ? lShop.reminderMinutes
+            : lShop.shopSettings?.reminderMinutes !== undefined
+            ? lShop.shopSettings.reminderMinutes
+            : existingRemote.reminderMinutes ??
+              existingRemote.shopSettings?.reminderMinutes;
+        const mergedReminderTemplate =
+          lShop.reminderTemplate !== undefined
+            ? lShop.reminderTemplate
+            : lShop.shopSettings?.reminderTemplate !== undefined
+            ? lShop.shopSettings.reminderTemplate
+            : existingRemote.reminderTemplate ??
+              existingRemote.shopSettings?.reminderTemplate;
         mergedMap.set(key, {
           ...lShop,
           ...(mergedWpEnabled !== undefined
@@ -647,6 +668,21 @@ function mergeShopsSafely(
                 whatsappRegId: mergedWpRegId,
               }
             : {}),
+          ...(mergedReminderMinutes !== undefined
+            ? { reminderMinutes: mergedReminderMinutes }
+            : {}),
+          ...(mergedReminderTemplate !== undefined
+            ? { reminderTemplate: mergedReminderTemplate }
+            : {}),
+          shopSettings: {
+            ...lShop.shopSettings,
+            ...(mergedReminderMinutes !== undefined
+              ? { reminderMinutes: mergedReminderMinutes }
+              : {}),
+            ...(mergedReminderTemplate !== undefined
+              ? { reminderTemplate: mergedReminderTemplate }
+              : {}),
+          },
           appointments: mergeAppointmentsLists(
             lShop.appointments,
             existingRemote.appointments
@@ -664,6 +700,18 @@ function mergeShopsSafely(
           existingRemote.whatsapp_reg_id !== null
             ? existingRemote.whatsapp_reg_id
             : lShop.whatsapp_reg_id;
+        const mergedReminderMinutes =
+          existingRemote.reminderMinutes !== undefined
+            ? existingRemote.reminderMinutes
+            : existingRemote.shopSettings?.reminderMinutes !== undefined
+            ? existingRemote.shopSettings.reminderMinutes
+            : lShop.reminderMinutes ?? lShop.shopSettings?.reminderMinutes;
+        const mergedReminderTemplate =
+          existingRemote.reminderTemplate !== undefined
+            ? existingRemote.reminderTemplate
+            : existingRemote.shopSettings?.reminderTemplate !== undefined
+            ? existingRemote.shopSettings.reminderTemplate
+            : lShop.reminderTemplate ?? lShop.shopSettings?.reminderTemplate;
         mergedMap.set(key, {
           ...existingRemote,
           ...(mergedWpEnabled !== undefined
@@ -678,6 +726,21 @@ function mergeShopsSafely(
                 whatsappRegId: mergedWpRegId,
               }
             : {}),
+          ...(mergedReminderMinutes !== undefined
+            ? { reminderMinutes: mergedReminderMinutes }
+            : {}),
+          ...(mergedReminderTemplate !== undefined
+            ? { reminderTemplate: mergedReminderTemplate }
+            : {}),
+          shopSettings: {
+            ...existingRemote.shopSettings,
+            ...(mergedReminderMinutes !== undefined
+              ? { reminderMinutes: mergedReminderMinutes }
+              : {}),
+            ...(mergedReminderTemplate !== undefined
+              ? { reminderTemplate: mergedReminderTemplate }
+              : {}),
+          },
           appointments: mergeAppointmentsLists(
             existingRemote.appointments,
             lShop.appointments
@@ -944,6 +1007,7 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
             console.error("[Supabase Pre-Sync Fetch Error]:", fetchErr);
           } else if (existingRow?.data?.shops && Array.isArray(existingRow.data.shops)) {
             cloudsToSave = mergeShopsSafely(stampedShops, existingRow.data.shops);
+            shopsRef.current = cloudsToSave;
             try {
               localStorage.setItem(STORAGE_KEYS.SHOPS, JSON.stringify(cloudsToSave));
             } catch {}
@@ -1345,11 +1409,36 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
         inFlightWritesRef.current += 1;
         lastLocalMutationAtRef.current = Date.now();
         try {
+          // Arka plan kaydında açık sekmenin eski state'i ile buluttaki reminderSent/reminder_sent/sms_sent
+          // bayraklarını veya diğer dükkan değişikliklerini ezmemek için önce buluttaki son veriyi birleştir
+          let cloudsToSave = shops;
+          const { data: existingRow, error: fetchErr } = await supabase!
+            .from("app_state")
+            .select("key, data")
+            .eq("key", "global_state")
+            .maybeSingle();
+
+          if (fetchErr) {
+            console.error("[Supabase Background Pre-Sync Fetch Error]:", fetchErr);
+          } else if (
+            existingRow?.data?.shops &&
+            Array.isArray(existingRow.data.shops)
+          ) {
+            cloudsToSave = mergeShopsSafely(shops, existingRow.data.shops);
+            shopsRef.current = cloudsToSave;
+            try {
+              localStorage.setItem(
+                STORAGE_KEYS.SHOPS,
+                JSON.stringify(cloudsToSave)
+              );
+            } catch {}
+          }
+
           const { error } = await supabase!.from("app_state").upsert(
             {
               key: "global_state",
               data: {
-                shops,
+                shops: cloudsToSave,
                 globalBlacklist,
                 masterPin,
                 updatedByClientId: clientIdRef.current,
@@ -1728,7 +1817,12 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
   const updateShopWhatsAppConfig = useCallback(
     (
       slug: string,
-      config: { whatsapp_enabled?: boolean; whatsapp_reg_id?: string | null }
+      config: {
+        whatsapp_enabled?: boolean;
+        whatsapp_reg_id?: string | null;
+        reminderMinutes?: number;
+        reminderTemplate?: string;
+      }
     ) => {
       const targetNorm = slugifyShopName(slug) || slug.trim().toLowerCase();
       setShops((prevShops) => {
@@ -1752,6 +1846,10 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
             shop.shopSettings?.whatsapp_reg_id ??
             shop.shopSettings?.whatsappRegId ??
             null;
+          const currentReminderMinutes =
+            shop.reminderMinutes ?? shop.shopSettings?.reminderMinutes;
+          const currentReminderTemplate =
+            shop.reminderTemplate ?? shop.shopSettings?.reminderTemplate;
 
           const nextEnabled =
             config.whatsapp_enabled !== undefined
@@ -1765,18 +1863,40 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
                 : null
               : currentRegId;
 
+          const nextReminderMinutes =
+            config.reminderMinutes !== undefined
+              ? Math.max(0, Number(config.reminderMinutes) || 0)
+              : currentReminderMinutes;
+
+          const nextReminderTemplate =
+            config.reminderTemplate !== undefined
+              ? config.reminderTemplate
+              : currentReminderTemplate;
+
           return {
             ...shop,
             whatsapp_enabled: nextEnabled,
             whatsappEnabled: nextEnabled,
             whatsapp_reg_id: nextRegId,
             whatsappRegId: nextRegId,
+            ...(nextReminderMinutes !== undefined
+              ? { reminderMinutes: nextReminderMinutes }
+              : {}),
+            ...(nextReminderTemplate !== undefined
+              ? { reminderTemplate: nextReminderTemplate }
+              : {}),
             shopSettings: {
               ...shop.shopSettings,
               whatsapp_enabled: nextEnabled,
               whatsappEnabled: nextEnabled,
               whatsapp_reg_id: nextRegId,
               whatsappRegId: nextRegId,
+              ...(nextReminderMinutes !== undefined
+                ? { reminderMinutes: nextReminderMinutes }
+                : {}),
+              ...(nextReminderTemplate !== undefined
+                ? { reminderTemplate: nextReminderTemplate }
+                : {}),
             },
             updatedAt: Date.now(),
             isFallback: false,
@@ -1870,6 +1990,22 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
               details.logo_url !== undefined
                 ? details.logo_url.trim() || undefined
                 : s.logo_url,
+            ...(details.reminderMinutes !== undefined
+              ? { reminderMinutes: Math.max(0, Number(details.reminderMinutes) || 0) }
+              : {}),
+            ...(details.reminderTemplate !== undefined
+              ? { reminderTemplate: details.reminderTemplate }
+              : {}),
+            shopSettings: {
+              ...s.shopSettings,
+              ...(details.reminderMinutes !== undefined
+                ? { reminderMinutes: Math.max(0, Number(details.reminderMinutes) || 0) }
+                : {}),
+              ...(details.reminderTemplate !== undefined
+                ? { reminderTemplate: details.reminderTemplate }
+                : {}),
+            },
+            updatedAt: Date.now(),
           };
         });
 
@@ -1968,11 +2104,21 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
   // Custom Per-Barber Price Resolver
   const getServicePriceForBarber = useCallback(
     (service: Service, barber?: Barber | null): number => {
-      if (!barber || !barber.customPrices) return service.price;
-      const customPrice = barber.customPrices[service.id];
-      return typeof customPrice === "number" && !Number.isNaN(customPrice)
-        ? customPrice
-        : service.price;
+      if (barber?.customPrices) {
+        const customPrice = barber.customPrices[service.id];
+        if (
+          typeof customPrice === "number" &&
+          !Number.isNaN(customPrice) &&
+          customPrice > 0
+        ) {
+          return customPrice;
+        }
+      }
+      return typeof service.price === "number" &&
+        !Number.isNaN(service.price) &&
+        service.price > 0
+        ? service.price
+        : 0;
     },
     []
   );
@@ -3077,18 +3223,41 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
               ? updated.autoSmsEnabled
               : shop.auto_sms_enabled ?? shop.autoSmsEnabled;
 
+          const nextReminderMinutes =
+            updated.reminderMinutes !== undefined
+              ? Math.max(0, Number(updated.reminderMinutes) || 0)
+              : shop.reminderMinutes ?? shop.shopSettings?.reminderMinutes;
+
+          const nextReminderTemplate =
+            updated.reminderTemplate !== undefined
+              ? updated.reminderTemplate
+              : shop.reminderTemplate ?? shop.shopSettings?.reminderTemplate;
+
           return {
             ...shop,
             auto_sms_enabled: nextAutoSms,
             autoSmsEnabled: nextAutoSms,
+            ...(nextReminderMinutes !== undefined
+              ? { reminderMinutes: nextReminderMinutes }
+              : {}),
+            ...(nextReminderTemplate !== undefined
+              ? { reminderTemplate: nextReminderTemplate }
+              : {}),
             shopSettings: {
               ...shop.shopSettings,
               ...updated,
               auto_sms_enabled: nextAutoSms,
               autoSmsEnabled: nextAutoSms,
+              ...(nextReminderMinutes !== undefined
+                ? { reminderMinutes: nextReminderMinutes }
+                : {}),
+              ...(nextReminderTemplate !== undefined
+                ? { reminderTemplate: nextReminderTemplate }
+                : {}),
               breakEnabled: false,
             },
             appointments: nextAppointments,
+            updatedAt: Date.now(),
           };
         });
         void syncDirectlyToCloud(nextShops);

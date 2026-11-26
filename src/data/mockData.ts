@@ -34,7 +34,7 @@ export interface Service {
   id: string;
   name: string;
   description: string;
-  price: number;
+  price?: number | null;
   duration: number; // in minutes
   category: "hair" | "beard" | "package" | "care";
   popular?: boolean;
@@ -55,6 +55,8 @@ export interface ShopSettings {
   whatsappEnabled?: boolean;
   whatsapp_reg_id?: string | null; // VatanSMS WhatsApp Cihaz ID (reg_id)
   whatsappRegId?: string | null;
+  reminderMinutes?: number; // Varsayılan: 30 (0 = Kapalı, 15, 30, 60, 120)
+  reminderTemplate?: string; // Boşsa varsayılan şablon kullanılır
 }
 
 export type SlotState = "available" | "booked" | "break";
@@ -211,8 +213,67 @@ export interface TenantShop {
   whatsappEnabled?: boolean;
   whatsapp_reg_id?: string | null;
   whatsappRegId?: string | null;
+  reminderMinutes?: number;
+  reminderTemplate?: string;
   updatedAt?: number;
   isFallback?: boolean;
+}
+
+export const DEFAULT_REMINDER_MINUTES = 30;
+
+export const REMINDER_MINUTE_OPTIONS: { value: number; label: string }[] = [
+  { value: 0, label: "Kapalı" },
+  { value: 15, label: "15 dk önce" },
+  { value: 30, label: "30 dk önce" },
+  { value: 60, label: "60 dk (1 saat) önce" },
+  { value: 120, label: "120 dk (2 saat) önce" },
+];
+
+export const DEFAULT_REMINDER_TEMPLATE =
+  "⏰ Merhaba {musteri},\n{dukkan} randevunuza {dakika} dakika kaldı ({saat}), sizi bekliyoruz!\n💈 Berber: {berber}";
+
+export function resolveShopReminderMinutes(
+  shop?: Partial<TenantShop> | null
+): number {
+  const raw = shop?.reminderMinutes ?? shop?.shopSettings?.reminderMinutes;
+  if (typeof raw === "number" && Number.isFinite(raw) && raw >= 0) {
+    return raw;
+  }
+  return DEFAULT_REMINDER_MINUTES;
+}
+
+export function resolveShopReminderTemplate(
+  shop?: Partial<TenantShop> | null
+): string {
+  const raw = shop?.reminderTemplate ?? shop?.shopSettings?.reminderTemplate;
+  return typeof raw === "string" ? raw : "";
+}
+
+export function renderReminderTemplate(
+  customTemplate: string | undefined | null,
+  vars: {
+    musteri: string;
+    dukkan: string;
+    saat: string;
+    berber?: string;
+    dakika: number | string;
+  }
+): string {
+  const trimmedCustom =
+    typeof customTemplate === "string" ? customTemplate.trim() : "";
+
+  const baseTemplate = trimmedCustom
+    ? trimmedCustom
+    : vars.berber && vars.berber.trim() !== ""
+      ? DEFAULT_REMINDER_TEMPLATE
+      : "⏰ Merhaba {musteri},\n{dukkan} randevunuza {dakika} dakika kaldı ({saat}), sizi bekliyoruz!";
+
+  return baseTemplate
+    .replace(/\{musteri\}/gi, vars.musteri || "Değerli Müşterimiz")
+    .replace(/\{dukkan\}/gi, vars.dukkan || "İşletmemiz")
+    .replace(/\{saat\}/gi, vars.saat || "-")
+    .replace(/\{berber\}/gi, vars.berber || "-")
+    .replace(/\{dakika\}/gi, String(vars.dakika));
 }
 
 export const INITIAL_SHOP_SETTINGS: ShopSettings = {

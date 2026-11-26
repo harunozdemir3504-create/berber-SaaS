@@ -1,33 +1,71 @@
 import { NextResponse } from "next/server";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import {
+  formatPhoneToWahaChatId,
+  sendWahaWhatsAppMessage,
+} from "@/lib/waha";
+import {
   getTurkeyNow,
+  renderReminderTemplate,
+  resolveShopReminderMinutes,
+  resolveShopReminderTemplate,
   toIsoDateString,
   toStrictIsoDate,
   TenantShop,
   Appointment,
 } from "@/data/mockData";
 
-function timeToMinutes(timeStr: string): number {
-  if (!timeStr || typeof timeStr !== "string") return 0;
-  const parts = timeStr.trim().split(":");
-  const h = Number(parts[0]);
-  const m = Number(parts[1]);
-  return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+// Sunucu tarafında (in-memory) gönderilen randevu ID'lerini en az 3 saat tutan önbellek (120 dk penceresini de kapsar).
+// Veritabanı gecikmesi, eşzamanlı cron tetiklenmesi veya eski state yazılması durumunda
+// aynı randevuya asla ikinci kez hatırlatma gönderilmemesini garanti eder.
+const REMINDER_MEMORY_TTL_MS = 3 * 60 * 60 * 1000; // 3 saat
+
+const globalForReminders = globalThis as unknown as {
+  __wahaSentReminderIds?: Map<string, number>;
+};
+
+const sentReminderIds: Map<string, number> =
+  globalForReminders.__wahaSentReminderIds ??
+  (globalForReminders.__wahaSentReminderIds = new Map<string, number>());
+
+function pruneExpiredReminderCache(nowMs: number): void {
+  for (const [key, sentAt] of sentReminderIds.entries()) {
+    if (nowMs - sentAt > REMINDER_MEMORY_TTL_MS) {
+      sentReminderIds.delete(key);
+    }
+  }
 }
 
-function normalizeGsmForSmsApi(rawPhone: string): string {
-  const digits = (rawPhone || "").replace(/\D/g, "");
-  if (digits.length === 10 && digits.startsWith("5")) {
-    return `90${digits}`;
+function getReminderCacheKey(shopSlug: string, appointmentId: string): string {
+  return `${shopSlug}:${appointmentId}`;
+}
+
+function hasRecentlySentReminder(
+  shopSlug: string,
+  appointmentId: string,
+  nowMs: number
+): boolean {
+  const key = getReminderCacheKey(shopSlug, appointmentId);
+  const sentAt = sentReminderIds.get(key);
+  if (sentAt === undefined) return false;
+  if (nowMs - sentAt > REMINDER_MEMORY_TTL_MS) {
+    sentReminderIds.delete(key);
+    return false;
   }
-  if (digits.length === 11 && digits.startsWith("05")) {
-    return `9${digits}`;
-  }
-  if (digits.length === 12 && digits.startsWith("905")) {
-    return digits;
-  }
-  return digits;
+  return true;
+}
+
+function timeToMinutes(timeStr: string): number {
+  if (!timeStr || typeof timeStr !== "string") return -1;
+  const parts = timeStr.trim().split(":");
+  if (parts.length < 2) return -1;
+  const h = Number(parts[0]);
+  const m = Number(parts[1]);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return -1;
+  return h * 60 + m;
 }
 
 function getAppointmentIso(apt: Appointment): string {
@@ -40,75 +78,25 @@ function getAppointmentIso(apt: Appointment): string {
   return toStrictIsoDate(apt.dayId);
 }
 
-async function dispatchSmsViaGateway(params: {
-  gsm: string;
-  message: string;
-  apiKey: string;
-  apiHash: string;
-  sender: string;
-  apiUrl: string;
-}): Promise<{ ok: boolean; status?: number; responseText?: string; error?: string }> {
-  const { gsm, message, apiKey, apiHash, sender, apiUrl } = params;
-
-  // İletiMerkezi & VatanSMS uyumlu birleşik JSON payload
-  const payload = {
-    gsm,
-    message,
-    sender,
-    api_id: apiKey,
-    api_key: apiHash,
-    message_type: "turkce",
-    phones: [gsm],
-    request: {
-      authentication: {
-        key: apiKey,
-        hash: apiHash,
-      },
-      order: {
-        sender,
-        sendDateTime: [],
-        iys: "1",
-        iysList: "BIREYSEL",
-        message: {
-          text: message,
-          receipents: {
-            number: [gsm],
-          },
-        },
-      },
-    },
-  };
-
-  try {
-    const res = await fetch(apiUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      },
-      body: JSON.stringify(payload),
-    });
-    const responseText = await res.text().catch(() => "");
-    return {
-      ok: res.ok,
-      status: res.status,
-      responseText,
-    };
-  } catch (err) {
-    return {
-      ok: false,
-      error: (err as Error)?.message || "SMS API network error",
-    };
+function getRemainingMinutesUntilAppointment(
+  aptIso: string,
+  aptStartM: number,
+  nowDayUtcMs: number,
+  currentMinutes: number
+): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(aptIso)) return null;
+  const [y, mo, d] = aptIso.split("-").map(Number);
+  if (!Number.isFinite(y) || !Number.isFinite(mo) || !Number.isFinite(d)) {
+    return null;
   }
+  const aptDayUtcMs = Date.UTC(y, mo - 1, d);
+  const dayDiffMinutes = Math.round((aptDayUtcMs - nowDayUtcMs) / 60000);
+  return dayDiffMinutes + (aptStartM - currentMinutes);
 }
 
-async function runSmsReminderScan() {
-  const smsApiKey = (process.env.SMS_API_KEY || "").trim();
-  const smsApiHash = (process.env.SMS_API_HASH || "").trim();
-  const smsSender = (process.env.SMS_SENDER || "APITEST").trim();
-  const smsApiUrl = (
-    process.env.SMS_API_URL || "https://api.iletimerkezi.com/v1/send-sms/json"
-  ).trim();
+async function runWahaReminderScan() {
+  const nowMs = Date.now();
+  pruneExpiredReminderCache(nowMs);
 
   if (!isSupabaseConfigured || !supabase) {
     return {
@@ -116,6 +104,7 @@ async function runSmsReminderScan() {
       reason: "Supabase bağlantı değişkenleri tanımlı değil.",
       sentCount: 0,
       sentAppointments: [],
+      failedAppointments: [],
     };
   }
 
@@ -126,12 +115,18 @@ async function runSmsReminderScan() {
     .maybeSingle();
 
   if (fetchError) {
-    console.error("[SMS Cron Supabase Fetch Error]:", fetchError);
+    console.error("[WAHA Reminder Cron Supabase Fetch Error]:", {
+      message: fetchError.message,
+      code: fetchError.code,
+      details: fetchError.details,
+      hint: fetchError.hint,
+    });
     return {
       ok: false,
       reason: fetchError.message,
       sentCount: 0,
       sentAppointments: [],
+      failedAppointments: [],
     };
   }
 
@@ -152,15 +147,22 @@ async function runSmsReminderScan() {
       reason: "Kayıtlı dükkan bulunamadı.",
       sentCount: 0,
       sentAppointments: [],
+      failedAppointments: [],
     };
   }
 
   const nowTr = getTurkeyNow();
   const todayIso = toIsoDateString(nowTr);
+  const nowDayUtcMs = Date.UTC(
+    nowTr.getFullYear(),
+    nowTr.getMonth(),
+    nowTr.getDate()
+  );
   const currentMinutes = nowTr.getHours() * 60 + nowTr.getMinutes();
   const nowTimeLabel = `${String(nowTr.getHours()).padStart(2, "0")}:${String(
     nowTr.getMinutes()
   ).padStart(2, "0")}`;
+  const nowIso = new Date().toISOString();
 
   let hasAnyUpdate = false;
   const sentAppointments: {
@@ -168,111 +170,138 @@ async function runSmsReminderScan() {
     shopName: string;
     appointmentId: string;
     customerName: string;
-    gsm: string;
+    chatId: string;
     time: string;
+    reminderMinutes: number;
     message: string;
-    dispatchedToApi: boolean;
+  }[] = [];
+
+  const failedAppointments: {
+    shopSlug: string;
+    appointmentId: string;
+    customerName: string;
+    chatId: string;
+    time: string;
+    error: string;
   }[] = [];
 
   const updatedShops = await Promise.all(
     shops.map(async (shop) => {
-      const isShopAutoSmsActive =
-        shop.subscriptionStatus === "active" &&
-        Boolean(
-          shop.auto_sms_enabled ??
-            shop.autoSmsEnabled ??
-            shop.shopSettings?.auto_sms_enabled ??
-            shop.shopSettings?.autoSmsEnabled
-        );
-
-      if (!isShopAutoSmsActive || !Array.isArray(shop.appointments)) {
+      if (
+        !shop ||
+        shop.subscriptionStatus === "suspended" ||
+        shop.subscriptionStatus === "expired" ||
+        !Array.isArray(shop.appointments)
+      ) {
         return shop;
       }
+
+      const shopReminderMinutes = resolveShopReminderMinutes(shop);
+      // Dükkanın reminderMinutes değeri 0 (Kapalı) ise randevularını atla
+      if (shopReminderMinutes <= 0) {
+        return shop;
+      }
+
+      const shopReminderTemplate = resolveShopReminderTemplate(shop);
+      const minWindow = shopReminderMinutes - 5;
+      const maxWindow = shopReminderMinutes + 5;
 
       let shopModified = false;
       const nextAppointments = await Promise.all(
         shop.appointments.map(async (apt) => {
+          // Sadece onaylı / yaklaşan, bloklanmamış ve daha önce hatırlatma gitmemiş randevular
           if (
             !apt ||
             apt.isBlockedSlot ||
-            apt.status === "cancelled" ||
-            apt.status === "completed" ||
-            apt.status === "no_show" ||
-            apt.sms_sent === true
+            (apt.status !== "confirmed" && apt.status !== "upcoming") ||
+            apt.reminderSent === true ||
+            apt.reminder_sent === true ||
+            apt.sms_sent === true ||
+            hasRecentlySentReminder(shop.slug, apt.id, nowMs)
           ) {
-            return apt;
-          }
-
-          const aptIso = getAppointmentIso(apt);
-          if (aptIso !== todayIso) {
             return apt;
           }
 
           const aptTimeStr = apt.appointment_time || apt.time;
           const aptStartM = timeToMinutes(aptTimeStr);
-          const remainingMinutes = aptStartM - currentMinutes;
-
-          // Başlangıç saatine 25 ile 35 dakika arası kalan ve sms_sent !== true olan randevular
-          if (remainingMinutes < 25 || remainingMinutes > 35) {
+          if (aptStartM < 0) {
             return apt;
           }
 
-          const gsm = normalizeGsmForSmsApi(apt.customerPhone);
-          if (!gsm || gsm.length < 10) {
+          const aptIso = getAppointmentIso(apt);
+          const remainingMinutes = getRemainingMinutesUntilAppointment(
+            aptIso,
+            aptStartM,
+            nowDayUtcMs,
+            currentMinutes
+          );
+
+          if (
+            remainingMinutes === null ||
+            remainingMinutes < minWindow ||
+            remainingMinutes > maxWindow
+          ) {
             return apt;
           }
 
-          const smsText = `✂️ ${shop.name} Hatırlatma: Sayın Müşterimiz, saat ${aptTimeStr}'deki randevunuza 30 dakika kalmıştır. Koltuğunuz hazır, bekliyoruz!`;
-
-          let dispatchedToApi = false;
-          if (smsApiKey && smsApiHash) {
-            const gatewayResult = await dispatchSmsViaGateway({
-              gsm,
-              message: smsText,
-              apiKey: smsApiKey,
-              apiHash: smsApiHash,
-              sender: smsSender,
-              apiUrl: smsApiUrl,
-            });
-            if (!gatewayResult.ok) {
-              console.error(
-                `[SMS Gateway Error - ${shop.slug} / ${apt.id}]:`,
-                gatewayResult.error || gatewayResult.responseText
-              );
-              return apt;
-            }
-            dispatchedToApi = true;
-          } else {
-            console.info(
-              `[SMS Simülasyon - SMS_API_KEY/HASH bekliyor] gsm=${gsm} | message="${smsText}"`
-            );
-            dispatchedToApi = true;
+          const chatId = formatPhoneToWahaChatId(apt.customerPhone);
+          if (!chatId) {
+            return apt;
           }
 
-          if (dispatchedToApi) {
-            shopModified = true;
-            hasAnyUpdate = true;
-            sentAppointments.push({
+          const cacheKey = getReminderCacheKey(shop.slug, apt.id);
+          // Eşzamanlı ikinci bir cron isteğinin aynı randevuyu göndermesini engellemek için hemen işaretle
+          sentReminderIds.set(cacheKey, Date.now());
+
+          const reminderMessage = renderReminderTemplate(shopReminderTemplate, {
+            musteri: apt.customerName || "Değerli Müşterimiz",
+            dukkan: shop.name,
+            saat: aptTimeStr,
+            berber: apt.barberName || "",
+            dakika: shopReminderMinutes,
+          });
+
+          const wahaResult = await sendWahaWhatsAppMessage(
+            apt.customerPhone,
+            reminderMessage
+          );
+
+          if (!wahaResult.ok) {
+            // Gönderim başarısız olduysa önbellekten çıkar ki bir sonraki denemede tekrar denenebilsin
+            sentReminderIds.delete(cacheKey);
+            failedAppointments.push({
               shopSlug: shop.slug,
-              shopName: shop.name,
               appointmentId: apt.id,
               customerName: apt.customerName,
-              gsm,
+              chatId,
               time: aptTimeStr,
-              message: smsText,
-              dispatchedToApi: Boolean(smsApiKey && smsApiHash),
+              error: wahaResult.error || wahaResult.reason || "WAHA error",
             });
-
-            return {
-              ...apt,
-              sms_sent: true,
-              sms_sent_at: new Date().toISOString(),
-              reminderSent: true,
-              reminderSentAt: apt.reminderSentAt || nowTimeLabel,
-            };
+            return apt;
           }
 
-          return apt;
+          shopModified = true;
+          hasAnyUpdate = true;
+          sentAppointments.push({
+            shopSlug: shop.slug,
+            shopName: shop.name,
+            appointmentId: apt.id,
+            customerName: apt.customerName,
+            chatId,
+            time: aptTimeStr,
+            reminderMinutes: shopReminderMinutes,
+            message: reminderMessage,
+          });
+
+          return {
+            ...apt,
+            reminderSent: true,
+            reminderSentAt: apt.reminderSentAt || nowTimeLabel,
+            reminder_sent: true,
+            reminder_sent_at: nowIso,
+            sms_sent: true,
+            sms_sent_at: nowIso,
+          };
         })
       );
 
@@ -286,47 +315,71 @@ async function runSmsReminderScan() {
     })
   );
 
-  // Eğer en az 1 randevuya SMS gönderildiyse mevcut hiçbir dükkan/şifre verisini bozmadan sadece sms_sent=true olarak kaydet
+  // En az 1 randevuya hatırlatma gönderildiyse mükerrer gönderimi engellemek için Supabase'e kaydet
+  let dbPersisted = true;
   if (hasAnyUpdate) {
-    const { error: upsertError } = await supabase.from("app_state").upsert(
-      {
-        key: "global_state",
-        data: {
-          ...globalData,
-          shops: updatedShops,
-          updatedByClientId: `sms-cron-${Date.now()}`,
+    const { data: upsertedRow, error: upsertError } = await supabase
+      .from("app_state")
+      .upsert(
+        {
+          key: "global_state",
+          data: {
+            ...globalData,
+            shops: updatedShops,
+            updatedByClientId: `waha-reminder-cron-${Date.now()}`,
+          },
+          updated_at: nowIso,
         },
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "key" }
-    );
+        { onConflict: "key" }
+      )
+      .select("key, updated_at")
+      .maybeSingle();
 
     if (upsertError) {
-      console.error("[SMS Cron Supabase Upsert Error]:", upsertError);
+      dbPersisted = false;
+      console.error("[WAHA Reminder Cron Supabase Upsert Error]:", {
+        message: upsertError.message,
+        code: upsertError.code,
+        details: upsertError.details,
+        hint: upsertError.hint,
+      });
       return {
         ok: false,
+        dbPersisted,
         reason: upsertError.message,
         sentCount: sentAppointments.length,
         sentAppointments,
+        failedAppointments,
       };
+    }
+
+    if (!upsertedRow) {
+      dbPersisted = false;
+      console.error(
+        "[WAHA Reminder Cron Supabase Upsert Warning]: app_state güncellendi ancak dönen satır boş (RLS veya yetki kontrolü gerekebilir)."
+      );
     }
   }
 
   return {
     ok: true,
+    channel: "waha-whatsapp",
+    dbPersisted,
     checkedAtTurkeyTime: `${todayIso} ${nowTimeLabel}`,
-    apiCredentialsConfigured: Boolean(smsApiKey && smsApiHash),
     sentCount: sentAppointments.length,
+    failedCount: failedAppointments.length,
+    inMemoryCacheSize: sentReminderIds.size,
     sentAppointments,
+    failedAppointments,
   };
 }
 
 export async function GET() {
   try {
-    const result = await runSmsReminderScan();
+    const result = await runWahaReminderScan();
     return NextResponse.json(result);
   } catch (error) {
-    console.error("[SMS Cron GET Exception]:", error);
+    console.error("[WAHA Reminder Cron GET Exception]:", error);
     return NextResponse.json(
       { ok: false, error: (error as Error)?.message || "Cron scan error" },
       { status: 500 }
@@ -336,10 +389,10 @@ export async function GET() {
 
 export async function POST() {
   try {
-    const result = await runSmsReminderScan();
+    const result = await runWahaReminderScan();
     return NextResponse.json(result);
   } catch (error) {
-    console.error("[SMS Cron POST Exception]:", error);
+    console.error("[WAHA Reminder Cron POST Exception]:", error);
     return NextResponse.json(
       { ok: false, error: (error as Error)?.message || "Cron scan error" },
       { status: 500 }

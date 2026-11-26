@@ -71,10 +71,14 @@ import ShopLogo from "@/components/ShopLogo";
 import {
   Appointment,
   Barber,
+  DEFAULT_REMINDER_TEMPLATE,
   getAppointmentIsoDate,
   getLiveDaysMetadata,
   getTurkeyNow,
+  REMINDER_MINUTE_OPTIONS,
   resolveDayMetadata,
+  resolveShopReminderMinutes,
+  resolveShopReminderTemplate,
   Service,
   toStrictIsoDate,
   WEEKDAYS_TR,
@@ -250,6 +254,8 @@ export default function AdminDashboardPage() {
   const [shopIbanInput, setShopIbanInput] = useState<string>("");
   const [shopDepositInput, setShopDepositInput] = useState<number>(100);
   const [shopLogoUrlInput, setShopLogoUrlInput] = useState<string>("");
+  const [reminderMinutesInput, setReminderMinutesInput] = useState<number>(30);
+  const [reminderTemplateInput, setReminderTemplateInput] = useState<string>("");
   const [isCopiedShopUrl, setIsCopiedShopUrl] = useState<boolean>(false);
 
   // ⛔ Saat Kapat / Mola Ekle Modalı State
@@ -279,6 +285,8 @@ export default function AdminDashboardPage() {
       setShopIbanInput(currentShop.iban || "TR33 0006 2000 0001 2345 6789 01");
       setShopDepositInput(currentShop.depositAmount || 100);
       setShopLogoUrlInput(currentShop.logo_url || "");
+      setReminderMinutesInput(resolveShopReminderMinutes(currentShop));
+      setReminderTemplateInput(resolveShopReminderTemplate(currentShop));
     }
   }, [
     currentShop?.slug,
@@ -290,7 +298,26 @@ export default function AdminDashboardPage() {
     currentShop?.iban,
     currentShop?.depositAmount,
     currentShop?.logo_url,
+    currentShop?.reminderMinutes,
+    currentShop?.reminderTemplate,
+    currentShop?.shopSettings?.reminderMinutes,
+    currentShop?.shopSettings?.reminderTemplate,
   ]);
+
+  const handleSaveReminderSettings = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    updateShopSettings({
+      reminderMinutes: reminderMinutesInput,
+      reminderTemplate: reminderTemplateInput,
+    });
+    triggerToast(
+      "WhatsApp Hatırlatma Ayarları Kaydedildi",
+      reminderMinutesInput === 0
+        ? "Otomatik WhatsApp hatırlatma bu salon için kapatıldı."
+        : `Randevuya ${reminderMinutesInput} dk kala otomatik WhatsApp hatırlatması gönderilecek.`,
+      "whatsapp"
+    );
+  };
 
   const handleSaveShopInfo = (e: React.FormEvent) => {
     e.preventDefault();
@@ -449,11 +476,11 @@ export default function AdminDashboardPage() {
   const [editingServiceId, setEditingServiceId] = useState<string | null>(null);
   const [editName, setEditName] = useState<string>("");
   const [editDesc, setEditDesc] = useState<string>("");
-  const [editPrice, setEditPrice] = useState<number>(400);
+  const [editPrice, setEditPrice] = useState<string>("");
   const [editDuration, setEditDuration] = useState<number>(30);
 
   const [newServiceName, setNewServiceName] = useState<string>("");
-  const [newServicePrice, setNewServicePrice] = useState<string>("400");
+  const [newServicePrice, setNewServicePrice] = useState<string>("");
   const [newServiceDuration, setNewServiceDuration] = useState<string>("30");
 
   // OTOMATİK BİLDİRİM SİSTEMİ (Web Notification API + Sesli Uyarı + global_state / appointments Dinleyici)
@@ -1638,16 +1665,27 @@ export default function AdminDashboardPage() {
     setEditingServiceId(srv.id);
     setEditName(srv.name);
     setEditDesc(srv.description);
-    setEditPrice(srv.price);
+    setEditPrice(
+      typeof srv.price === "number" && !Number.isNaN(srv.price) && srv.price > 0
+        ? String(srv.price)
+        : ""
+    );
     setEditDuration(srv.duration);
   };
 
   const handleSaveService = (id: string) => {
     if (!editName.trim()) return;
+    const trimmedPrice = editPrice.trim();
+    const parsedPrice = trimmedPrice === "" ? null : Number(trimmedPrice);
+    const finalPrice =
+      parsedPrice !== null && Number.isFinite(parsedPrice) && parsedPrice > 0
+        ? parsedPrice
+        : null;
+
     updateService(id, {
       name: editName.trim(),
       description: editDesc.trim(),
-      price: Math.max(0, Number(editPrice) || 0),
+      price: finalPrice,
       duration: Math.max(5, Number(editDuration) || 15),
     });
     setEditingServiceId(null);
@@ -1657,20 +1695,25 @@ export default function AdminDashboardPage() {
   const handleCreateService = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newServiceName.trim()) return;
-    const priceNum = Math.max(0, Number(newServicePrice) || 300);
+    const trimmedPrice = newServicePrice.trim();
+    const parsedPrice = trimmedPrice === "" ? null : Number(trimmedPrice);
+    const finalPrice =
+      parsedPrice !== null && Number.isFinite(parsedPrice) && parsedPrice > 0
+        ? parsedPrice
+        : null;
     const durNum = Math.max(5, Number(newServiceDuration) || 30);
 
     addService({
       name: newServiceName.trim(),
       description: "Profesyonel saç ve bakım işlemi.",
-      price: priceNum,
+      price: finalPrice,
       duration: durNum,
       category: "hair",
       popular: true,
     });
 
     setNewServiceName("");
-    setNewServicePrice("400");
+    setNewServicePrice("");
     setNewServiceDuration("30");
     triggerToast("Yeni Hizmet Eklendi", `${newServiceName} eklendi.`, "success");
   };
@@ -4192,6 +4235,109 @@ export default function AdminDashboardPage() {
                     </div>
                   </form>
                 </div>
+
+                {/* 💬 WHATSAPP HATIRLATMA AYARLARI */}
+                <div className="rounded-2xl border border-emerald-500/30 dark:border-emerald-500/35 bg-white dark:bg-[#141416] p-4 sm:p-6 shadow-sm">
+                  <form onSubmit={handleSaveReminderSettings} className="space-y-4">
+                    <div className="flex flex-col justify-between gap-2 border-b border-stone-200 dark:border-white/10 pb-3 sm:flex-row sm:items-center">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">
+                            <MessageSquare className="h-4 w-4" />
+                          </span>
+                          <h3 className="text-base font-extrabold text-stone-900 dark:text-[#fdf8f5]">
+                            WhatsApp Hatırlatma Ayarları
+                          </h3>
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
+                              reminderMinutesInput > 0
+                                ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40"
+                                : "bg-stone-500/15 text-stone-500 dark:text-stone-400 border border-stone-300 dark:border-white/10"
+                            }`}
+                          >
+                            {reminderMinutesInput > 0
+                              ? `${reminderMinutesInput} DK KALA AKTİF`
+                              : "KAPALI"}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs font-medium text-stone-600 dark:text-stone-400">
+                          Randevu saatinden ne kadar önce otomatik WhatsApp hatırlatması gideceğini ve mesaj şablonunu belirleyin.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                      <div>
+                        <label className="block text-xs font-bold text-stone-800 dark:text-[#f3e8dc]">
+                          ⏰ Hatırlatma Süresi
+                        </label>
+                        <select
+                          value={reminderMinutesInput}
+                          onChange={(e) =>
+                            setReminderMinutesInput(Number(e.target.value))
+                          }
+                          className="mt-1.5 w-full rounded-xl border border-stone-300 dark:border-white/15 bg-white dark:bg-[#111113] px-3.5 py-2.5 text-xs font-bold text-stone-900 dark:text-[#fdf8f5] focus:border-emerald-500 focus:outline-none"
+                        >
+                          {REMINDER_MINUTE_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                        <span className="mt-1 block text-[11px] font-medium text-stone-600 dark:text-stone-400">
+                          Varsayılan: 30 dk önce. &quot;Kapalı&quot; seçilirse otomatik hatırlatma gitmez.
+                        </span>
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="block text-xs font-bold text-stone-800 dark:text-[#f3e8dc]">
+                            📝 Mesaj Şablonu (Opsiyonel)
+                          </label>
+                          {reminderTemplateInput.trim() !== "" && (
+                            <button
+                              type="button"
+                              onClick={() => setReminderTemplateInput("")}
+                              className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 dark:text-[#dfc39e] hover:underline"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              Varsayılana Sıfırla
+                            </button>
+                          )}
+                        </div>
+                        <textarea
+                          rows={3}
+                          value={reminderTemplateInput}
+                          onChange={(e) =>
+                            setReminderTemplateInput(e.target.value)
+                          }
+                          placeholder={DEFAULT_REMINDER_TEMPLATE}
+                          className="mt-1.5 w-full rounded-xl border border-stone-300 dark:border-white/15 bg-white dark:bg-[#111113] px-3.5 py-2.5 text-xs font-semibold text-stone-900 dark:text-[#fdf8f5] placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:border-emerald-500 focus:outline-none"
+                        />
+                        <div className="mt-1.5 rounded-lg border border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-[#101012] px-2.5 py-1.5 text-[11px] font-medium text-stone-600 dark:text-stone-400">
+                          <span className="font-bold text-stone-800 dark:text-stone-200">
+                            Kullanılabilir Değişkenler:{" "}
+                          </span>
+                          <code className="text-emerald-700 dark:text-emerald-300 font-bold">{"{musteri}"}</code> (Müşteri adı),{" "}
+                          <code className="text-emerald-700 dark:text-emerald-300 font-bold">{"{dukkan}"}</code> (Salon adı),{" "}
+                          <code className="text-emerald-700 dark:text-emerald-300 font-bold">{"{saat}"}</code> (Randevu saati),{" "}
+                          <code className="text-emerald-700 dark:text-emerald-300 font-bold">{"{berber}"}</code> (Berber adı),{" "}
+                          <code className="text-emerald-700 dark:text-emerald-300 font-bold">{"{dakika}"}</code> (Kalan dakika). Boş bırakılırsa varsayılan şablon kullanılır.
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex justify-end pt-1">
+                      <button
+                        type="submit"
+                        className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-5 py-2.5 text-xs font-extrabold text-white shadow-md shadow-emerald-600/20 transition active:scale-95 cursor-pointer"
+                      >
+                        <Save className="h-4 w-4" />
+                        <span>Hatırlatma Ayarlarını Kaydet</span>
+                      </button>
+                    </div>
+                  </form>
+                </div>
               </div>
             )}
 
@@ -4857,10 +5003,10 @@ export default function AdminDashboardPage() {
                     />
                     <input
                       type="number"
-                      required
+                      min="0"
                       value={newServicePrice}
                       onChange={(e) => setNewServicePrice(e.target.value)}
-                      placeholder="Fiyat (TL)"
+                      placeholder="Fiyat (Opsiyonel)"
                       className="rounded-xl border border-stone-300 dark:border-white/15 bg-white dark:bg-[#101012] px-3.5 py-2.5 text-sm font-semibold text-stone-900 dark:text-[#fdf8f5]"
                     />
                     <button
@@ -4891,10 +5037,10 @@ export default function AdminDashboardPage() {
                               />
                               <input
                                 type="number"
+                                min="0"
                                 value={editPrice}
-                                onChange={(e) =>
-                                  setEditPrice(Number(e.target.value))
-                                }
+                                onChange={(e) => setEditPrice(e.target.value)}
+                                placeholder="Fiyat (Opsiyonel)"
                                 className="rounded-xl border border-stone-300 dark:border-white/15 bg-white dark:bg-[#101012] px-3 py-2 text-sm font-bold text-amber-900 dark:text-[#f3e8dc]"
                               />
                               <input
@@ -4930,7 +5076,10 @@ export default function AdminDashboardPage() {
                                 {srv.name}
                               </p>
                               <p className="text-xs font-bold text-amber-800 dark:text-[#dfc39e]">
-                                {srv.price} TL • {srv.duration} dk
+                                {typeof srv.price === "number" && srv.price > 0
+                                  ? `${srv.price} TL • `
+                                  : ""}
+                                {srv.duration} dk
                               </p>
                             </div>
                             <div className="flex items-center gap-2">
@@ -5072,55 +5221,52 @@ export default function AdminDashboardPage() {
                   </div>
                 </div>
 
-                {/* 📲 OTOMATİK 30 DK KALA SMS HATIRLATMA ANAHTARI */}
+                {/* 💬 OTOMATİK WHATSAPP HATIRLATMA SÜRESİ HIZLI SEÇİM */}
                 <div className="rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] p-4 shadow-sm">
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                     <div className="space-y-0.5">
                       <span className="flex items-center gap-2 text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
-                        <span>📲 Otomatik 30 Dk Kala SMS Aktif</span>
+                        <span>💬 Otomatik WhatsApp Hatırlatma</span>
                         <span
                           className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${
-                            Boolean(shopSettings.autoSmsEnabled || currentShop.autoSmsEnabled)
+                            reminderMinutesInput > 0
                               ? "bg-emerald-500/20 text-emerald-600 dark:text-emerald-300 border border-emerald-500/40"
                               : "bg-stone-500/15 text-stone-500 dark:text-stone-400 border border-stone-300 dark:border-white/10"
                           }`}
                         >
-                          {Boolean(shopSettings.autoSmsEnabled || currentShop.autoSmsEnabled)
-                            ? "AÇIK"
+                          {reminderMinutesInput > 0
+                            ? `${reminderMinutesInput} DK ÖNCE`
                             : "KAPALI"}
                         </span>
                       </span>
                       <p className="text-xs font-medium text-stone-600 dark:text-stone-400">
-                        Randevu saatine 30 dakika kala (25–35 dk aralığında) müşteriye otomatik hatırlatma SMS&apos;i gönderilir.
+                        Mesaj şablonunu özelleştirmek için &quot;🏢 Salon Bilgileri&quot; sekmesindeki WhatsApp Hatırlatma Ayarları bölümünü kullanabilirsiniz.
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const nextState = !Boolean(
-                          shopSettings.autoSmsEnabled || currentShop.autoSmsEnabled
-                        );
-                        updateShopSettings({ autoSmsEnabled: nextState });
+                    <select
+                      value={reminderMinutesInput}
+                      onChange={(e) => {
+                        const nextMin = Number(e.target.value);
+                        setReminderMinutesInput(nextMin);
+                        updateShopSettings({ reminderMinutes: nextMin });
                         triggerToast(
-                          nextState
-                            ? "Otomatik 30 Dk Kala SMS Açıldı"
-                            : "Otomatik 30 Dk Kala SMS Kapatıldı",
-                          nextState
-                            ? "Randevuya 30 dk kala müşterilere otomatik hatırlatma SMS'i gönderilecek."
-                            : "Otomatik SMS hatırlatma motoru bu salon için durduruldu.",
-                          "success"
+                          nextMin === 0
+                            ? "Otomatik Hatırlatma Kapatıldı"
+                            : `Hatırlatma Süresi: ${nextMin} Dk`,
+                          nextMin === 0
+                            ? "Otomatik WhatsApp hatırlatması durduruldu."
+                            : `Randevudan ${nextMin} dakika önce otomatik WhatsApp mesajı gönderilecek.`,
+                          "whatsapp"
                         );
                       }}
-                      className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-black transition active:scale-95 cursor-pointer shadow-sm ${
-                        Boolean(shopSettings.autoSmsEnabled || currentShop.autoSmsEnabled)
-                          ? "bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-600/20"
-                          : "bg-stone-200 hover:bg-stone-300 dark:bg-white/10 dark:hover:bg-white/15 text-stone-800 dark:text-stone-200"
-                      }`}
+                      className="rounded-xl border border-stone-300 dark:border-white/15 bg-white dark:bg-[#101012] px-3.5 py-2.5 text-xs font-black text-stone-900 dark:text-[#fdf8f5]"
                     >
-                      {Boolean(shopSettings.autoSmsEnabled || currentShop.autoSmsEnabled)
-                        ? "✅ Otomatik SMS Aktif (Kapat)"
-                        : "⚪ Otomatik SMS'i Aktif Et"}
-                    </button>
+                      {REMINDER_MINUTE_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 </div>
 

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { buildWhatsAppUrl, formatPhoneForWhatsApp, DEFAULT_SHOP_WHATSAPP_PHONE } from "@/lib/whatsapp";
+import { sendWahaWhatsAppMessage } from "@/lib/waha";
 
 export async function POST(request: Request) {
   try {
@@ -72,6 +73,32 @@ export async function POST(request: Request) {
       },
     };
 
+    const numericTotalPrice = Number(totalPrice);
+    const hasValidPrice =
+      totalPrice !== null &&
+      totalPrice !== undefined &&
+      String(totalPrice).trim() !== "" &&
+      Number.isFinite(numericTotalPrice) &&
+      numericTotalPrice > 0;
+
+    const customerInfoMessage = [
+      `✅ Merhaba ${customerName || "Değerli Müşterimiz"}, randevunuz başarıyla oluşturuldu.`,
+      `📅 Tarih: ${dateLabel || "-"}`,
+      `⏰ Saat: ${time || "-"}`,
+      barberName ? `💈 Berber: ${barberName}` : null,
+      servicesSummary ? `✂️ İşlem: ${servicesSummary}` : null,
+      hasValidPrice ? `💰 Tutar: ${numericTotalPrice} TL` : null,
+    ]
+      .filter((line): line is string => line !== null)
+      .join("\n");
+
+    // Yerel Docker WAHA (WhatsApp HTTP API) üzerinden müşteriye otomatik bilgilendirme mesajı gönder.
+    // Timeout (5 sn) ve try-catch korumalıdır; Docker kapalıysa akışı kesmez.
+    const wahaResult = await sendWahaWhatsAppMessage(
+      customerPhone,
+      customerInfoMessage
+    );
+
     // Eğer ortam değişkeninde harici bir Webhook URL (WhatsApp Business API, Make, Zapier, n8n, Telegram vb.)
     // tanımlanmışsa arka planda otomatik olarak tetiklenir.
     const externalWebhookUrl =
@@ -90,6 +117,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       ok: true,
       dispatched: true,
+      waha: wahaResult,
       payload: webhookPayload,
     });
   } catch (error) {
