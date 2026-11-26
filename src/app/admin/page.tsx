@@ -4236,8 +4236,31 @@ export default function AdminDashboardPage() {
                   </form>
                 </div>
 
-                {/* 💬 WHATSAPP HATIRLATMA AYARLARI */}
+                {/* 💬 WHATSAPP OTOMASYONU DURUMU (SALT OKUNUR) & HATIRLATMA AYARLARI */}
                 <div className="rounded-2xl border border-emerald-500/30 dark:border-emerald-500/35 bg-white dark:bg-[#141416] p-4 sm:p-6 shadow-sm">
+                  {(() => {
+                    const isShopWaAutomationActive = Boolean(
+                      currentShop.whatsappEnabled === true &&
+                        (currentShop.whatsappInstanceName ||
+                          currentShop.shopSettings?.whatsappInstanceName)
+                    );
+                    return (
+                      <div
+                        className={`mb-4 flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-xs font-extrabold ${
+                          isShopWaAutomationActive
+                            ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
+                            : "border-stone-300 dark:border-white/15 bg-stone-100 dark:bg-[#101012] text-stone-700 dark:text-stone-300"
+                        }`}
+                      >
+                        <span>
+                          {isShopWaAutomationActive
+                            ? "WhatsApp Otomasyonu: Aktif ✅"
+                            : "WhatsApp Otomasyonu: Kapalı (Aktif etmek için destekle iletişime geçin)"}
+                        </span>
+                      </div>
+                    );
+                  })()}
+
                   <form onSubmit={handleSaveReminderSettings} className="space-y-4">
                     <div className="flex flex-col justify-between gap-2 border-b border-stone-200 dark:border-white/10 pb-3 sm:flex-row sm:items-center">
                       <div>
@@ -4248,20 +4271,9 @@ export default function AdminDashboardPage() {
                           <h3 className="text-base font-extrabold text-stone-900 dark:text-[#fdf8f5]">
                             WhatsApp Hatırlatma Ayarları
                           </h3>
-                          <span
-                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
-                              reminderMinutesInput > 0
-                                ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40"
-                                : "bg-stone-500/15 text-stone-500 dark:text-stone-400 border border-stone-300 dark:border-white/10"
-                            }`}
-                          >
-                            {reminderMinutesInput > 0
-                              ? `${reminderMinutesInput} DK KALA AKTİF`
-                              : "KAPALI"}
-                          </span>
                         </div>
                         <p className="mt-1 text-xs font-medium text-stone-600 dark:text-stone-400">
-                          Randevu saatinden ne kadar önce otomatik WhatsApp hatırlatması gideceğini ve mesaj şablonunu belirleyin.
+                          WhatsApp otomasyonunuz aktif olduğunda randevudan ne kadar önce hatırlatma gideceğini ve mesaj şablonunu belirleyin.
                         </p>
                       </div>
                     </div>
@@ -5221,22 +5233,19 @@ export default function AdminDashboardPage() {
                   </div>
                 </div>
 
-                {/* 💬 OTOMATİK WHATSAPP HATIRLATMA SÜRESİ HIZLI SEÇİM */}
+                {/* 💬 WHATSAPP OTOMASYONU DURUMU (SALT OKUNUR) & HIZLI SÜRE SEÇİMİ */}
                 <div className="rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] p-4 shadow-sm">
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                     <div className="space-y-0.5">
                       <span className="flex items-center gap-2 text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
-                        <span>💬 Otomatik WhatsApp Hatırlatma</span>
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${
-                            reminderMinutesInput > 0
-                              ? "bg-emerald-500/20 text-emerald-600 dark:text-emerald-300 border border-emerald-500/40"
-                              : "bg-stone-500/15 text-stone-500 dark:text-stone-400 border border-stone-300 dark:border-white/10"
-                          }`}
-                        >
-                          {reminderMinutesInput > 0
-                            ? `${reminderMinutesInput} DK ÖNCE`
-                            : "KAPALI"}
+                        <span>
+                          {Boolean(
+                            currentShop.whatsappEnabled === true &&
+                              (currentShop.whatsappInstanceName ||
+                                currentShop.shopSettings?.whatsappInstanceName)
+                          )
+                            ? "WhatsApp Otomasyonu: Aktif ✅"
+                            : "WhatsApp Otomasyonu: Kapalı (Aktif etmek için destekle iletişime geçin)"}
                         </span>
                       </span>
                       <p className="text-xs font-medium text-stone-600 dark:text-stone-400">

@@ -102,8 +102,12 @@ export default function SuperAdminPage() {
   const [editingEndDateSlug, setEditingEndDateSlug] = useState<string | null>(null);
   const [editingEndDateValue, setEditingEndDateValue] = useState<string>("");
 
-  // VatanSMS WhatsApp Cihaz ID (reg_id) & WAHA Hatırlatma Ayarları Input Drafts per Shop
-  const [wpRegIdDrafts, setWpRegIdDrafts] = useState<Record<string, string>>({});
+  // Evolution API WhatsApp Yönetimi & Hatırlatma Ayarları State (SADECE SUPER ADMIN)
+  const [wpPhoneDrafts, setWpPhoneDrafts] = useState<Record<string, string>>({});
+  const [pairingCodesByShop, setPairingCodesByShop] = useState<Record<string, string>>({});
+  const [wpLoadingAction, setWpLoadingAction] = useState<
+    Record<string, "connect" | "status" | "disconnect" | null>
+  >({});
   const [reminderMinDrafts, setReminderMinDrafts] = useState<Record<string, number>>({});
   const [reminderTplDrafts, setReminderTplDrafts] = useState<Record<string, string>>({});
 
@@ -1138,26 +1142,28 @@ export default function SuperAdminPage() {
                       );
                     })()}
 
-                    {/* 💬 ÇOKLU BERBER VATANSMS WHATSAPP HATIRLATMA YÖNETİMİ (whatsapp_enabled & whatsapp_reg_id) */}
+                    {/* 💬 EVOLUTION API ÇOKLU DÜKKAN WHATSAPP YÖNETİMİ (SADECE SUPER ADMIN) */}
                     {(() => {
-                      const isWpEnabled = Boolean(
-                        shop.whatsapp_enabled ??
-                          shop.whatsappEnabled ??
-                          shop.shopSettings?.whatsapp_enabled ??
-                          shop.shopSettings?.whatsappEnabled ??
-                          false
+                      const savedInstanceName = String(
+                        shop.whatsappInstanceName ??
+                          shop.shopSettings?.whatsappInstanceName ??
+                          ""
+                      ).trim();
+                      const isWaConnected = Boolean(
+                        shop.whatsappEnabled === true && savedInstanceName
                       );
-                      const savedRegId = String(
-                        shop.whatsapp_reg_id ??
-                          shop.whatsappRegId ??
-                          shop.shopSettings?.whatsapp_reg_id ??
-                          shop.shopSettings?.whatsappRegId ??
+                      const savedWaPhone = String(
+                        shop.whatsappPhone ??
+                          shop.shopSettings?.whatsappPhone ??
+                          shop.phone ??
                           ""
                       );
-                      const currentRegIdInput =
-                        wpRegIdDrafts[shop.slug] !== undefined
-                          ? wpRegIdDrafts[shop.slug]
-                          : savedRegId;
+                      const currentWaPhoneInput =
+                        wpPhoneDrafts[shop.slug] !== undefined
+                          ? wpPhoneDrafts[shop.slug]
+                          : savedWaPhone;
+                      const activePairingCode = pairingCodesByShop[shop.slug] || "";
+                      const loadingState = wpLoadingAction[shop.slug] || null;
 
                       const savedReminderMin = resolveShopReminderMinutes(shop);
                       const savedReminderTpl = resolveShopReminderTemplate(shop);
@@ -1170,101 +1176,380 @@ export default function SuperAdminPage() {
                           ? reminderTplDrafts[shop.slug]
                           : savedReminderTpl;
 
+                      const handleGeneratePairingCode = async () => {
+                        const phoneVal = currentWaPhoneInput.trim();
+                        if (!phoneVal) {
+                          showToast(
+                            "Telefon Numarası Gerekli",
+                            "Lütfen berberin WhatsApp numarasını girin (örn: 905xxxxxxxxx).",
+                            "warning"
+                          );
+                          return;
+                        }
+                        setWpLoadingAction((prev) => ({
+                          ...prev,
+                          [shop.slug]: "connect",
+                        }));
+                        try {
+                          const res = await fetch("/api/admin/whatsapp/connect", {
+                            method: "POST",
+                            headers: {
+                              "Content-Type": "application/json",
+                              "x-super-admin-pin": masterPin || "2006",
+                            },
+                            body: JSON.stringify({
+                              shopId: shop.slug,
+                              phone: phoneVal,
+                            }),
+                          });
+                          const data = await res.json();
+                          if (!res.ok || !data.ok) {
+                            showToast(
+                              "Kod Üretilemedi",
+                              data.error || "Evolution API bağlantısı başarısız.",
+                              "warning"
+                            );
+                            return;
+                          }
+
+                          updateShopWhatsAppConfig(
+                            shop.slug,
+                            {
+                              whatsappEnabled: Boolean(data.whatsappEnabled),
+                              whatsappInstanceName: data.whatsappInstanceName,
+                              whatsappPhone: data.whatsappPhone,
+                            },
+                            { skipCloudSync: true }
+                          );
+
+                          if (data.alreadyConnected) {
+                            setPairingCodesByShop((prev) => {
+                              const next = { ...prev };
+                              delete next[shop.slug];
+                              return next;
+                            });
+                            showToast(
+                              `WhatsApp Zaten Bağlı: ${shop.name}`,
+                              `${data.whatsappInstanceName} oturumu aktif durumda.`,
+                              "success"
+                            );
+                          } else if (
+                            data.formattedPairingCode ||
+                            data.pairingCode
+                          ) {
+                            const codeStr =
+                              data.formattedPairingCode || data.pairingCode;
+                            setPairingCodesByShop((prev) => ({
+                              ...prev,
+                              [shop.slug]: codeStr,
+                            }));
+                            showToast(
+                              `8 Haneli Kod Üretildi: ${codeStr}`,
+                              "Berberin telefonunda WhatsApp > Bağlı Cihazlar > Telefon numarasıyla bağla adımına girin.",
+                              "success"
+                            );
+                          }
+                        } catch (err) {
+                          showToast(
+                            "Sunucu Hatası",
+                            (err as Error)?.message || "İstek başarısız oldu.",
+                            "warning"
+                          );
+                        } finally {
+                          setWpLoadingAction((prev) => ({
+                            ...prev,
+                            [shop.slug]: null,
+                          }));
+                        }
+                      };
+
+                      const handleCheckWaStatus = async () => {
+                        setWpLoadingAction((prev) => ({
+                          ...prev,
+                          [shop.slug]: "status",
+                        }));
+                        try {
+                          const res = await fetch(
+                            `/api/admin/whatsapp/status?shopId=${encodeURIComponent(shop.slug)}`,
+                            {
+                              method: "GET",
+                              headers: {
+                                "x-super-admin-pin": masterPin || "2006",
+                              },
+                            }
+                          );
+                          const data = await res.json();
+                          if (data.connected || data.whatsappEnabled) {
+                            updateShopWhatsAppConfig(
+                              shop.slug,
+                              {
+                                whatsappEnabled: true,
+                                whatsappInstanceName:
+                                  data.whatsappInstanceName || savedInstanceName,
+                              },
+                              { skipCloudSync: true }
+                            );
+                            setPairingCodesByShop((prev) => {
+                              const next = { ...prev };
+                              delete next[shop.slug];
+                              return next;
+                            });
+                            showToast(
+                              `WhatsApp Aktif ✅ (${shop.name})`,
+                              `Bağlantı doğrulandı (${data.state}). Otomatik mesajlar bu hattan gönderilecek.`,
+                              "success"
+                            );
+                          } else {
+                            showToast(
+                              `Henüz Bağlanmadı (${data.state || "kapalı"})`,
+                              data.error ||
+                                "Eşleştirme kodu henüz telefonda onaylanmamış görünüyor.",
+                              "warning"
+                            );
+                          }
+                        } catch (err) {
+                          showToast(
+                            "Durum Sorgulanamadı",
+                            (err as Error)?.message || "Bağlantı kontrol hatası.",
+                            "warning"
+                          );
+                        } finally {
+                          setWpLoadingAction((prev) => ({
+                            ...prev,
+                            [shop.slug]: null,
+                          }));
+                        }
+                      };
+
+                      const handleDisconnectWa = async () => {
+                        setWpLoadingAction((prev) => ({
+                          ...prev,
+                          [shop.slug]: "disconnect",
+                        }));
+                        try {
+                          const res = await fetch(
+                            "/api/admin/whatsapp/disconnect",
+                            {
+                              method: "POST",
+                              headers: {
+                                "Content-Type": "application/json",
+                                "x-super-admin-pin": masterPin || "2006",
+                              },
+                              body: JSON.stringify({ shopId: shop.slug }),
+                            }
+                          );
+                          const data = await res.json();
+                          if (!res.ok || !data.ok) {
+                            showToast(
+                              "Kapatma Hatası",
+                              data.error || "Oturum kapatılamadı.",
+                              "warning"
+                            );
+                            return;
+                          }
+                          updateShopWhatsAppConfig(
+                            shop.slug,
+                            { whatsappEnabled: false },
+                            { skipCloudSync: true }
+                          );
+                          setPairingCodesByShop((prev) => {
+                            const next = { ...prev };
+                            delete next[shop.slug];
+                            return next;
+                          });
+                          showToast(
+                            `WhatsApp Bağlantısı Kapatıldı: ${shop.name}`,
+                            "Evolution API oturumu sonlandırıldı ve otomasyon devre dışı bırakıldı.",
+                            "warning"
+                          );
+                        } catch (err) {
+                          showToast(
+                            "Sunucu Hatası",
+                            (err as Error)?.message || "Oturum kapatılamadı.",
+                            "warning"
+                          );
+                        } finally {
+                          setWpLoadingAction((prev) => ({
+                            ...prev,
+                            [shop.slug]: null,
+                          }));
+                        }
+                      };
+
                       return (
-                        <div className="space-y-2.5 rounded-xl border border-teal-500/35 bg-[#0e1716] p-3">
-                          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                        <div className="space-y-3 rounded-xl border border-teal-500/35 bg-[#0e1716] p-3.5">
+                          {/* Üst Satır: Başlık, Rozet ve Evolution Kontrol Butonları */}
+                          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
                             <div className="flex flex-wrap items-center gap-2 min-w-0">
                               <MessageSquare className="h-4 w-4 text-teal-400 shrink-0" />
                               <span className="text-xs font-extrabold text-[#fdf8f5]">
-                                💬 WhatsApp Hatırlatma Ayarları
+                                💬 WhatsApp Yönetimi
                               </span>
                               <span
-                                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider ${
-                                  currentReminderMin > 0
-                                    ? "border border-teal-400/50 bg-teal-500/20 text-teal-300"
+                                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider ${
+                                  isWaConnected
+                                    ? "border border-emerald-400/60 bg-emerald-500/20 text-emerald-300"
                                     : "border border-white/15 bg-stone-500/20 text-stone-400"
                                 }`}
                               >
                                 <span
                                   className={`h-1.5 w-1.5 rounded-full ${
-                                    currentReminderMin > 0 ? "bg-teal-400" : "bg-stone-400"
+                                    isWaConnected ? "bg-emerald-400" : "bg-stone-400"
                                   }`}
                                 />
-                                {currentReminderMin > 0
-                                  ? `${currentReminderMin} dk önce`
-                                  : "Kapalı"}
+                                {isWaConnected ? "Aktif" : "Kapalı"}
                               </span>
-                              {savedRegId ? (
+                              {savedInstanceName && (
                                 <span className="rounded-md border border-teal-500/30 bg-teal-500/10 px-2 py-0.5 font-mono text-[10px] font-bold text-teal-200">
-                                  reg_id: {savedRegId}
+                                  {savedInstanceName}
                                 </span>
-                              ) : null}
+                              )}
                             </div>
 
-                            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
-                              {/* WAHA Hatırlatma Süresi Seçimi */}
-                              <select
-                                value={currentReminderMin}
-                                onChange={(e) => {
-                                  const val = Number(e.target.value);
-                                  setReminderMinDrafts((prev) => ({
-                                    ...prev,
-                                    [shop.slug]: val,
-                                  }));
-                                }}
-                                className="rounded-xl border border-teal-500/35 bg-[#0a100f] px-3 py-1.5 text-xs font-bold text-[#fdf8f5] outline-none focus:border-teal-400"
-                              >
-                                {REMINDER_MINUTE_OPTIONS.map((opt) => (
-                                  <option key={opt.value} value={opt.value}>
-                                    {opt.label}
-                                  </option>
-                                ))}
-                              </select>
-
-                              {/* VatanSMS Cihaz ID (reg_id) Metin Kutusu (Opsiyonel) */}
+                            <div className="flex flex-wrap items-center gap-2">
                               <input
-                                type="text"
-                                value={currentRegIdInput}
+                                type="tel"
+                                value={currentWaPhoneInput}
                                 onChange={(e) => {
                                   const val = e.target.value;
-                                  setWpRegIdDrafts((prev) => ({
+                                  setWpPhoneDrafts((prev) => ({
                                     ...prev,
                                     [shop.slug]: val,
                                   }));
                                 }}
-                                placeholder="Cihaz ID (Opsiyonel)"
+                                placeholder="905xxxxxxxxx"
                                 className="w-full sm:w-44 rounded-xl border border-teal-500/35 bg-[#0a100f] px-3 py-1.5 font-mono text-xs font-bold text-[#fdf8f5] placeholder:text-stone-500 outline-none focus:border-teal-400"
                               />
 
-                              {/* Kaydet Butonu */}
                               <button
                                 type="button"
-                                onClick={() => {
-                                  const cleanedRegId = currentRegIdInput.trim();
-                                  updateShopWhatsAppConfig(shop.slug, {
-                                    whatsapp_enabled: currentReminderMin > 0 ? true : isWpEnabled,
-                                    whatsapp_reg_id: cleanedRegId || null,
-                                    reminderMinutes: currentReminderMin,
-                                    reminderTemplate: currentReminderTpl,
-                                  });
-                                  showToast(
-                                    `💬 WhatsApp Hatırlatma Kaydedildi: ${shop.name}`,
-                                    currentReminderMin === 0
-                                      ? "Otomatik hatırlatma kapatıldı."
-                                      : `Süre: ${currentReminderMin} dk önce | Şablon güncellendi.`,
-                                    "success"
-                                  );
-                                }}
-                                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-teal-500 to-emerald-500 px-3.5 py-1.5 text-xs font-black text-[#081512] shadow-md shadow-teal-500/20 transition hover:brightness-110 active:scale-95 cursor-pointer"
+                                disabled={loadingState !== null}
+                                onClick={handleGeneratePairingCode}
+                                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 px-3 py-1.5 text-xs font-black text-[#1a110b] shadow-md shadow-amber-500/20 transition hover:brightness-110 active:scale-95 disabled:opacity-60 cursor-pointer"
                               >
-                                <Save className="h-3.5 w-3.5 stroke-[2.5]" />
-                                <span>Kaydet</span>
+                                <KeyRound className="h-3.5 w-3.5" />
+                                <span>
+                                  {loadingState === "connect"
+                                    ? "Üretiliyor..."
+                                    : "8 Haneli Kod Üret"}
+                                </span>
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={loadingState !== null}
+                                onClick={handleCheckWaStatus}
+                                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-teal-400/50 bg-teal-500/20 px-3 py-1.5 text-xs font-black text-teal-200 transition hover:bg-teal-500/30 active:scale-95 disabled:opacity-60 cursor-pointer"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                <span>
+                                  {loadingState === "status"
+                                    ? "Sorgulanıyor..."
+                                    : "Durumu Kontrol Et"}
+                                </span>
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={loadingState !== null}
+                                onClick={handleDisconnectWa}
+                                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-rose-500/50 bg-rose-600/25 px-3 py-1.5 text-xs font-black text-rose-200 transition hover:bg-rose-600/40 active:scale-95 disabled:opacity-60 cursor-pointer"
+                              >
+                                <Power className="h-3.5 w-3.5" />
+                                <span>
+                                  {loadingState === "disconnect"
+                                    ? "Kapatılıyor..."
+                                    : "Bağlantıyı Kes / Kapat"}
+                                </span>
                               </button>
                             </div>
                           </div>
 
-                          {/* Mesaj Şablonu (Textarea) */}
-                          <div>
+                          {/* 8 Haneli Eşleştirme Kodu Gösterimi */}
+                          {activePairingCode && (
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-amber-400/50 bg-amber-500/10 px-4 py-3">
+                              <div>
+                                <span className="block text-[10px] font-black uppercase tracking-widest text-amber-300">
+                                  WhatsApp 8 Haneli Eşleştirme Kodu
+                                </span>
+                                <span className="mt-0.5 block font-mono text-2xl font-black tracking-[0.18em] text-[#fdf8f5]">
+                                  {activePairingCode}
+                                </span>
+                                <span className="mt-0.5 block text-[11px] text-stone-300">
+                                  Berberin telefonundan WhatsApp &gt; Bağlı Cihazlar &gt; Telefon numarasıyla bağla ekranına bu kodu girin, ardından &quot;Durumu Kontrol Et&quot; butonuna basın.
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const raw = activePairingCode.replace(/-/g, "");
+                                  navigator.clipboard?.writeText(raw);
+                                  setCopiedKey(`pair-${shop.slug}`);
+                                  setTimeout(() => setCopiedKey(null), 2000);
+                                }}
+                                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-amber-300/50 bg-amber-400/20 px-3.5 py-2 text-xs font-black text-amber-200 hover:bg-amber-400/30 cursor-pointer"
+                              >
+                                {copiedKey === `pair-${shop.slug}` ? (
+                                  <>
+                                    <Check className="h-4 w-4" />
+                                    <span>Kopyalandı</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="h-4 w-4" />
+                                    <span>Kodu Kopyala</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          )}
+
+                          {/* Alt Satır: Hatırlatma Süresi & Mesaj Şablonu */}
+                          <div className="border-t border-teal-500/20 pt-2.5 space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-[11px] font-bold text-teal-200">
+                                ⏰ Hatırlatma Süresi & Şablonu
+                              </span>
+                              <div className="flex items-center gap-2">
+                                <select
+                                  value={currentReminderMin}
+                                  onChange={(e) => {
+                                    const val = Number(e.target.value);
+                                    setReminderMinDrafts((prev) => ({
+                                      ...prev,
+                                      [shop.slug]: val,
+                                    }));
+                                  }}
+                                  className="rounded-xl border border-teal-500/35 bg-[#0a100f] px-3 py-1.5 text-xs font-bold text-[#fdf8f5] outline-none focus:border-teal-400"
+                                >
+                                  {REMINDER_MINUTE_OPTIONS.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>
+                                      {opt.label}
+                                    </option>
+                                  ))}
+                                </select>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    updateShopWhatsAppConfig(shop.slug, {
+                                      reminderMinutes: currentReminderMin,
+                                      reminderTemplate: currentReminderTpl,
+                                    });
+                                    showToast(
+                                      `Hatırlatma Şablonu Kaydedildi: ${shop.name}`,
+                                      currentReminderMin === 0
+                                        ? "Otomatik hatırlatma süresi kapalı olarak ayarlandı."
+                                        : `Süre: ${currentReminderMin} dk önce | Şablon güncellendi.`,
+                                      "success"
+                                    );
+                                  }}
+                                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-teal-500 to-emerald-500 px-3 py-1.5 text-xs font-black text-[#081512] shadow-md shadow-teal-500/20 transition hover:brightness-110 active:scale-95 cursor-pointer"
+                                >
+                                  <Save className="h-3.5 w-3.5 stroke-[2.5]" />
+                                  <span>Şablonu Kaydet</span>
+                                </button>
+                              </div>
+                            </div>
                             <textarea
                               rows={2}
                               value={currentReminderTpl}
@@ -1278,7 +1563,7 @@ export default function SuperAdminPage() {
                               placeholder={DEFAULT_REMINDER_TEMPLATE}
                               className="w-full rounded-xl border border-teal-500/25 bg-[#0a100f] px-3 py-2 text-xs font-semibold text-[#fdf8f5] placeholder:text-stone-500 outline-none focus:border-teal-400"
                             />
-                            <p className="mt-1 text-[10px] text-stone-400">
+                            <p className="text-[10px] text-stone-400">
                               Değişkenler:{" "}
                               <code className="text-teal-300">{"{musteri}"}</code>,{" "}
                               <code className="text-teal-300">{"{dukkan}"}</code>,{" "}

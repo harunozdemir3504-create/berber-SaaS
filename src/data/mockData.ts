@@ -51,8 +51,10 @@ export interface ShopSettings {
   closedDays: number[]; // 0 = Pazar, 1 = Pazartesi, 2 = Salı, 3 = Çarşamba, 4 = Perşembe, 5 = Cuma, 6 = Cumartesi
   autoSmsEnabled?: boolean; // Otomatik 30 Dk Kala SMS Hatırlatma
   auto_sms_enabled?: boolean;
-  whatsapp_enabled?: boolean; // Varsayılan: false (Otomatik 30 Dk Kala WhatsApp Hatırlatma)
+  whatsapp_enabled?: boolean; // Varsayılan: false (Otomatik WhatsApp Hatırlatma)
   whatsappEnabled?: boolean;
+  whatsappInstanceName?: string;
+  whatsappPhone?: string;
   whatsapp_reg_id?: string | null; // VatanSMS WhatsApp Cihaz ID (reg_id)
   whatsappRegId?: string | null;
   reminderMinutes?: number; // Varsayılan: 30 (0 = Kapalı, 15, 30, 60, 120)
@@ -211,6 +213,8 @@ export interface TenantShop {
   auto_sms_enabled?: boolean;
   whatsapp_enabled?: boolean;
   whatsappEnabled?: boolean;
+  whatsappInstanceName?: string;
+  whatsappPhone?: string;
   whatsapp_reg_id?: string | null;
   whatsappRegId?: string | null;
   reminderMinutes?: number;

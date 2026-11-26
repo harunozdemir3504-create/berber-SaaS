@@ -1,6 +1,17 @@
 import { NextResponse } from "next/server";
-import { buildWhatsAppUrl, formatPhoneForWhatsApp, DEFAULT_SHOP_WHATSAPP_PHONE } from "@/lib/whatsapp";
-import { sendWahaWhatsAppMessage } from "@/lib/waha";
+import { supabase, isSupabaseConfigured } from "@/lib/supabase";
+import {
+  buildWhatsAppUrl,
+  formatPhoneForWhatsApp,
+  DEFAULT_SHOP_WHATSAPP_PHONE,
+} from "@/lib/whatsapp";
+import {
+  EvolutionSendResult,
+  getEvolutionConfig,
+  matchesShopIdentifier,
+  sendEvolutionMessage,
+} from "@/lib/evolution";
+import { TenantShop } from "@/data/mockData";
 
 export async function POST(request: Request) {
   try {
@@ -92,12 +103,43 @@ export async function POST(request: Request) {
       .filter((line): line is string => line !== null)
       .join("\n");
 
-    // Yerel Docker WAHA (WhatsApp HTTP API) üzerinden müşteriye otomatik bilgilendirme mesajı gönder.
-    // Timeout (5 sn) ve try-catch korumalıdır; Docker kapalıysa akışı kesmez.
-    const wahaResult = await sendWahaWhatsAppMessage(
-      customerPhone,
-      customerInfoMessage
-    );
+    // İlgili dükkanın Evolution API WhatsApp otomasyonu aktifse (whatsappEnabled === true ve whatsappInstanceName doluysa)
+    // doğrudan dükkanın kendi hattından gönder; değilse sessizce atla.
+    let whatsappResult: EvolutionSendResult = {
+      ok: false,
+      skipped: true,
+      reason: "shop_whatsapp_disabled",
+    };
+
+    const { configured: evolutionConfigured } = getEvolutionConfig();
+    if (evolutionConfigured && shopSlug && isSupabaseConfigured && supabase) {
+      const { data: row } = await supabase
+        .from("app_state")
+        .select("data")
+        .eq("key", "global_state")
+        .maybeSingle();
+
+      const shops = Array.isArray(
+        (row?.data as { shops?: TenantShop[] } | null)?.shops
+      )
+        ? ((row?.data as { shops?: TenantShop[] }).shops as TenantShop[])
+        : [];
+
+      const shop = shops.find((s) => matchesShopIdentifier(s, String(shopSlug)));
+      const instanceName = (
+        shop?.whatsappInstanceName ||
+        shop?.shopSettings?.whatsappInstanceName ||
+        ""
+      ).trim();
+
+      if (shop?.whatsappEnabled === true && instanceName) {
+        whatsappResult = await sendEvolutionMessage(
+          instanceName,
+          customerPhone,
+          customerInfoMessage
+        );
+      }
+    }
 
     // Eğer ortam değişkeninde harici bir Webhook URL (WhatsApp Business API, Make, Zapier, n8n, Telegram vb.)
     // tanımlanmışsa arka planda otomatik olarak tetiklenir.
@@ -117,7 +159,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       ok: true,
       dispatched: true,
-      waha: wahaResult,
+      whatsapp: whatsappResult,
       payload: webhookPayload,
     });
   } catch (error) {

@@ -105,10 +105,14 @@ interface BarberContextType {
     slug: string,
     config: {
       whatsapp_enabled?: boolean;
+      whatsappEnabled?: boolean;
       whatsapp_reg_id?: string | null;
+      whatsappInstanceName?: string;
+      whatsappPhone?: string;
       reminderMinutes?: number;
       reminderTemplate?: string;
-    }
+    },
+    options?: { skipCloudSync?: boolean }
   ) => void;
   updateShopPinBySlug: (slug: string, newPin: string) => void;
   updateShopDetails: (slug: string, details: UpdateShopDetailsInput) => void;
@@ -633,9 +637,25 @@ function mergeShopsSafely(
 
       if (localHasRealCustomPin || localTime > remoteTime) {
         const mergedWpEnabled =
-          lShop.whatsapp_enabled !== undefined
+          lShop.whatsappEnabled !== undefined
+            ? lShop.whatsappEnabled
+            : lShop.whatsapp_enabled !== undefined
             ? lShop.whatsapp_enabled
-            : existingRemote.whatsapp_enabled;
+            : existingRemote.whatsappEnabled ?? existingRemote.whatsapp_enabled;
+        const mergedWpInstanceName =
+          lShop.whatsappInstanceName !== undefined
+            ? lShop.whatsappInstanceName
+            : lShop.shopSettings?.whatsappInstanceName !== undefined
+            ? lShop.shopSettings.whatsappInstanceName
+            : existingRemote.whatsappInstanceName ??
+              existingRemote.shopSettings?.whatsappInstanceName;
+        const mergedWpPhone =
+          lShop.whatsappPhone !== undefined
+            ? lShop.whatsappPhone
+            : lShop.shopSettings?.whatsappPhone !== undefined
+            ? lShop.shopSettings.whatsappPhone
+            : existingRemote.whatsappPhone ??
+              existingRemote.shopSettings?.whatsappPhone;
         const mergedWpRegId =
           lShop.whatsapp_reg_id !== undefined && lShop.whatsapp_reg_id !== null
             ? lShop.whatsapp_reg_id
@@ -662,6 +682,12 @@ function mergeShopsSafely(
                 whatsappEnabled: mergedWpEnabled,
               }
             : {}),
+          ...(mergedWpInstanceName !== undefined
+            ? { whatsappInstanceName: mergedWpInstanceName }
+            : {}),
+          ...(mergedWpPhone !== undefined
+            ? { whatsappPhone: mergedWpPhone }
+            : {}),
           ...(mergedWpRegId !== undefined
             ? {
                 whatsapp_reg_id: mergedWpRegId,
@@ -676,6 +702,18 @@ function mergeShopsSafely(
             : {}),
           shopSettings: {
             ...lShop.shopSettings,
+            ...(mergedWpEnabled !== undefined
+              ? {
+                  whatsapp_enabled: mergedWpEnabled,
+                  whatsappEnabled: mergedWpEnabled,
+                }
+              : {}),
+            ...(mergedWpInstanceName !== undefined
+              ? { whatsappInstanceName: mergedWpInstanceName }
+              : {}),
+            ...(mergedWpPhone !== undefined
+              ? { whatsappPhone: mergedWpPhone }
+              : {}),
             ...(mergedReminderMinutes !== undefined
               ? { reminderMinutes: mergedReminderMinutes }
               : {}),
@@ -692,9 +730,24 @@ function mergeShopsSafely(
         });
       } else {
         const mergedWpEnabled =
-          existingRemote.whatsapp_enabled !== undefined
+          existingRemote.whatsappEnabled !== undefined
+            ? existingRemote.whatsappEnabled
+            : existingRemote.whatsapp_enabled !== undefined
             ? existingRemote.whatsapp_enabled
-            : lShop.whatsapp_enabled;
+            : lShop.whatsappEnabled ?? lShop.whatsapp_enabled;
+        const mergedWpInstanceName =
+          existingRemote.whatsappInstanceName !== undefined
+            ? existingRemote.whatsappInstanceName
+            : existingRemote.shopSettings?.whatsappInstanceName !== undefined
+            ? existingRemote.shopSettings.whatsappInstanceName
+            : lShop.whatsappInstanceName ??
+              lShop.shopSettings?.whatsappInstanceName;
+        const mergedWpPhone =
+          existingRemote.whatsappPhone !== undefined
+            ? existingRemote.whatsappPhone
+            : existingRemote.shopSettings?.whatsappPhone !== undefined
+            ? existingRemote.shopSettings.whatsappPhone
+            : lShop.whatsappPhone ?? lShop.shopSettings?.whatsappPhone;
         const mergedWpRegId =
           existingRemote.whatsapp_reg_id !== undefined &&
           existingRemote.whatsapp_reg_id !== null
@@ -720,6 +773,12 @@ function mergeShopsSafely(
                 whatsappEnabled: mergedWpEnabled,
               }
             : {}),
+          ...(mergedWpInstanceName !== undefined
+            ? { whatsappInstanceName: mergedWpInstanceName }
+            : {}),
+          ...(mergedWpPhone !== undefined
+            ? { whatsappPhone: mergedWpPhone }
+            : {}),
           ...(mergedWpRegId !== undefined
             ? {
                 whatsapp_reg_id: mergedWpRegId,
@@ -734,6 +793,18 @@ function mergeShopsSafely(
             : {}),
           shopSettings: {
             ...existingRemote.shopSettings,
+            ...(mergedWpEnabled !== undefined
+              ? {
+                  whatsapp_enabled: mergedWpEnabled,
+                  whatsappEnabled: mergedWpEnabled,
+                }
+              : {}),
+            ...(mergedWpInstanceName !== undefined
+              ? { whatsappInstanceName: mergedWpInstanceName }
+              : {}),
+            ...(mergedWpPhone !== undefined
+              ? { whatsappPhone: mergedWpPhone }
+              : {}),
             ...(mergedReminderMinutes !== undefined
               ? { reminderMinutes: mergedReminderMinutes }
               : {}),
@@ -1819,12 +1890,19 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
       slug: string,
       config: {
         whatsapp_enabled?: boolean;
+        whatsappEnabled?: boolean;
         whatsapp_reg_id?: string | null;
+        whatsappInstanceName?: string;
+        whatsappPhone?: string;
         reminderMinutes?: number;
         reminderTemplate?: string;
-      }
+      },
+      options?: { skipCloudSync?: boolean }
     ) => {
       const targetNorm = slugifyShopName(slug) || slug.trim().toLowerCase();
+      if (options?.skipCloudSync) {
+        isApplyingRemoteRef.current = true;
+      }
       setShops((prevShops) => {
         const nextShops = prevShops.map((shop) => {
           if (
@@ -1834,10 +1912,10 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
             return shop;
           }
           const currentEnabled = Boolean(
-            shop.whatsapp_enabled ??
-              shop.whatsappEnabled ??
-              shop.shopSettings?.whatsapp_enabled ??
+            shop.whatsappEnabled ??
+              shop.whatsapp_enabled ??
               shop.shopSettings?.whatsappEnabled ??
+              shop.shopSettings?.whatsapp_enabled ??
               false
           );
           const currentRegId =
@@ -1846,13 +1924,20 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
             shop.shopSettings?.whatsapp_reg_id ??
             shop.shopSettings?.whatsappRegId ??
             null;
+          const currentInstanceName =
+            shop.whatsappInstanceName ??
+            shop.shopSettings?.whatsappInstanceName;
+          const currentWaPhone =
+            shop.whatsappPhone ?? shop.shopSettings?.whatsappPhone;
           const currentReminderMinutes =
             shop.reminderMinutes ?? shop.shopSettings?.reminderMinutes;
           const currentReminderTemplate =
             shop.reminderTemplate ?? shop.shopSettings?.reminderTemplate;
 
           const nextEnabled =
-            config.whatsapp_enabled !== undefined
+            config.whatsappEnabled !== undefined
+              ? Boolean(config.whatsappEnabled)
+              : config.whatsapp_enabled !== undefined
               ? Boolean(config.whatsapp_enabled)
               : currentEnabled;
 
@@ -1862,6 +1947,16 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
                 ? config.whatsapp_reg_id.trim()
                 : null
               : currentRegId;
+
+          const nextInstanceName =
+            config.whatsappInstanceName !== undefined
+              ? config.whatsappInstanceName
+              : currentInstanceName;
+
+          const nextWaPhone =
+            config.whatsappPhone !== undefined
+              ? config.whatsappPhone
+              : currentWaPhone;
 
           const nextReminderMinutes =
             config.reminderMinutes !== undefined
@@ -1879,6 +1974,12 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
             whatsappEnabled: nextEnabled,
             whatsapp_reg_id: nextRegId,
             whatsappRegId: nextRegId,
+            ...(nextInstanceName !== undefined
+              ? { whatsappInstanceName: nextInstanceName }
+              : {}),
+            ...(nextWaPhone !== undefined
+              ? { whatsappPhone: nextWaPhone }
+              : {}),
             ...(nextReminderMinutes !== undefined
               ? { reminderMinutes: nextReminderMinutes }
               : {}),
@@ -1891,6 +1992,12 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
               whatsappEnabled: nextEnabled,
               whatsapp_reg_id: nextRegId,
               whatsappRegId: nextRegId,
+              ...(nextInstanceName !== undefined
+                ? { whatsappInstanceName: nextInstanceName }
+                : {}),
+              ...(nextWaPhone !== undefined
+                ? { whatsappPhone: nextWaPhone }
+                : {}),
               ...(nextReminderMinutes !== undefined
                 ? { reminderMinutes: nextReminderMinutes }
                 : {}),
@@ -1902,7 +2009,10 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
             isFallback: false,
           };
         });
-        void syncDirectlyToCloud(nextShops);
+        shopsRef.current = nextShops;
+        if (!options?.skipCloudSync) {
+          void syncDirectlyToCloud(nextShops);
+        }
         return nextShops;
       });
     },

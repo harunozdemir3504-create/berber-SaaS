@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import {
-  formatPhoneToWahaChatId,
-  sendWahaWhatsAppMessage,
-} from "@/lib/waha";
+  getEvolutionConfig,
+  normalizeEvolutionPhone,
+  sendEvolutionMessage,
+} from "@/lib/evolution";
 import {
   getTurkeyNow,
   renderReminderTemplate,
@@ -94,9 +95,21 @@ function getRemainingMinutesUntilAppointment(
   return dayDiffMinutes + (aptStartM - currentMinutes);
 }
 
-async function runWahaReminderScan() {
+async function runEvolutionReminderScan() {
   const nowMs = Date.now();
   pruneExpiredReminderCache(nowMs);
+
+  const { configured: evolutionConfigured } = getEvolutionConfig();
+  if (!evolutionConfigured) {
+    return {
+      ok: true,
+      skipped: true,
+      reason: "EVOLUTION_API_URL tanımlı değil; hatırlatma gönderimi sessizce atlandı.",
+      sentCount: 0,
+      sentAppointments: [],
+      failedAppointments: [],
+    };
+  }
 
   if (!isSupabaseConfigured || !supabase) {
     return {
@@ -115,7 +128,7 @@ async function runWahaReminderScan() {
     .maybeSingle();
 
   if (fetchError) {
-    console.error("[WAHA Reminder Cron Supabase Fetch Error]:", {
+    console.error("[Evolution Reminder Cron Supabase Fetch Error]:", {
       message: fetchError.message,
       code: fetchError.code,
       details: fetchError.details,
@@ -168,9 +181,10 @@ async function runWahaReminderScan() {
   const sentAppointments: {
     shopSlug: string;
     shopName: string;
+    instanceName: string;
     appointmentId: string;
     customerName: string;
-    chatId: string;
+    phone: string;
     time: string;
     reminderMinutes: number;
     message: string;
@@ -178,9 +192,10 @@ async function runWahaReminderScan() {
 
   const failedAppointments: {
     shopSlug: string;
+    instanceName: string;
     appointmentId: string;
     customerName: string;
-    chatId: string;
+    phone: string;
     time: string;
     error: string;
   }[] = [];
@@ -193,6 +208,17 @@ async function runWahaReminderScan() {
         shop.subscriptionStatus === "expired" ||
         !Array.isArray(shop.appointments)
       ) {
+        return shop;
+      }
+
+      // Dükkanın kendi WhatsApp otomasyonu aktif değilse (whatsappEnabled !== true veya whatsappInstanceName boşsa) sessizce atla
+      const instanceName = (
+        shop.whatsappInstanceName ||
+        shop.shopSettings?.whatsappInstanceName ||
+        ""
+      ).trim();
+
+      if (shop.whatsappEnabled !== true || !instanceName) {
         return shop;
       }
 
@@ -244,8 +270,8 @@ async function runWahaReminderScan() {
             return apt;
           }
 
-          const chatId = formatPhoneToWahaChatId(apt.customerPhone);
-          if (!chatId) {
+          const cleanPhone = normalizeEvolutionPhone(apt.customerPhone);
+          if (!cleanPhone) {
             return apt;
           }
 
@@ -261,21 +287,25 @@ async function runWahaReminderScan() {
             dakika: shopReminderMinutes,
           });
 
-          const wahaResult = await sendWahaWhatsAppMessage(
+          const evoResult = await sendEvolutionMessage(
+            instanceName,
             apt.customerPhone,
             reminderMessage
           );
 
-          if (!wahaResult.ok) {
-            // Gönderim başarısız olduysa önbellekten çıkar ki bir sonraki denemede tekrar denenebilsin
-            sentReminderIds.delete(cacheKey);
+          if (!evoResult.ok) {
+            // Güvenlik kilidi engellediyse tekrar denemesin; ağ/bağlantı hatasıysa bir sonraki döngüde deneyebilsin
+            if (!evoResult.blocked) {
+              sentReminderIds.delete(cacheKey);
+            }
             failedAppointments.push({
               shopSlug: shop.slug,
+              instanceName,
               appointmentId: apt.id,
               customerName: apt.customerName,
-              chatId,
+              phone: cleanPhone,
               time: aptTimeStr,
-              error: wahaResult.error || wahaResult.reason || "WAHA error",
+              error: evoResult.error || evoResult.reason || "Evolution error",
             });
             return apt;
           }
@@ -285,9 +315,10 @@ async function runWahaReminderScan() {
           sentAppointments.push({
             shopSlug: shop.slug,
             shopName: shop.name,
+            instanceName,
             appointmentId: apt.id,
             customerName: apt.customerName,
-            chatId,
+            phone: cleanPhone,
             time: aptTimeStr,
             reminderMinutes: shopReminderMinutes,
             message: reminderMessage,
@@ -326,7 +357,7 @@ async function runWahaReminderScan() {
           data: {
             ...globalData,
             shops: updatedShops,
-            updatedByClientId: `waha-reminder-cron-${Date.now()}`,
+            updatedByClientId: `evolution-reminder-cron-${Date.now()}`,
           },
           updated_at: nowIso,
         },
@@ -337,7 +368,7 @@ async function runWahaReminderScan() {
 
     if (upsertError) {
       dbPersisted = false;
-      console.error("[WAHA Reminder Cron Supabase Upsert Error]:", {
+      console.error("[Evolution Reminder Cron Supabase Upsert Error]:", {
         message: upsertError.message,
         code: upsertError.code,
         details: upsertError.details,
@@ -356,14 +387,14 @@ async function runWahaReminderScan() {
     if (!upsertedRow) {
       dbPersisted = false;
       console.error(
-        "[WAHA Reminder Cron Supabase Upsert Warning]: app_state güncellendi ancak dönen satır boş (RLS veya yetki kontrolü gerekebilir)."
+        "[Evolution Reminder Cron Supabase Upsert Warning]: app_state güncellendi ancak dönen satır boş (RLS veya yetki kontrolü gerekebilir)."
       );
     }
   }
 
   return {
     ok: true,
-    channel: "waha-whatsapp",
+    channel: "evolution-whatsapp",
     dbPersisted,
     checkedAtTurkeyTime: `${todayIso} ${nowTimeLabel}`,
     sentCount: sentAppointments.length,
@@ -376,10 +407,10 @@ async function runWahaReminderScan() {
 
 export async function GET() {
   try {
-    const result = await runWahaReminderScan();
+    const result = await runEvolutionReminderScan();
     return NextResponse.json(result);
   } catch (error) {
-    console.error("[WAHA Reminder Cron GET Exception]:", error);
+    console.error("[Evolution Reminder Cron GET Exception]:", error);
     return NextResponse.json(
       { ok: false, error: (error as Error)?.message || "Cron scan error" },
       { status: 500 }
@@ -389,10 +420,10 @@ export async function GET() {
 
 export async function POST() {
   try {
-    const result = await runWahaReminderScan();
+    const result = await runEvolutionReminderScan();
     return NextResponse.json(result);
   } catch (error) {
-    console.error("[WAHA Reminder Cron POST Exception]:", error);
+    console.error("[Evolution Reminder Cron POST Exception]:", error);
     return NextResponse.json(
       { ok: false, error: (error as Error)?.message || "Cron scan error" },
       { status: 500 }
