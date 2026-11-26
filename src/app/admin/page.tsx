@@ -259,9 +259,11 @@ export default function AdminDashboardPage() {
   const [openTimeInput, setOpenTimeInput] = useState<string>("09:00");
   const [closeTimeInput, setCloseTimeInput] = useState<string>("21:00");
   const [reminderMinutesInput, setReminderMinutesInput] = useState<number>(30);
-  const [reminderTemplateInput, setReminderTemplateInput] = useState<string>("");
-  const [bookingConfirmationTemplateInput, setBookingConfirmationTemplateInput] =
-    useState<string>("");
+  const [reminderTemplateDraft, setReminderTemplateDraft] = useState<
+    string | undefined
+  >(undefined);
+  const [bookingConfirmationTemplateDraft, setBookingConfirmationTemplateDraft] =
+    useState<string | undefined>(undefined);
   const [isSavingSchedule, setIsSavingSchedule] = useState<boolean>(false);
   const [scheduleSavedSuccess, setScheduleSavedSuccess] = useState<boolean>(false);
   const [isSavingReminder, setIsSavingReminder] = useState<boolean>(false);
@@ -301,10 +303,6 @@ export default function AdminDashboardPage() {
       setOpenTimeInput(currentShop.shopSettings?.openTime || "09:00");
       setCloseTimeInput(currentShop.shopSettings?.closeTime || "21:00");
       setReminderMinutesInput(resolveShopReminderMinutes(currentShop));
-      setReminderTemplateInput(resolveShopReminderTemplate(currentShop));
-      setBookingConfirmationTemplateInput(
-        resolveShopBookingConfirmationTemplate(currentShop)
-      );
     }
   }, [
     currentShop?.slug,
@@ -319,24 +317,34 @@ export default function AdminDashboardPage() {
     currentShop?.shopSettings?.openTime,
     currentShop?.shopSettings?.closeTime,
     currentShop?.reminderMinutes,
-    currentShop?.reminderTemplate,
-    currentShop?.bookingConfirmationTemplate,
     currentShop?.shopSettings?.reminderMinutes,
-    currentShop?.shopSettings?.reminderTemplate,
-    currentShop?.shopSettings?.bookingConfirmationTemplate,
   ]);
+
+  // Şablon taslaklarını yalnızca aktif dükkan (id/slug) değiştiğinde sıfırla;
+  // bulut senkronizasyonu veya polling sırasında kullanıcının yazdığı metni ASLA ezme.
+  useEffect(() => {
+    setReminderTemplateDraft(undefined);
+    setBookingConfirmationTemplateDraft(undefined);
+  }, [currentShop?.id, currentShop?.slug]);
+
+  const reminderTemplateValue =
+    reminderTemplateDraft ?? resolveShopReminderTemplate(currentShop) ?? "";
+  const bookingConfirmationTemplateValue =
+    bookingConfirmationTemplateDraft ??
+    resolveShopBookingConfirmationTemplate(currentShop) ??
+    "";
 
   const handleSaveBookingConfirmationTemplate = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (isSavingConfirmTpl) return;
     setIsSavingConfirmTpl(true);
     updateShopSettings({
-      bookingConfirmationTemplate: bookingConfirmationTemplateInput,
+      bookingConfirmationTemplate: bookingConfirmationTemplateValue,
     });
     setConfirmTplSavedSuccess(true);
     triggerToast(
       "Onay Mesajı Şablonu Kaydedildi",
-      bookingConfirmationTemplateInput.trim()
+      bookingConfirmationTemplateValue.trim()
         ? "İlk randevu onay mesajı özel şablonunuzla gönderilecek."
         : "Şablon boş bırakıldığı için varsayılan onay mesajı kullanılacak.",
       "whatsapp"
@@ -377,7 +385,7 @@ export default function AdminDashboardPage() {
     setIsSavingReminder(true);
     updateShopSettings({
       reminderMinutes: reminderMinutesInput,
-      reminderTemplate: reminderTemplateInput,
+      reminderTemplate: reminderTemplateValue,
     });
     setReminderSavedSuccess(true);
     triggerToast(
@@ -4382,10 +4390,13 @@ export default function AdminDashboardPage() {
                           <label className="block text-xs font-bold text-stone-800 dark:text-[#f3e8dc]">
                             📝 Mesaj Şablonu (Opsiyonel)
                           </label>
-                          {reminderTemplateInput.trim() !== "" && (
+                          {reminderTemplateValue.trim() !== "" && (
                             <button
                               type="button"
-                              onClick={() => setReminderTemplateInput("")}
+                              onClick={() => {
+                                setReminderTemplateDraft("");
+                                setReminderSavedSuccess(false);
+                              }}
                               className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 dark:text-[#dfc39e] hover:underline"
                             >
                               <RotateCcw className="h-3 w-3" />
@@ -4395,10 +4406,12 @@ export default function AdminDashboardPage() {
                         </div>
                         <textarea
                           rows={3}
-                          value={reminderTemplateInput}
-                          onChange={(e) =>
-                            setReminderTemplateInput(e.target.value)
-                          }
+                          value={reminderTemplateValue}
+                          onChange={(e) => {
+                            setReminderTemplateDraft(e.target.value);
+                            setReminderSavedSuccess(false);
+                          }}
+                          onClick={(e) => e.stopPropagation()}
                           placeholder={DEFAULT_REMINDER_TEMPLATE}
                           className="mt-1.5 w-full rounded-xl border border-stone-300 dark:border-white/15 bg-white dark:bg-[#111113] px-3.5 py-2.5 text-xs font-semibold text-stone-900 dark:text-[#fdf8f5] placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:border-emerald-500 focus:outline-none"
                         />
@@ -4450,11 +4463,11 @@ export default function AdminDashboardPage() {
                           Müşteri randevu oluşturduğu anda otomatik gönderilen ilk onay mesajını özelleştirin.
                         </p>
                       </div>
-                      {bookingConfirmationTemplateInput.trim() !== "" && (
+                      {bookingConfirmationTemplateValue.trim() !== "" && (
                         <button
                           type="button"
                           onClick={() => {
-                            setBookingConfirmationTemplateInput("");
+                            setBookingConfirmationTemplateDraft("");
                             setConfirmTplSavedSuccess(false);
                           }}
                           className="inline-flex shrink-0 items-center gap-1 text-[11px] font-bold text-amber-700 dark:text-[#dfc39e] hover:underline"
@@ -4467,11 +4480,12 @@ export default function AdminDashboardPage() {
 
                     <textarea
                       rows={4}
-                      value={bookingConfirmationTemplateInput}
+                      value={bookingConfirmationTemplateValue}
                       onChange={(e) => {
-                        setBookingConfirmationTemplateInput(e.target.value);
+                        setBookingConfirmationTemplateDraft(e.target.value);
                         setConfirmTplSavedSuccess(false);
                       }}
+                      onClick={(e) => e.stopPropagation()}
                       placeholder={DEFAULT_BOOKING_CONFIRMATION_TEMPLATE}
                       className="w-full rounded-xl border border-stone-300 dark:border-white/15 bg-white dark:bg-[#111113] px-3.5 py-2.5 text-xs font-semibold text-stone-900 dark:text-[#fdf8f5] placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:border-emerald-500 focus:outline-none"
                     />
