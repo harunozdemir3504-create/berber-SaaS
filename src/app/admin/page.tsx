@@ -71,12 +71,14 @@ import ShopLogo from "@/components/ShopLogo";
 import {
   Appointment,
   Barber,
+  DEFAULT_BOOKING_CONFIRMATION_TEMPLATE,
   DEFAULT_REMINDER_TEMPLATE,
   getAppointmentIsoDate,
   getLiveDaysMetadata,
   getTurkeyNow,
   REMINDER_MINUTE_OPTIONS,
   resolveDayMetadata,
+  resolveShopBookingConfirmationTemplate,
   resolveShopReminderMinutes,
   resolveShopReminderTemplate,
   Service,
@@ -258,10 +260,15 @@ export default function AdminDashboardPage() {
   const [closeTimeInput, setCloseTimeInput] = useState<string>("21:00");
   const [reminderMinutesInput, setReminderMinutesInput] = useState<number>(30);
   const [reminderTemplateInput, setReminderTemplateInput] = useState<string>("");
+  const [bookingConfirmationTemplateInput, setBookingConfirmationTemplateInput] =
+    useState<string>("");
   const [isSavingSchedule, setIsSavingSchedule] = useState<boolean>(false);
   const [scheduleSavedSuccess, setScheduleSavedSuccess] = useState<boolean>(false);
   const [isSavingReminder, setIsSavingReminder] = useState<boolean>(false);
   const [reminderSavedSuccess, setReminderSavedSuccess] = useState<boolean>(false);
+  const [isSavingConfirmTpl, setIsSavingConfirmTpl] = useState<boolean>(false);
+  const [confirmTplSavedSuccess, setConfirmTplSavedSuccess] =
+    useState<boolean>(false);
   const [isCopiedShopUrl, setIsCopiedShopUrl] = useState<boolean>(false);
 
   // ⛔ Saat Kapat / Mola Ekle Modalı State
@@ -295,6 +302,9 @@ export default function AdminDashboardPage() {
       setCloseTimeInput(currentShop.shopSettings?.closeTime || "21:00");
       setReminderMinutesInput(resolveShopReminderMinutes(currentShop));
       setReminderTemplateInput(resolveShopReminderTemplate(currentShop));
+      setBookingConfirmationTemplateInput(
+        resolveShopBookingConfirmationTemplate(currentShop)
+      );
     }
   }, [
     currentShop?.slug,
@@ -310,9 +320,34 @@ export default function AdminDashboardPage() {
     currentShop?.shopSettings?.closeTime,
     currentShop?.reminderMinutes,
     currentShop?.reminderTemplate,
+    currentShop?.bookingConfirmationTemplate,
     currentShop?.shopSettings?.reminderMinutes,
     currentShop?.shopSettings?.reminderTemplate,
+    currentShop?.shopSettings?.bookingConfirmationTemplate,
   ]);
+
+  const handleSaveBookingConfirmationTemplate = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (isSavingConfirmTpl) return;
+    setIsSavingConfirmTpl(true);
+    updateShopSettings({
+      bookingConfirmationTemplate: bookingConfirmationTemplateInput,
+    });
+    setConfirmTplSavedSuccess(true);
+    triggerToast(
+      "Onay Mesajı Şablonu Kaydedildi",
+      bookingConfirmationTemplateInput.trim()
+        ? "İlk randevu onay mesajı özel şablonunuzla gönderilecek."
+        : "Şablon boş bırakıldığı için varsayılan onay mesajı kullanılacak.",
+      "whatsapp"
+    );
+    setTimeout(() => {
+      setIsSavingConfirmTpl(false);
+    }, 600);
+    setTimeout(() => {
+      setConfirmTplSavedSuccess(false);
+    }, 2800);
+  };
 
   const handleSaveScheduleSettings = () => {
     if (isSavingSchedule) return;
@@ -4396,6 +4431,80 @@ export default function AdminDashboardPage() {
                           {isSavingReminder
                             ? "Kaydediliyor..."
                             : "Hatırlatma Ayarlarını Kaydet"}
+                        </span>
+                      </button>
+                    </div>
+                  </form>
+
+                  {/* ✉️ İLK RANDEVU ONAY MESAJI ŞABLONU */}
+                  <form
+                    onSubmit={handleSaveBookingConfirmationTemplate}
+                    className="mt-5 space-y-3 border-t border-stone-200 dark:border-white/10 pt-5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <label className="block text-sm font-extrabold text-stone-900 dark:text-[#fdf8f5]">
+                          ✉️ İlk Randevu Onay Mesajı Şablonu
+                        </label>
+                        <p className="mt-0.5 text-xs font-medium text-stone-600 dark:text-stone-400">
+                          Müşteri randevu oluşturduğu anda otomatik gönderilen ilk onay mesajını özelleştirin.
+                        </p>
+                      </div>
+                      {bookingConfirmationTemplateInput.trim() !== "" && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBookingConfirmationTemplateInput("");
+                            setConfirmTplSavedSuccess(false);
+                          }}
+                          className="inline-flex shrink-0 items-center gap-1 text-[11px] font-bold text-amber-700 dark:text-[#dfc39e] hover:underline"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          Varsayılana Sıfırla
+                        </button>
+                      )}
+                    </div>
+
+                    <textarea
+                      rows={4}
+                      value={bookingConfirmationTemplateInput}
+                      onChange={(e) => {
+                        setBookingConfirmationTemplateInput(e.target.value);
+                        setConfirmTplSavedSuccess(false);
+                      }}
+                      placeholder={DEFAULT_BOOKING_CONFIRMATION_TEMPLATE}
+                      className="w-full rounded-xl border border-stone-300 dark:border-white/15 bg-white dark:bg-[#111113] px-3.5 py-2.5 text-xs font-semibold text-stone-900 dark:text-[#fdf8f5] placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:border-emerald-500 focus:outline-none"
+                    />
+
+                    <div className="rounded-lg border border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-[#101012] px-2.5 py-1.5 text-[11px] font-medium text-stone-600 dark:text-stone-400">
+                      <span className="font-bold text-stone-800 dark:text-stone-200">
+                        Kullanılabilir Değişkenler:{" "}
+                      </span>
+                      <code className="text-emerald-700 dark:text-emerald-300 font-bold">{"{musteri}"}</code>,{" "}
+                      <code className="text-emerald-700 dark:text-emerald-300 font-bold">{"{dukkan}"}</code>,{" "}
+                      <code className="text-emerald-700 dark:text-emerald-300 font-bold">{"{tarih}"}</code>,{" "}
+                      <code className="text-emerald-700 dark:text-emerald-300 font-bold">{"{saat}"}</code>,{" "}
+                      <code className="text-emerald-700 dark:text-emerald-300 font-bold">{"{berber}"}</code>,{" "}
+                      <code className="text-emerald-700 dark:text-emerald-300 font-bold">{"{hizmetler}"}</code>.{" "}
+                      Boş bırakılırsa varsayılan onay mesajı gönderilir.
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-end gap-3 pt-1">
+                      {confirmTplSavedSuccess && (
+                        <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
+                          Kaydedildi ✓
+                        </span>
+                      )}
+                      <button
+                        type="submit"
+                        disabled={isSavingConfirmTpl}
+                        className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-5 py-2.5 text-xs font-extrabold text-white shadow-md shadow-emerald-600/20 transition active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+                      >
+                        <Save className="h-4 w-4" />
+                        <span>
+                          {isSavingConfirmTpl
+                            ? "Kaydediliyor..."
+                            : "Şablonu Kaydet"}
                         </span>
                       </button>
                     </div>

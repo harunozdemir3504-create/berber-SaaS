@@ -674,6 +674,13 @@ function mergeShopsSafely(
             ? lShop.shopSettings.reminderTemplate
             : existingRemote.reminderTemplate ??
               existingRemote.shopSettings?.reminderTemplate;
+        const mergedBookingConfirmationTemplate =
+          lShop.bookingConfirmationTemplate !== undefined
+            ? lShop.bookingConfirmationTemplate
+            : lShop.shopSettings?.bookingConfirmationTemplate !== undefined
+            ? lShop.shopSettings.bookingConfirmationTemplate
+            : existingRemote.bookingConfirmationTemplate ??
+              existingRemote.shopSettings?.bookingConfirmationTemplate;
         mergedMap.set(key, {
           ...lShop,
           ...(mergedWpEnabled !== undefined
@@ -700,6 +707,9 @@ function mergeShopsSafely(
           ...(mergedReminderTemplate !== undefined
             ? { reminderTemplate: mergedReminderTemplate }
             : {}),
+          ...(mergedBookingConfirmationTemplate !== undefined
+            ? { bookingConfirmationTemplate: mergedBookingConfirmationTemplate }
+            : {}),
           shopSettings: {
             ...lShop.shopSettings,
             ...(mergedWpEnabled !== undefined
@@ -719,6 +729,12 @@ function mergeShopsSafely(
               : {}),
             ...(mergedReminderTemplate !== undefined
               ? { reminderTemplate: mergedReminderTemplate }
+              : {}),
+            ...(mergedBookingConfirmationTemplate !== undefined
+              ? {
+                  bookingConfirmationTemplate:
+                    mergedBookingConfirmationTemplate,
+                }
               : {}),
           },
           appointments: mergeAppointmentsLists(
@@ -765,6 +781,14 @@ function mergeShopsSafely(
             : existingRemote.shopSettings?.reminderTemplate !== undefined
             ? existingRemote.shopSettings.reminderTemplate
             : lShop.reminderTemplate ?? lShop.shopSettings?.reminderTemplate;
+        const mergedBookingConfirmationTemplate =
+          existingRemote.bookingConfirmationTemplate !== undefined
+            ? existingRemote.bookingConfirmationTemplate
+            : existingRemote.shopSettings?.bookingConfirmationTemplate !==
+              undefined
+            ? existingRemote.shopSettings.bookingConfirmationTemplate
+            : lShop.bookingConfirmationTemplate ??
+              lShop.shopSettings?.bookingConfirmationTemplate;
         mergedMap.set(key, {
           ...existingRemote,
           ...(mergedWpEnabled !== undefined
@@ -791,8 +815,17 @@ function mergeShopsSafely(
           ...(mergedReminderTemplate !== undefined
             ? { reminderTemplate: mergedReminderTemplate }
             : {}),
+          ...(mergedBookingConfirmationTemplate !== undefined
+            ? { bookingConfirmationTemplate: mergedBookingConfirmationTemplate }
+            : {}),
           shopSettings: {
             ...existingRemote.shopSettings,
+            ...(mergedBookingConfirmationTemplate !== undefined
+              ? {
+                  bookingConfirmationTemplate:
+                    mergedBookingConfirmationTemplate,
+                }
+              : {}),
             ...(mergedWpEnabled !== undefined
               ? {
                   whatsapp_enabled: mergedWpEnabled,
@@ -3343,6 +3376,12 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
               ? updated.reminderTemplate
               : shop.reminderTemplate ?? shop.shopSettings?.reminderTemplate;
 
+          const nextBookingConfirmationTemplate =
+            updated.bookingConfirmationTemplate !== undefined
+              ? updated.bookingConfirmationTemplate
+              : shop.bookingConfirmationTemplate ??
+                shop.shopSettings?.bookingConfirmationTemplate;
+
           return {
             ...shop,
             auto_sms_enabled: nextAutoSms,
@@ -3352,6 +3391,11 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
               : {}),
             ...(nextReminderTemplate !== undefined
               ? { reminderTemplate: nextReminderTemplate }
+              : {}),
+            ...(nextBookingConfirmationTemplate !== undefined
+              ? {
+                  bookingConfirmationTemplate: nextBookingConfirmationTemplate,
+                }
               : {}),
             shopSettings: {
               ...shop.shopSettings,
@@ -3363,6 +3407,12 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
                 : {}),
               ...(nextReminderTemplate !== undefined
                 ? { reminderTemplate: nextReminderTemplate }
+                : {}),
+              ...(nextBookingConfirmationTemplate !== undefined
+                ? {
+                    bookingConfirmationTemplate:
+                      nextBookingConfirmationTemplate,
+                  }
                 : {}),
               breakEnabled: false,
             },

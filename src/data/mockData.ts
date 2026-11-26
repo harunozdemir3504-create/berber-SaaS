@@ -59,6 +59,7 @@ export interface ShopSettings {
   whatsappRegId?: string | null;
   reminderMinutes?: number; // Varsayılan: 30 (0 = Kapalı, 15, 30, 60, 120)
   reminderTemplate?: string; // Boşsa varsayılan şablon kullanılır
+  bookingConfirmationTemplate?: string; // Boşsa varsayılan ilk randevu onay mesajı kullanılır
 }
 
 export type SlotState = "available" | "booked" | "break";
@@ -219,6 +220,7 @@ export interface TenantShop {
   whatsappRegId?: string | null;
   reminderMinutes?: number;
   reminderTemplate?: string;
+  bookingConfirmationTemplate?: string;
   updatedAt?: number;
   isFallback?: boolean;
 }
@@ -278,6 +280,39 @@ export function renderReminderTemplate(
     .replace(/\{saat\}/gi, vars.saat || "-")
     .replace(/\{berber\}/gi, vars.berber || "-")
     .replace(/\{dakika\}/gi, String(vars.dakika));
+}
+
+export const DEFAULT_BOOKING_CONFIRMATION_TEMPLATE =
+  "✅ Merhaba {musteri}, {dukkan} randevunuz başarıyla oluşturuldu.\n📅 Tarih: {tarih}\n⏰ Saat: {saat}\n💈 Berber: {berber}\n✂️ İşlem: {hizmetler}";
+
+export function resolveShopBookingConfirmationTemplate(
+  shop?: Partial<TenantShop> | null
+): string {
+  const raw =
+    shop?.bookingConfirmationTemplate ??
+    shop?.shopSettings?.bookingConfirmationTemplate;
+  return typeof raw === "string" ? raw : "";
+}
+
+export function renderBookingConfirmationTemplate(
+  customTemplate: string,
+  vars: {
+    musteri: string;
+    dukkan: string;
+    tarih: string;
+    saat: string;
+    berber?: string;
+    hizmetler?: string;
+  }
+): string {
+  return customTemplate
+    .trim()
+    .replace(/\{musteri\}/gi, vars.musteri || "Değerli Müşterimiz")
+    .replace(/\{dukkan\}/gi, vars.dukkan || "İşletmemiz")
+    .replace(/\{tarih\}/gi, vars.tarih || "-")
+    .replace(/\{saat\}/gi, vars.saat || "-")
+    .replace(/\{berber\}/gi, vars.berber || "-")
+    .replace(/\{hizmetler\}/gi, vars.hizmetler || "-");
 }
 
 export const INITIAL_SHOP_SETTINGS: ShopSettings = {

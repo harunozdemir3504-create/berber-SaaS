@@ -11,7 +11,11 @@ import {
   matchesShopIdentifier,
   sendEvolutionMessage,
 } from "@/lib/evolution";
-import { TenantShop } from "@/data/mockData";
+import {
+  renderBookingConfirmationTemplate,
+  resolveShopBookingConfirmationTemplate,
+  TenantShop,
+} from "@/data/mockData";
 
 export async function POST(request: Request) {
   try {
@@ -133,10 +137,23 @@ export async function POST(request: Request) {
       ).trim();
 
       if (shop?.whatsappEnabled === true && instanceName) {
+        const customConfirmationTpl =
+          resolveShopBookingConfirmationTemplate(shop).trim();
+        const finalConfirmationMessage = customConfirmationTpl
+          ? renderBookingConfirmationTemplate(customConfirmationTpl, {
+              musteri: customerName || "Değerli Müşterimiz",
+              dukkan: shopName || shop.name || "İşletmemiz",
+              tarih: dateLabel || "-",
+              saat: time || "-",
+              berber: barberName || "-",
+              hizmetler: servicesSummary || "-",
+            })
+          : customerInfoMessage;
+
         whatsappResult = await sendEvolutionMessage(
           instanceName,
           customerPhone,
-          customerInfoMessage
+          finalConfirmationMessage
         );
       }
     }
