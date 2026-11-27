@@ -5282,25 +5282,13 @@ export default function AdminDashboardPage() {
                         }}
                         className="w-full rounded-xl border border-stone-300 dark:border-white/15 bg-white dark:bg-[#101012] px-3 py-2.5 text-sm font-bold text-stone-900 dark:text-[#fdf8f5]"
                       >
-                        {[
-                          "06:00",
-                          "06:30",
-                          "07:00",
-                          "07:30",
-                          "08:00",
-                          "08:30",
-                          "09:00",
-                          "09:30",
-                          "10:00",
-                          "10:30",
-                          "11:00",
-                          "11:30",
-                          "12:00",
-                          "12:30",
-                          "13:00",
-                        ].map((t) => (
+                        {Array.from({ length: 48 }, (_, i) => {
+                          const h = String(Math.floor(i / 2)).padStart(2, "0");
+                          const m = i % 2 === 0 ? "00" : "30";
+                          return `${h}:${m}`;
+                        }).map((t) => (
                           <option key={t} value={t}>
-                            {t}
+                            {t === "09:00" ? `${t} (Varsayılan)` : t}
                           </option>
                         ))}
                       </select>
@@ -5317,25 +5305,13 @@ export default function AdminDashboardPage() {
                         }}
                         className="w-full rounded-xl border border-stone-300 dark:border-white/15 bg-white dark:bg-[#101012] px-3 py-2.5 text-sm font-bold text-stone-900 dark:text-[#fdf8f5]"
                       >
-                        {[
-                          "17:00",
-                          "17:30",
-                          "18:00",
-                          "18:30",
-                          "19:00",
-                          "19:30",
-                          "20:00",
-                          "20:30",
-                          "21:00",
-                          "21:30",
-                          "22:00",
-                          "22:30",
-                          "23:00",
-                          "23:30",
-                          "24:00",
-                        ].map((t) => (
+                        {Array.from({ length: 49 }, (_, i) => {
+                          const h = String(Math.floor(i / 2)).padStart(2, "0");
+                          const m = i % 2 === 0 ? "00" : "30";
+                          return `${h}:${m}`;
+                        }).map((t) => (
                           <option key={t} value={t}>
-                            {t}
+                            {t === "21:00" ? `${t} (Varsayılan)` : t}
                           </option>
                         ))}
                       </select>
