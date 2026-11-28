@@ -559,9 +559,16 @@ export default function CustomerBookingPage() {
   };
 
   // Son Onay Ekranından Randevu İptali
-  const handleCancelCurrentAppointment = () => {
+  const handleCancelCurrentAppointment = async () => {
     if (!confirmedAppointment?.id) return;
-    cancelAppointmentByCustomer(confirmedAppointment.id);
+    const res = await cancelAppointmentByCustomer(confirmedAppointment.id);
+    if (!res.ok) {
+      alert(
+        res.error ||
+          "Randevu veritabanından silinemedi. Lütfen bağlantınızı kontrol edip tekrar deneyin."
+      );
+      return;
+    }
     setIsCancelledOnConfirm(true);
   };
 
@@ -588,8 +595,17 @@ export default function CustomerBookingPage() {
     }
   };
 
-  const handleCancelFromLookup = (aptId: string) => {
-    cancelAppointmentByCustomer(aptId);
+  const handleCancelFromLookup = async (aptId: string) => {
+    const res = await cancelAppointmentByCustomer(aptId);
+    if (!res.ok) {
+      setLookupMessage({
+        text:
+          res.error ||
+          "Randevu veritabanından iptal edilemedi. Lütfen tekrar deneyin.",
+        type: "error",
+      });
+      return;
+    }
     setLookupResults((prev) => (prev ? prev.filter((a) => a.id !== aptId) : []));
     setLookupMessage({
       text: "Randevunuz başarıyla iptal edildi. Seçtiğiniz saat takvimde anında boşa çıkarıldı.",

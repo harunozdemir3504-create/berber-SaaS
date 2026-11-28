@@ -472,7 +472,7 @@ export default function AdminDashboardPage() {
   const [toastMessage, setToastMessage] = useState<{
     title: string;
     subtitle: string;
-    type: "success" | "warning" | "whatsapp";
+    type: "success" | "warning" | "whatsapp" | "error";
   } | null>(null);
 
   // ➕ HIZLI EKLE (3 Kutuluk Ultra-Sade Form State: 1. İsim, 2. Saat, 3. Hizmet)
@@ -666,12 +666,13 @@ export default function AdminDashboardPage() {
   const triggerToast = (
     title: string,
     subtitle: string,
-    type: "success" | "warning" | "whatsapp"
+    type: "success" | "warning" | "whatsapp" | "error"
   ) => {
     setToastMessage({ title, subtitle, type });
+    const duration = type === "error" ? 8000 : 4500;
     setTimeout(() => {
       setToastMessage((prev) => (prev?.title === title ? null : prev));
-    }, 4500);
+    }, duration);
   };
 
   const handleSaveCustomerPhone = (aptId: string, aptCustomerName: string) => {
@@ -755,9 +756,19 @@ export default function AdminDashboardPage() {
     }
   };
 
-  const handleCancelAndBlacklist = (apt: Appointment) => {
-    void runWithUpdatingLock(apt.id, () => {
-      cancelAppointmentByCustomer(apt.id);
+  const handleCancelAndBlacklist = async (apt: Appointment): Promise<boolean> => {
+    let deletedOk = false;
+    await runWithUpdatingLock(apt.id, async () => {
+      const res = await cancelAppointmentByCustomer(apt.id);
+      if (!res.ok) {
+        triggerToast(
+          "Randevu Silinemedi! ⚠️",
+          res.error || "Veritabanı silme işlemi başarısız oldu.",
+          "error"
+        );
+        return;
+      }
+      deletedOk = true;
       markAppointmentNoShow(apt.id);
       triggerToast(
         `${apt.customerName} — İptal Edildi & Engellendi 🚫`,
@@ -766,20 +777,33 @@ export default function AdminDashboardPage() {
       );
       checkAndTriggerEarlyCandidates(apt);
     });
+    return deletedOk;
   };
 
-  const handleCancelByAdmin = (apt: Appointment) => {
-    void runWithUpdatingLock(apt.id, () => {
-      const res = cancelAppointmentByCustomer(apt.id);
+  const handleCancelByAdmin = async (apt: Appointment): Promise<boolean> => {
+    let deletedOk = false;
+    await runWithUpdatingLock(apt.id, async () => {
+      const res = await cancelAppointmentByCustomer(apt.id);
+      if (!res.ok) {
+        triggerToast(
+          "Randevu Silinemedi! ⚠️",
+          res.error ||
+            "Veritabanından silme işlemi başarısız oldu. Lütfen bağlantınızı veya Supabase yetkilerini kontrol edin.",
+          "error"
+        );
+        return;
+      }
+      deletedOk = true;
       triggerToast(
-        `${apt.customerName} — İptal Edildi ❌`,
+        `${apt.customerName} — Silindi / İptal Edildi ❌`,
         res.notifiedCount > 0
-          ? `Randevu iptal edildi ve yedek listedeki ${res.notifiedCount} müşteriye bildirim gönderildi.`
-          : `Saat ${apt.time} tekrar randevuya açıldı.`,
+          ? `Randevu veritabanından silindi ve yedek listedeki ${res.notifiedCount} müşteriye bildirim gönderildi.`
+          : `Saat ${apt.time} kalıcı olarak silindi ve tekrar randevuya açıldı.`,
         "warning"
       );
       checkAndTriggerEarlyCandidates(apt);
     });
+    return deletedOk;
   };
 
   const [expandedAptId, setExpandedAptId] = useState<string | null>(null);
@@ -2327,11 +2351,23 @@ export default function AdminDashboardPage() {
               initial={{ opacity: 0, y: -14 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -14 }}
-              className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-emerald-500/50 bg-[#161c18] p-3.5 text-xs shadow-xl"
+              className={`mb-4 flex items-center justify-between gap-3 rounded-2xl border p-3.5 text-xs shadow-xl ${
+                toastMessage.type === "error"
+                  ? "border-rose-500/70 bg-[#221114]"
+                  : "border-emerald-500/50 bg-[#161c18]"
+              }`}
             >
               <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500 text-[#081510]">
-                  {toastMessage.type === "whatsapp" ? (
+                <div
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
+                    toastMessage.type === "error"
+                      ? "bg-rose-500 text-white"
+                      : "bg-emerald-500 text-[#081510]"
+                  }`}
+                >
+                  {toastMessage.type === "error" ? (
+                    <AlertTriangle className="h-4 w-4" />
+                  ) : toastMessage.type === "whatsapp" ? (
                     <MessageSquare className="h-4 w-4" />
                   ) : (
                     <CheckCircle2 className="h-4 w-4" />
@@ -2653,8 +2689,16 @@ export default function AdminDashboardPage() {
                           type="button"
                           disabled={updatingId === apt.id}
                           onClick={() => {
-                            void runWithUpdatingLock(apt.id, () => {
-                              removeAppointmentOrBlock(apt.id);
+                            void runWithUpdatingLock(apt.id, async () => {
+                              const res = await removeAppointmentOrBlock(apt.id);
+                              if (!res.ok) {
+                                triggerToast(
+                                  "Saat Kilidi Açılamadı! ⚠️",
+                                  res.error || "Veritabanı işlemi başarısız oldu.",
+                                  "error"
+                                );
+                                return;
+                              }
                               triggerToast(
                                 "Saat Kilidi Açıldı",
                                 `${apt.time} saati tekrar randevuya açıldı.`,
@@ -2815,10 +2859,10 @@ export default function AdminDashboardPage() {
                           <button
                             type="button"
                             disabled={updatingId === apt.id}
-                            onClick={(e) => {
+                            onClick={async (e) => {
                               e.stopPropagation();
-                              handleCancelByAdmin(apt);
-                              setExpandedAptId(null);
+                              const ok = await handleCancelByAdmin(apt);
+                              if (ok) setExpandedAptId(null);
                             }}
                             title="Randevuyu Sil (Takvimden de anında kaldırır)"
                             className="inline-flex h-7 items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/15 hover:bg-rose-500/30 px-2 text-[10px] font-black text-rose-600 dark:text-rose-300 transition active:scale-95 cursor-pointer disabled:opacity-50 disabled:pointer-events-none touch-manipulation"
@@ -3017,9 +3061,9 @@ export default function AdminDashboardPage() {
                               <button
                                 type="button"
                                 disabled={updatingId === apt.id}
-                                onClick={() => {
-                                  handleCancelByAdmin(apt);
-                                  setExpandedAptId(null);
+                                onClick={async () => {
+                                  const ok = await handleCancelByAdmin(apt);
+                                  if (ok) setExpandedAptId(null);
                                 }}
                                 className="flex items-center justify-center gap-2 rounded-xl border border-rose-500/60 bg-rose-600/20 hover:bg-rose-600/30 py-2.5 px-4 text-xs font-black text-rose-200 transition active:scale-[0.98] cursor-pointer disabled:opacity-50 disabled:pointer-events-none touch-manipulation"
                               >
@@ -3056,9 +3100,9 @@ export default function AdminDashboardPage() {
                               <button
                                 type="button"
                                 disabled={updatingId === apt.id}
-                                onClick={() => {
-                                  handleCancelByAdmin(apt);
-                                  setExpandedAptId(null);
+                                onClick={async () => {
+                                  const ok = await handleCancelByAdmin(apt);
+                                  if (ok) setExpandedAptId(null);
                                 }}
                                 className="flex items-center justify-center gap-1.5 rounded-xl border border-rose-500/50 bg-rose-500/15 hover:bg-rose-500/25 py-2 px-3 text-xs font-black text-rose-200 transition active:scale-[0.98] cursor-pointer disabled:opacity-50 disabled:pointer-events-none touch-manipulation"
                               >
@@ -3468,8 +3512,16 @@ export default function AdminDashboardPage() {
                                 type="button"
                                 disabled={updatingId === blk.id}
                                 onClick={() => {
-                                  void runWithUpdatingLock(blk.id, () => {
-                                    removeAppointmentOrBlock(blk.id);
+                                  void runWithUpdatingLock(blk.id, async () => {
+                                    const res = await removeAppointmentOrBlock(blk.id);
+                                    if (!res.ok) {
+                                      triggerToast(
+                                        "Saat Kilidi Açılamadı! ⚠️",
+                                        res.error || "Veritabanı işlemi başarısız oldu.",
+                                        "error"
+                                      );
+                                      return;
+                                    }
                                     triggerToast(
                                       "Saat Kilidi Açıldı",
                                       `${blk.time} saati tekrar randevuya açıldı.`,
@@ -6530,9 +6582,9 @@ export default function AdminDashboardPage() {
                   <button
                     type="button"
                     disabled={updatingId === activeDetailApt.id}
-                    onClick={() => {
-                      handleCancelByAdmin(activeDetailApt);
-                      setSelectedDetailApt(null);
+                    onClick={async () => {
+                      const ok = await handleCancelByAdmin(activeDetailApt);
+                      if (ok) setSelectedDetailApt(null);
                     }}
                     className="w-full flex items-center justify-center gap-2 rounded-2xl border border-rose-500/50 bg-rose-500/10 hover:bg-rose-500/20 py-3.5 px-4 text-sm font-black text-rose-700 dark:text-rose-300 transition active:scale-[0.98] cursor-pointer disabled:opacity-50"
                   >

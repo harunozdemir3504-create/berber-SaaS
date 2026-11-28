@@ -89,6 +89,14 @@ interface BlockedTimeRangeInput {
   reason: string;
 }
 
+export interface DeleteAppointmentResult {
+  ok: boolean;
+  error?: string;
+  cancelledApt?: Appointment;
+  notifiedCount: number;
+  alertText: string;
+}
+
 interface BarberContextType {
   // Multi-Tenant SaaS State
   shops: TenantShop[];
@@ -139,7 +147,7 @@ interface BarberContextType {
   // Appointments & Waitlist (Scoped to Current Shop, except No-Show writes to Global Blacklist)
   addAppointment: (apt: Omit<Appointment, "id" | "appointmentCode">) => Appointment;
   addBlockedTimeRange: (input: BlockedTimeRangeInput) => Appointment;
-  removeAppointmentOrBlock: (id: string) => void;
+  removeAppointmentOrBlock: (id: string) => Promise<{ ok: boolean; error?: string }>;
   addWaitlistEntry: (
     entry: Omit<WaitlistEntry, "id" | "createdAt" | "notified">
   ) => WaitlistEntry;
@@ -164,11 +172,7 @@ interface BarberContextType {
 
   // Customer Self-Service (Lookup, Cancel, Reschedule - Scoped to Current Shop)
   findCustomerAppointments: (query: string) => Appointment[];
-  cancelAppointmentByCustomer: (id: string) => {
-    cancelledApt?: Appointment;
-    notifiedCount: number;
-    alertText: string;
-  };
+  cancelAppointmentByCustomer: (id: string) => Promise<DeleteAppointmentResult>;
   rescheduleAppointmentByCustomer: (
     id: string,
     newDayId: string,
@@ -220,7 +224,64 @@ const STORAGE_KEYS = {
   MASTER_PIN: "vip_barber_saas_master_pin_v4",
   DISMISSED_ALERTS: "vip_barber_dismissed_alerts_v1",
   DELETED_SHOPS: "vip_barber_deleted_slugs_v1",
+  DELETED_APPOINTMENTS: "vip_barber_deleted_appointments_v1",
 };
+
+const MAX_LOCAL_DELETED_APPOINTMENTS = 500;
+const MAX_SHOP_DELETED_APPOINTMENTS = 300;
+
+export function getDeletedAppointmentIds(): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.DELETED_APPOINTMENTS);
+    if (raw) {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) {
+        return new Set(arr.filter((x): x is string => typeof x === "string" && x.length > 0));
+      }
+    }
+  } catch {}
+  return new Set();
+}
+
+export function recordDeletedAppointmentIds(ids: string[]) {
+  if (typeof window === "undefined" || !ids || ids.length === 0) return;
+  try {
+    const existing = Array.from(getDeletedAppointmentIds());
+    const merged = Array.from(
+      new Set([...existing, ...ids.filter((x) => typeof x === "string" && x.length > 0)])
+    ).slice(-MAX_LOCAL_DELETED_APPOINTMENTS);
+    localStorage.setItem(STORAGE_KEYS.DELETED_APPOINTMENTS, JSON.stringify(merged));
+  } catch {}
+}
+
+function mergeDeletedAppointmentIds(...lists: (string[] | undefined)[]): string[] {
+  const seen = new Set<string>();
+  const ordered: string[] = [];
+  for (const list of lists) {
+    if (!Array.isArray(list)) continue;
+    for (const id of list) {
+      if (typeof id === "string" && id.length > 0 && !seen.has(id)) {
+        seen.add(id);
+        ordered.push(id);
+      }
+    }
+  }
+  return ordered.slice(-MAX_SHOP_DELETED_APPOINTMENTS);
+}
+
+function formatSupabaseWriteError(err: {
+  message?: string;
+  code?: string;
+  details?: string | null;
+  hint?: string | null;
+}): string {
+  const parts = [err.message || "Bilinmeyen veritabanı hatası"];
+  if (err.code) parts.push(`Kod: ${err.code}`);
+  if (err.details) parts.push(err.details);
+  if (err.hint) parts.push(`İpucu: ${err.hint}`);
+  return parts.join(" — ");
+}
 
 export function getDeletedShopSlugs(): Set<string> {
   if (typeof window === "undefined") return new Set();
@@ -456,8 +517,15 @@ function deduplicateServices(list: Service[]): Service[] {
  */
 function sanitizeShopDates(shop: TenantShop): TenantShop {
   const dismissedSet = getDismissedAlertIds();
+  const localDeletedApts = getDeletedAppointmentIds();
+  const shopDeletedList = mergeDeletedAppointmentIds(shop.deletedAppointmentIds);
+  const deletedAptSet = new Set<string>([
+    ...Array.from(localDeletedApts),
+    ...shopDeletedList,
+  ]);
 
   const sanitizedAppointments = (shop.appointments || [])
+    .filter((apt) => apt && apt.id && !deletedAptSet.has(apt.id))
     .map((apt) => {
       const strictDate = getAppointmentIsoDate(apt) || toStrictIsoDate(apt.dayId);
       const resolved = resolveDayMetadata(strictDate);
@@ -531,25 +599,32 @@ function sanitizeShopDates(shop: TenantShop): TenantShop {
     })),
     services: deduplicateServices(shop.services || []),
     appointments: sanitizedAppointments,
+    ...(shopDeletedList.length > 0
+      ? { deletedAppointmentIds: shopDeletedList }
+      : {}),
     waitlist: sanitizedWaitlist,
     adminAlerts: sanitizedAlerts,
   };
 }
 
 /**
- * İki dükkan kaydının randevularını (appointments) veri kaybı olmadan birleştirir.
+ * İki dükkan kaydının randevularını (appointments) veri kaybı olmadan birleştirir;
+ * ancak silinmiş (deletedIds) randevuları ASLA geri getirmez.
  */
 function mergeAppointmentsLists(
   primaryApts: Appointment[] = [],
-  secondaryApts: Appointment[] = []
+  secondaryApts: Appointment[] = [],
+  deletedIds?: Set<string>
 ): Appointment[] {
   const aptMap = new Map<string, Appointment>();
   for (const apt of secondaryApts) {
-    if (apt && apt.id) aptMap.set(apt.id, apt);
+    if (apt && apt.id && !deletedIds?.has(apt.id)) {
+      aptMap.set(apt.id, apt);
+    }
   }
   // Primary (güncel/öncelikli) randevular aynı ID'de üstüne yazar, eksik olanlar ve reminder_sent bayrağı korunur
   for (const apt of primaryApts) {
-    if (apt && apt.id) {
+    if (apt && apt.id && !deletedIds?.has(apt.id)) {
       const existing = aptMap.get(apt.id);
       if (existing) {
         aptMap.set(apt.id, {
@@ -581,6 +656,7 @@ function mergeShopsSafely(
   remoteShops: TenantShop[]
 ): TenantShop[] {
   const deletedSlugs = getDeletedShopSlugs();
+  const localDeletedAptsArr = Array.from(getDeletedAppointmentIds());
   const safeLocal = (localShops || [])
     .map(sanitizeShopDates)
     .filter((s) => !deletedSlugs.has(s.slug.toLowerCase()));
@@ -610,6 +686,13 @@ function mergeShopsSafely(
         updatedAt: lShop.updatedAt || Date.now(),
       });
     } else {
+      const combinedDeletedIds = mergeDeletedAppointmentIds(
+        localDeletedAptsArr,
+        existingRemote.deletedAppointmentIds,
+        lShop.deletedAppointmentIds
+      );
+      const combinedDeletedSet = new Set<string>(combinedDeletedIds);
+
       // Otomatik kurtarma (isFallback: true) dükkanı ASLA gerçek Supabase dükkanını ezemez!
       if (lShop.isFallback && !existingRemote.isFallback) {
         continue;
@@ -619,8 +702,12 @@ function mergeShopsSafely(
           ...lShop,
           appointments: mergeAppointmentsLists(
             lShop.appointments,
-            existingRemote.appointments
+            existingRemote.appointments,
+            combinedDeletedSet
           ),
+          ...(combinedDeletedIds.length > 0
+            ? { deletedAppointmentIds: combinedDeletedIds }
+            : {}),
           isFallback: false,
           updatedAt: Math.max(Number(lShop.updatedAt) || 0, Date.now()),
         });
@@ -739,8 +826,12 @@ function mergeShopsSafely(
           },
           appointments: mergeAppointmentsLists(
             lShop.appointments,
-            existingRemote.appointments
+            existingRemote.appointments,
+            combinedDeletedSet
           ),
+          ...(combinedDeletedIds.length > 0
+            ? { deletedAppointmentIds: combinedDeletedIds }
+            : {}),
           isFallback: false,
           updatedAt: Math.max(localTime, remoteTime, Date.now()),
         });
@@ -847,8 +938,12 @@ function mergeShopsSafely(
           },
           appointments: mergeAppointmentsLists(
             existingRemote.appointments,
-            lShop.appointments
+            lShop.appointments,
+            combinedDeletedSet
           ),
+          ...(combinedDeletedIds.length > 0
+            ? { deletedAppointmentIds: combinedDeletedIds }
+            : {}),
         });
       }
     }
@@ -2586,44 +2681,294 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
     [currentShop.phone, updateCurrentShop]
   );
 
-  // Remove / Unlock a Blocked Time Range or Appointment (Instant Cloud Sync)
-  const removeAppointmentOrBlock = useCallback(
-    (id: string) => {
-      setShops((prevShops) => {
-        const nextShops = prevShops.map((shop) => {
-          const isTargetShop =
-            shop.slug.toLowerCase() === currentShop.slug.toLowerCase() ||
-            shop.appointments.some((a) => a.id === id);
-          if (!isTargetShop) return shop;
+  // Ortak Yardımcı: Randevu veya kilitli saati ÖNCE Supabase bulutundan kalıcı olarak siler,
+  // hata olursa gerçek hatayı döner ve veritabanından gerçekten silinmeden ekrandan kaldırmaz.
+  const persistAppointmentDeletion = useCallback(
+    async (
+      id: string,
+      options?: { withWaitlistAndAlert?: boolean }
+    ): Promise<DeleteAppointmentResult> => {
+      const targetSlugNorm =
+        slugifyShopName(currentShop.slug) || currentShop.slug.toLowerCase();
 
-          const targetApt = shop.appointments.find((a) => a.id === id);
-          const targetDate = targetApt ? getAppointmentIsoDate(targetApt) : "";
+      const applyDeletionToShops = (
+        sourceShops: TenantShop[]
+      ): {
+        nextShops: TenantShop[];
+        removedIds: string[];
+        cancelledApt?: Appointment;
+        notifiedCount: number;
+        alertText: string;
+      } => {
+        const removedIdsSet = new Set<string>([id]);
+        let cancelledApt: Appointment | undefined;
+        let notifiedCount = 0;
+        let alertText = "";
+        const nowTs = Date.now();
+
+        const nextShops = sourceShops.map((shop) => {
+          const shopNorm =
+            slugifyShopName(shop.slug) || shop.slug.toLowerCase();
+          const hasIdInShop = shop.appointments.some((a) => a.id === id);
+          if (shopNorm !== targetSlugNorm && !hasIdInShop) {
+            return shop;
+          }
+
+          const foundInShop = shop.appointments.find((a) => a.id === id);
+          if (foundInShop && !cancelledApt) {
+            cancelledApt = foundInShop;
+          }
+          const foundDate = foundInShop ? getAppointmentIsoDate(foundInShop) : "";
+
+          const remainingAppointments = shop.appointments.filter((a) => {
+            if (a.id === id) {
+              removedIdsSet.add(a.id);
+              return false;
+            }
+            if (
+              foundInShop &&
+              !foundInShop.isBlockedSlot &&
+              !a.isBlockedSlot &&
+              getAppointmentIsoDate(a) === foundDate &&
+              a.time === foundInShop.time &&
+              a.barberId === foundInShop.barberId &&
+              normalizePhone(a.customerPhone) ===
+                normalizePhone(foundInShop.customerPhone)
+            ) {
+              removedIdsSet.add(a.id);
+              return false;
+            }
+            return true;
+          });
+
+          const nextDeletedIds = mergeDeletedAppointmentIds(
+            shop.deletedAppointmentIds,
+            Array.from(removedIdsSet)
+          );
+
+          if (!options?.withWaitlistAndAlert) {
+            return {
+              ...shop,
+              appointments: remainingAppointments,
+              deletedAppointmentIds: nextDeletedIds,
+              updatedAt: nowTs,
+              isFallback: false,
+            };
+          }
+
+          const matchingWaitlist = foundInShop
+            ? shop.waitlist.filter(
+                (w) =>
+                  toStrictIsoDate(w.dayId) === foundDate &&
+                  w.requestedTime === foundInShop.time
+              )
+            : [];
+          const count = matchingWaitlist.length;
+          if (foundInShop) {
+            notifiedCount = count;
+            alertText =
+              count > 0
+                ? `Saat ${foundInShop.time} randevusu (${foundInShop.customerName}) iptal edildi/silindi! Yedek listedeki ${count} kişiye otomatik WhatsApp bildirimi gönderildi.`
+                : `Saat ${foundInShop.time} randevusu (${foundInShop.customerName}) silindi! Saat dilimi takvimde anında 'Boş / Alınabilir' duruma geçti.`;
+          }
 
           return {
             ...shop,
-            appointments: shop.appointments.filter((a) => {
-              if (a.id === id) return false;
-              if (
-                targetApt &&
-                !targetApt.isBlockedSlot &&
-                !a.isBlockedSlot &&
-                getAppointmentIsoDate(a) === targetDate &&
-                a.time === targetApt.time &&
-                a.barberId === targetApt.barberId &&
-                normalizePhone(a.customerPhone) ===
-                  normalizePhone(targetApt.customerPhone)
-              ) {
-                return false;
-              }
-              return true;
-            }),
+            appointments: remainingAppointments,
+            deletedAppointmentIds: nextDeletedIds,
+            waitlist:
+              count > 0 && foundInShop
+                ? shop.waitlist.map((w) =>
+                    toStrictIsoDate(w.dayId) === foundDate &&
+                    w.requestedTime === foundInShop.time
+                      ? { ...w, notified: true }
+                      : w
+                  )
+                : shop.waitlist,
+            stats:
+              count > 0 && foundInShop
+                ? {
+                    ...shop.stats,
+                    savedRevenue: shop.stats.savedRevenue + foundInShop.totalPrice,
+                    waitlistFilled: shop.stats.waitlistFilled + 1,
+                  }
+                : shop.stats,
+            adminAlerts: alertText
+              ? [
+                  {
+                    id: `alert-${nowTs}`,
+                    title: "Randevu Silindi & Saat Boşa Çıkarıldı",
+                    message: alertText,
+                    timestamp: "Az önce",
+                    type: "cancellation_waitlist" as const,
+                    read: false,
+                  },
+                  ...shop.adminAlerts,
+                ]
+              : shop.adminAlerts,
+            updatedAt: nowTs,
+            isFallback: false,
           };
         });
-        void syncDirectlyToCloud(nextShops);
-        return nextShops;
-      });
+
+        return {
+          nextShops,
+          removedIds: Array.from(removedIdsSet),
+          cancelledApt,
+          notifiedCount,
+          alertText,
+        };
+      };
+
+      if (isSupabaseConfigured && supabase) {
+        inFlightWritesRef.current += 1;
+        lastLocalMutationAtRef.current = Date.now();
+        try {
+          const { data: existingRow, error: fetchErr } = await supabase
+            .from("app_state")
+            .select("key, data")
+            .eq("key", "global_state")
+            .maybeSingle();
+
+          if (fetchErr) {
+            const msg = formatSupabaseWriteError(fetchErr);
+            console.error("[Supabase Delete Pre-Fetch Error]:", fetchErr);
+            return {
+              ok: false,
+              error: `Veritabanı okunamadı: ${msg}`,
+              notifiedCount: 0,
+              alertText: "",
+            };
+          }
+
+          const existingGlobal = (
+            existingRow?.data && typeof existingRow.data === "object"
+              ? existingRow.data
+              : {}
+          ) as {
+            shops?: TenantShop[];
+            globalBlacklist?: BlacklistEntry[];
+            masterPin?: string;
+            [key: string]: unknown;
+          };
+
+          const baseShops =
+            Array.isArray(existingGlobal.shops) && existingGlobal.shops.length > 0
+              ? mergeShopsSafely(shopsRef.current, existingGlobal.shops)
+              : shopsRef.current;
+
+          const {
+            nextShops,
+            removedIds,
+            cancelledApt,
+            notifiedCount,
+            alertText,
+          } = applyDeletionToShops(baseShops);
+
+          const { data: savedRows, error: upsertErr } = await supabase
+            .from("app_state")
+            .upsert(
+              {
+                key: "global_state",
+                data: {
+                  ...existingGlobal,
+                  shops: nextShops,
+                  globalBlacklist:
+                    globalBlacklist || existingGlobal.globalBlacklist || [],
+                  masterPin: masterPin || existingGlobal.masterPin || "2006",
+                  updatedByClientId: clientIdRef.current,
+                },
+                updated_at: new Date().toISOString(),
+              },
+              { onConflict: "key" }
+            )
+            .select("key");
+
+          if (upsertErr) {
+            const msg = formatSupabaseWriteError(upsertErr);
+            console.error("[Supabase Delete Upsert Error]:", upsertErr);
+            return {
+              ok: false,
+              error: `Veritabanından silinemedi: ${msg}`,
+              notifiedCount: 0,
+              alertText: "",
+            };
+          }
+
+          if (!savedRows || savedRows.length === 0) {
+            const rlsMsg =
+              "Veritabanı güncellemesi reddedildi (Supabase app_state tablosunda RLS UPDATE/INSERT izni eksik olabilir — 0 satır güncellendi).";
+            console.error("[Supabase Delete Zero Rows]:", rlsMsg);
+            return {
+              ok: false,
+              error: rlsMsg,
+              notifiedCount: 0,
+              alertText: "",
+            };
+          }
+
+          // Veritabanında kalıcı olarak silindiği doğrulandıktan sonra yerel önbellek ve ekranı güncelle
+          recordDeletedAppointmentIds(removedIds);
+          lastLocalMutationAtRef.current = Date.now();
+          shopsRef.current = nextShops;
+          try {
+            localStorage.setItem(STORAGE_KEYS.SHOPS, JSON.stringify(nextShops));
+          } catch {}
+          setShops(nextShops);
+
+          return {
+            ok: true,
+            cancelledApt,
+            notifiedCount,
+            alertText,
+          };
+        } catch (err) {
+          const msg =
+            (err as Error)?.message ||
+            "Ağ bağlantısı hatası nedeniyle veritabanına ulaşılamadı.";
+          console.error("[Supabase Delete Exception]:", err);
+          return {
+            ok: false,
+            error: `Silme işlemi başarısız: ${msg}`,
+            notifiedCount: 0,
+            alertText: "",
+          };
+        } finally {
+          inFlightWritesRef.current = Math.max(0, inFlightWritesRef.current - 1);
+          lastLocalMutationAtRef.current = Date.now();
+        }
+      }
+
+      // Supabase yapılandırılmamışsa (yalnızca yerel mod)
+      const { nextShops, removedIds, cancelledApt, notifiedCount, alertText } =
+        applyDeletionToShops(shopsRef.current);
+      recordDeletedAppointmentIds(removedIds);
+      lastLocalMutationAtRef.current = Date.now();
+      shopsRef.current = nextShops;
+      try {
+        localStorage.setItem(STORAGE_KEYS.SHOPS, JSON.stringify(nextShops));
+      } catch {}
+      setShops(nextShops);
+
+      return {
+        ok: true,
+        cancelledApt,
+        notifiedCount,
+        alertText,
+      };
     },
-    [currentShop.slug, syncDirectlyToCloud]
+    [currentShop.slug, globalBlacklist, masterPin]
+  );
+
+  // Remove / Unlock a Blocked Time Range or Appointment (Verified Cloud Delete)
+  const removeAppointmentOrBlock = useCallback(
+    async (id: string): Promise<{ ok: boolean; error?: string }> => {
+      const res = await persistAppointmentDeletion(id, {
+        withWaitlistAndAlert: false,
+      });
+      return { ok: res.ok, error: res.error };
+    },
+    [persistAppointmentDeletion]
   );
 
   // Update Staff / Chair assigned to an appointment
@@ -2989,106 +3334,14 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
     [currentShop.appointments]
   );
 
-  // Customer Self-Service & Admin Delete: Cancel/Remove Appointment in Current Shop
+  // Customer Self-Service & Admin Delete: Cancel/Remove Appointment in Current Shop (Verified Cloud Delete)
   const cancelAppointmentByCustomer = useCallback(
-    (
-      id: string
-    ): {
-      cancelledApt?: Appointment;
-      notifiedCount: number;
-      alertText: string;
-    } => {
-      const targetApt = currentShop.appointments.find((a) => a.id === id);
-      const targetDate = targetApt ? getAppointmentIsoDate(targetApt) : "";
-      const matchingWaitlist = targetApt
-        ? currentShop.waitlist.filter(
-            (w) =>
-              toStrictIsoDate(w.dayId) === targetDate &&
-              w.requestedTime === targetApt.time
-          )
-        : [];
-      const count = matchingWaitlist.length;
-
-      const alertText = targetApt
-        ? count > 0
-          ? `Saat ${targetApt.time} randevusu (${targetApt.customerName}) iptal edildi/silindi! Yedek listedeki ${count} kişiye otomatik WhatsApp bildirimi gönderildi.`
-          : `Saat ${targetApt.time} randevusu (${targetApt.customerName}) silindi! Saat dilimi takvimde anında 'Boş / Alınabilir' duruma geçti.`
-        : "";
-
-      setShops((prevShops) => {
-        const nextShops = prevShops.map((shop) => {
-          const isTargetShop =
-            shop.slug.toLowerCase() === currentShop.slug.toLowerCase() ||
-            shop.appointments.some((a) => a.id === id);
-          if (!isTargetShop) return shop;
-
-          const foundInShop = shop.appointments.find((a) => a.id === id) || targetApt;
-          const foundDate = foundInShop ? getAppointmentIsoDate(foundInShop) : targetDate;
-
-          // Normal randevudan veya takvimden silinince/iptal edilince listeden tamamen kaldır ki takvimde asla kalmasın!
-          const remainingAppointments = shop.appointments.filter((a) => {
-            if (a.id === id) return false;
-            if (
-              foundInShop &&
-              !foundInShop.isBlockedSlot &&
-              !a.isBlockedSlot &&
-              getAppointmentIsoDate(a) === foundDate &&
-              a.time === foundInShop.time &&
-              a.barberId === foundInShop.barberId &&
-              normalizePhone(a.customerPhone) ===
-                normalizePhone(foundInShop.customerPhone)
-            ) {
-              return false;
-            }
-            return true;
-          });
-
-          return {
-            ...shop,
-            appointments: remainingAppointments,
-            waitlist:
-              count > 0 && foundInShop
-                ? shop.waitlist.map((w) =>
-                    toStrictIsoDate(w.dayId) === foundDate &&
-                    w.requestedTime === foundInShop.time
-                      ? { ...w, notified: true }
-                      : w
-                  )
-                : shop.waitlist,
-            stats:
-              count > 0 && foundInShop
-                ? {
-                    ...shop.stats,
-                    savedRevenue: shop.stats.savedRevenue + foundInShop.totalPrice,
-                    waitlistFilled: shop.stats.waitlistFilled + 1,
-                  }
-                : shop.stats,
-            adminAlerts: alertText
-              ? [
-                  {
-                    id: `alert-${Date.now()}`,
-                    title: "Randevu Silindi & Saat Boşa Çıkarıldı",
-                    message: alertText,
-                    timestamp: "Az önce",
-                    type: "cancellation_waitlist" as const,
-                    read: false,
-                  },
-                  ...shop.adminAlerts,
-                ]
-              : shop.adminAlerts,
-          };
-        });
-        void syncDirectlyToCloud(nextShops);
-        return nextShops;
+    async (id: string): Promise<DeleteAppointmentResult> => {
+      return persistAppointmentDeletion(id, {
+        withWaitlistAndAlert: true,
       });
-
-      return {
-        cancelledApt: targetApt,
-        notifiedCount: count,
-        alertText,
-      };
     },
-    [currentShop, syncDirectlyToCloud]
+    [persistAppointmentDeletion]
   );
 
   // Customer Self-Service: Reschedule Appointment in Current Shop
@@ -3449,19 +3702,29 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
           );
 
           let nextAppointments = shop.appointments;
+          let nextDeletedIds = shop.deletedAppointmentIds;
 
           if (hasBreakAlready) {
-            // Mola varsa: Sadece seçili günün (selectedDate) mola kaydını sil
-            nextAppointments = nextAppointments.filter(
-              (a) =>
-                !(
-                  a.isBlockedSlot &&
-                  getAppointmentIsoDate(a) === selectedDate &&
-                  (a.blockReason?.toLowerCase().includes("mola") ||
-                    a.blockReason?.toLowerCase().includes("öğle") ||
-                    a.blockReason?.toLowerCase().includes("yemek") ||
-                    a.customerName?.toLowerCase().includes("mola"))
-                )
+            // Mola varsa: Sadece seçili günün (selectedDate) mola kaydını sil ve silinen ID listesine ekle
+            const removedBreakIds: string[] = [];
+            nextAppointments = nextAppointments.filter((a) => {
+              const isTargetBreak =
+                a.isBlockedSlot &&
+                getAppointmentIsoDate(a) === selectedDate &&
+                (a.blockReason?.toLowerCase().includes("mola") ||
+                  a.blockReason?.toLowerCase().includes("öğle") ||
+                  a.blockReason?.toLowerCase().includes("yemek") ||
+                  a.customerName?.toLowerCase().includes("mola"));
+              if (isTargetBreak) {
+                removedBreakIds.push(a.id);
+                return false;
+              }
+              return true;
+            });
+            recordDeletedAppointmentIds(removedBreakIds);
+            nextDeletedIds = mergeDeletedAppointmentIds(
+              shop.deletedAppointmentIds,
+              removedBreakIds
             );
           } else {
             // Mola yoksa: Sadece seçili güne (selectedDate) mola saatini ekle
@@ -3503,6 +3766,9 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
               breakEnabled: false,
             },
             appointments: nextAppointments,
+            ...(nextDeletedIds && nextDeletedIds.length > 0
+              ? { deletedAppointmentIds: nextDeletedIds }
+              : {}),
           };
         });
         void syncDirectlyToCloud(nextShops);

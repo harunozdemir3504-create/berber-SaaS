@@ -221,6 +221,7 @@ export interface TenantShop {
   reminderMinutes?: number;
   reminderTemplate?: string;
   bookingConfirmationTemplate?: string;
+  deletedAppointmentIds?: string[];
   updatedAt?: number;
   isFallback?: boolean;
 }
