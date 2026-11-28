@@ -523,6 +523,189 @@ export default function AdminDashboardPage() {
     customerName: "",
   });
 
+  // 🔙 AKILLI GERİ TUŞU YÖNETİMİ (Mobil / PWA Tek Tuşla Çıkma Koruması)
+  const [exitBackToast, setExitBackToast] = useState<boolean>(false);
+  const backGuardArmedRef = useRef<boolean>(false);
+  const exitWarningActiveRef = useRef<boolean>(false);
+  const allowingExitRef = useRef<boolean>(false);
+  const exitWarningTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const hasAnyAdminModalOpen = Boolean(
+    isQuickQrModalOpen ||
+      isQrModalOpen ||
+      dragConfirmModal.isOpen ||
+      mobileRescheduleApt ||
+      selectedDetailApt ||
+      blockModal.isOpen ||
+      noShowConfirmModal.isOpen ||
+      removeBlacklistModal.isOpen
+  );
+
+  const adminBackStateRef = useRef({
+    isQuickQrModalOpen,
+    isQrModalOpen,
+    dragConfirmModalOpen: dragConfirmModal.isOpen,
+    hasMobileReschedule: Boolean(mobileRescheduleApt),
+    hasSelectedDetail: Boolean(selectedDetailApt),
+    blockModalOpen: blockModal.isOpen,
+    noShowModalOpen: noShowConfirmModal.isOpen,
+    removeBlacklistModalOpen: removeBlacklistModal.isOpen,
+    bottomTab,
+  });
+  adminBackStateRef.current = {
+    isQuickQrModalOpen,
+    isQrModalOpen,
+    dragConfirmModalOpen: dragConfirmModal.isOpen,
+    hasMobileReschedule: Boolean(mobileRescheduleApt),
+    hasSelectedDetail: Boolean(selectedDetailApt),
+    blockModalOpen: blockModal.isOpen,
+    noShowModalOpen: noShowConfirmModal.isOpen,
+    removeBlacklistModalOpen: removeBlacklistModal.isOpen,
+    bottomTab,
+  };
+
+  useEffect(() => {
+    if (!hydrated || typeof window === "undefined") return;
+    const initTimer = setTimeout(() => {
+      if (!allowingExitRef.current && !backGuardArmedRef.current) {
+        if (!window.history.state?.agyAdminBackGuard) {
+          window.history.pushState(
+            { ...(window.history.state || {}), agyAdminBackGuard: true },
+            "",
+            window.location.href
+          );
+        }
+        backGuardArmedRef.current = true;
+      }
+    }, 180);
+    return () => clearTimeout(initTimer);
+  }, [hydrated]);
+
+  useEffect(() => {
+    if (!hydrated || typeof window === "undefined" || allowingExitRef.current) return;
+    if (hasAnyAdminModalOpen || bottomTab !== "appointments") {
+      if (exitWarningTimerRef.current) {
+        clearTimeout(exitWarningTimerRef.current);
+        exitWarningTimerRef.current = null;
+      }
+      exitWarningActiveRef.current = false;
+      setExitBackToast(false);
+      if (!backGuardArmedRef.current) {
+        window.history.pushState(
+          { ...(window.history.state || {}), agyAdminBackGuard: true },
+          "",
+          window.location.href
+        );
+        backGuardArmedRef.current = true;
+      }
+    }
+  }, [hydrated, hasAnyAdminModalOpen, bottomTab]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const rearmGuard = () => {
+      window.history.pushState(
+        { ...(window.history.state || {}), agyAdminBackGuard: true },
+        "",
+        window.location.href
+      );
+      backGuardArmedRef.current = true;
+    };
+
+    const handlePopState = () => {
+      if (allowingExitRef.current) return;
+      backGuardArmedRef.current = false;
+
+      // 2 saniye içinde 2. kez geri basıldıysa çıkışa izin ver
+      if (exitWarningActiveRef.current) {
+        allowingExitRef.current = true;
+        exitWarningActiveRef.current = false;
+        if (exitWarningTimerRef.current) {
+          clearTimeout(exitWarningTimerRef.current);
+          exitWarningTimerRef.current = null;
+        }
+        setExitBackToast(false);
+        window.history.back();
+        return;
+      }
+
+      const st = adminBackStateRef.current;
+
+      // 1) Açık modal/pencere varsa kapat
+      if (st.isQuickQrModalOpen) {
+        setIsQuickQrModalOpen(false);
+        rearmGuard();
+        return;
+      }
+      if (st.isQrModalOpen) {
+        setIsQrModalOpen(false);
+        rearmGuard();
+        return;
+      }
+      if (st.dragConfirmModalOpen) {
+        setDragConfirmModal({ isOpen: false, appointment: null, targetTime: "" });
+        rearmGuard();
+        return;
+      }
+      if (st.hasMobileReschedule) {
+        setMobileRescheduleApt(null);
+        rearmGuard();
+        return;
+      }
+      if (st.hasSelectedDetail) {
+        setSelectedDetailApt(null);
+        rearmGuard();
+        return;
+      }
+      if (st.blockModalOpen) {
+        setBlockModal((prev) => ({ ...prev, isOpen: false }));
+        rearmGuard();
+        return;
+      }
+      if (st.noShowModalOpen) {
+        setNoShowConfirmModal({ isOpen: false, appointment: null, depositAmount: 100 });
+        rearmGuard();
+        return;
+      }
+      if (st.removeBlacklistModalOpen) {
+        setRemoveBlacklistModal({ isOpen: false, phone: "", customerName: "" });
+        rearmGuard();
+        return;
+      }
+
+      // 2) Ana sekme dışında bir sekmedeyse (Diğer, Takvim, Hızlı Ekle, Ciro vb.) ana sekmeye döndür
+      if (st.bottomTab !== "appointments") {
+        setBottomTab("appointments");
+        rearmGuard();
+        return;
+      }
+
+      // 3) Ana sekmedeyse tek geri basışında çıkma; 2 sn uyarı göster
+      exitWarningActiveRef.current = true;
+      setExitBackToast(true);
+      if (exitWarningTimerRef.current) {
+        clearTimeout(exitWarningTimerRef.current);
+      }
+      exitWarningTimerRef.current = setTimeout(() => {
+        exitWarningActiveRef.current = false;
+        setExitBackToast(false);
+        exitWarningTimerRef.current = null;
+        if (!allowingExitRef.current && !backGuardArmedRef.current) {
+          rearmGuard();
+        }
+      }, 2000);
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+      if (exitWarningTimerRef.current) {
+        clearTimeout(exitWarningTimerRef.current);
+      }
+    };
+  }, []);
+
   // Diğer Sekmesi: Çalışan & Hizmet Düzenleme State
   const [editingBarberId, setEditingBarberId] = useState<string | null>(null);
   const [editBarberName, setEditBarberName] = useState<string>("");
@@ -1073,8 +1256,12 @@ export default function AdminDashboardPage() {
     const resolvedDay = resolveDayMetadata(getAppointmentIsoDate(activeDetailApt));
     const dateLabel = resolvedDay.chipLabel;
     const srvText = activeDetailApt.services.map((s) => s.name).join(" + ");
+    const priceSuffix =
+      Number(activeDetailApt.totalPrice) > 0
+        ? ` (${activeDetailApt.totalPrice} TL)`
+        : "";
     const bookingLink = getShopBookingUrl(currentShop.slug);
-    const msg = `Merhaba ${activeDetailApt.customerName}, ${currentShop.name} randevunuz hk:\n📅 Tarih: ${dateLabel}\n⏰ Saat: ${activeDetailApt.time}\n💺 Koltuk: ${activeDetailApt.chairLabel || activeDetailApt.barberName}\n✂️ İşlem: ${srvText} (${activeDetailApt.totalPrice} TL)\nTakip: ${bookingLink}\nSizi bekliyoruz!`;
+    const msg = `Merhaba ${activeDetailApt.customerName}, ${currentShop.name} randevunuz hk:\n📅 Tarih: ${dateLabel}\n⏰ Saat: ${activeDetailApt.time}\n💺 Koltuk: ${activeDetailApt.chairLabel || activeDetailApt.barberName}\n✂️ İşlem: ${srvText}${priceSuffix}\nTakip: ${bookingLink}\nSizi bekliyoruz!`;
     return buildWhatsAppUrl(activeDetailApt.customerPhone, msg);
   }, [activeDetailApt, currentShop.name, currentShop.slug]);
 
@@ -1681,7 +1868,11 @@ export default function AdminDashboardPage() {
     services.forEach((srv) => {
       const customVal = b.customPrices?.[srv.id];
       priceMap[srv.id] =
-        customVal !== undefined ? String(customVal) : String(srv.price);
+        customVal !== undefined && Number(customVal) > 0
+          ? String(customVal)
+          : Number(srv.price) > 0
+          ? String(srv.price)
+          : "";
     });
     setEditBarberPrices(priceMap);
   };
@@ -2853,9 +3044,11 @@ export default function AdminDashboardPage() {
 
                         {/* Tutar, Hızlı Sil & Accordion Oku */}
                         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-                          <span className="text-xs font-black text-amber-700 dark:text-[#dfc39e] sm:text-sm">
-                            {apt.totalPrice} TL
-                          </span>
+                          {Number(apt.totalPrice) > 0 ? (
+                            <span className="text-xs font-black text-amber-700 dark:text-[#dfc39e] sm:text-sm">
+                              {apt.totalPrice} TL
+                            </span>
+                          ) : null}
                           <button
                             type="button"
                             disabled={updatingId === apt.id}
@@ -2902,10 +3095,12 @@ export default function AdminDashboardPage() {
                               </div>
                             </div>
 
-                            <div className="flex flex-col items-end gap-1">
-                              <span className="text-xs font-semibold text-stone-400">Toplam Tutar</span>
-                              <span className="text-lg font-black text-amber-700 dark:text-[#dfc39e]">{apt.totalPrice} TL</span>
-                            </div>
+                            {Number(apt.totalPrice) > 0 ? (
+                              <div className="flex flex-col items-end gap-1">
+                                <span className="text-xs font-semibold text-stone-400">Toplam Tutar</span>
+                                <span className="text-lg font-black text-amber-700 dark:text-[#dfc39e]">{apt.totalPrice} TL</span>
+                              </div>
+                            ) : null}
                           </div>
 
                           {/* Telefon Numarası & Düzenleme */}
@@ -3650,334 +3845,343 @@ export default function AdminDashboardPage() {
         {bottomTab === "quick_add" && (
           <form
             onSubmit={handleSaveQuickAdd}
-            className="relative overflow-hidden rounded-2xl sm:rounded-3xl border border-stone-200 dark:border-[#dfc39e]/25 bg-white dark:bg-[#141416] p-3.5 sm:p-5 shadow-xl dark:shadow-2xl dark:shadow-black/60 flex flex-col gap-3.5 transition-all"
+            className="relative rounded-2xl sm:rounded-3xl border border-stone-200 dark:border-[#dfc39e]/25 bg-white dark:bg-[#141416] p-3.5 sm:p-5 shadow-xl dark:shadow-2xl dark:shadow-black/60 flex flex-col gap-3.5 transition-all"
           >
             {/* Üst Zarif Altın Vurgu Çizgisi */}
-            <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-transparent via-[#dfc39e] to-transparent opacity-80" />
+            <div className="pointer-events-none absolute top-0 left-4 right-4 h-1 rounded-full bg-gradient-to-r from-transparent via-[#dfc39e] to-transparent opacity-80" />
 
-            {/* Başlık & Canlı Durum Özeti */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-stone-100 dark:border-white/10">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-[#dfc39e] to-[#b38e5d] text-[#1a110b] shadow-md shadow-[#dfc39e]/20">
-                  <Zap className="h-4 w-4 stroke-[2.5]" />
+            {/* Kaydırılabilir İçerik Alanı (Sabit alt butonun inputları kapatmaması için alt boşluklu) */}
+            <div className="flex flex-col gap-3.5 pb-6 sm:pb-4">
+              {/* Başlık & Canlı Durum Özeti */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-stone-100 dark:border-white/10">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-[#dfc39e] to-[#b38e5d] text-[#1a110b] shadow-md shadow-[#dfc39e]/20">
+                    <Zap className="h-4 w-4 stroke-[2.5]" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm sm:text-base font-black tracking-tight text-stone-900 dark:text-[#fdf8f5]">
+                      Hızlı Randevu Girişi
+                    </h2>
+                    <p className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
+                      Seçimleri yapın, tek dokunuşla anında randevu oluşturun.
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h2 className="text-sm sm:text-base font-black tracking-tight text-stone-900 dark:text-[#fdf8f5]">
-                    Hızlı Randevu Girişi
-                  </h2>
-                  <p className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
-                    Seçimleri yapın, tek dokunuşla anında randevu oluşturun.
-                  </p>
+
+                {/* Canlı Seçim Özeti Rozeti */}
+                <div className="hidden sm:flex items-center gap-2 rounded-full bg-stone-100 dark:bg-white/[0.05] border border-stone-200 dark:border-white/10 px-3 py-1 text-xs">
+                  <span className="font-extrabold text-[#dfc39e]">
+                    {quickSelectedDay?.isToday ? "Bugün" : quickSelectedDay?.isTomorrow ? "Yarın" : quickSelectedDay?.chipLabel}
+                  </span>
+                  <span className="text-stone-300 dark:text-stone-600">•</span>
+                  <span className="font-bold text-stone-700 dark:text-stone-300">{quickSelectedBarber?.name}</span>
+                  {quickTime && (
+                    <>
+                      <span className="text-stone-300 dark:text-stone-600">•</span>
+                      <span className="font-black text-emerald-600 dark:text-emerald-400">{quickTime}</span>
+                    </>
+                  )}
+                  {Number(quickTotalPrice) > 0 ? (
+                    <>
+                      <span className="text-stone-300 dark:text-stone-600">•</span>
+                      <span className="font-black text-[#dfc39e]">{quickTotalPrice}₺</span>
+                    </>
+                  ) : null}
                 </div>
               </div>
 
-              {/* Canlı Seçim Özeti Rozeti */}
-              <div className="hidden sm:flex items-center gap-2 rounded-full bg-stone-100 dark:bg-white/[0.05] border border-stone-200 dark:border-white/10 px-3 py-1 text-xs">
-                <span className="font-extrabold text-[#dfc39e]">
-                  {quickSelectedDay?.isToday ? "Bugün" : quickSelectedDay?.isTomorrow ? "Yarın" : quickSelectedDay?.chipLabel}
-                </span>
-                <span className="text-stone-300 dark:text-stone-600">•</span>
-                <span className="font-bold text-stone-700 dark:text-stone-300">{quickSelectedBarber?.name}</span>
-                {quickTime && (
-                  <>
-                    <span className="text-stone-300 dark:text-stone-600">•</span>
-                    <span className="font-black text-emerald-600 dark:text-emerald-400">{quickTime}</span>
-                  </>
-                )}
-                {quickTotalPrice > 0 && (
-                  <>
-                    <span className="text-stone-300 dark:text-stone-600">•</span>
-                    <span className="font-black text-[#dfc39e]">{quickTotalPrice}₺</span>
-                  </>
-                )}
-              </div>
-            </div>
-
-            {/* Satır 1 — Gün ve Koltuk/Usta Seçimi (Adım 1) */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-              {/* Gün Seçimi */}
+              {/* Satır 1 — EN ÜSTTE: Müşteri Adı / İsim ve Telefon (Adım 1) */}
               <div className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between px-0.5">
                   <span className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-stone-500 dark:text-stone-400">
-                    <CalendarDays className="h-3.5 w-3.5 text-[#dfc39e]" />
-                    <span>1. Tarih</span>
+                    <User className="h-3.5 w-3.5 text-[#dfc39e]" />
+                    <span>1. Müşteri Adı & Telefon</span>
                   </span>
                   <span className="text-[10px] font-bold text-stone-400">
-                    {quickSelectedDay?.dateStr || ""}
+                    İsim boşsa otomatik &quot;Misafir&quot; yazılır
                   </span>
                 </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {liveDays.slice(0, 2).map((d) => {
-                    const isSelected =
-                      quickDayId === d.id ||
-                      toStrictIsoDate(quickDayId) === toStrictIsoDate(d.isoDate || d.id);
-                    return (
-                      <button
-                        key={d.id}
-                        type="button"
-                        onClick={() => {
-                          setQuickDayId(d.id);
-                          setQuickTime("");
-                        }}
-                        className={`cursor-pointer relative flex items-center justify-center gap-2 rounded-xl py-2 px-3 text-xs font-bold transition-all ${
-                          isSelected
-                            ? "bg-gradient-to-r from-[#dfc39e] to-[#cba37b] text-[#1a110b] font-black shadow-md shadow-[#dfc39e]/20 ring-1 ring-[#dfc39e]"
-                            : "border border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-[#181411] text-stone-700 dark:text-stone-300 hover:border-stone-300 dark:hover:border-white/25 hover:bg-stone-100 dark:hover:bg-[#1f1a16]"
-                        }`}
-                      >
-                        <CalendarDays className={`h-3.5 w-3.5 ${isSelected ? "text-[#1a110b]" : "text-[#dfc39e]"}`} />
-                        <span>{d.isToday ? "Bugün" : d.isTomorrow ? "Yarın" : d.chipLabel}</span>
-                        {d.isToday && (
-                          <span
-                            className={`text-[9px] px-1 rounded font-black uppercase ${
-                              isSelected
-                                ? "bg-[#1a110b]/15 text-[#1a110b]"
-                                : "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-                            }`}
-                          >
-                            Canlı
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="relative flex items-center">
+                    <div className="pointer-events-none absolute left-3 flex items-center text-[#dfc39e]">
+                      <User className="h-4 w-4" />
+                    </div>
+                    <input
+                      type="text"
+                      value={quickName}
+                      onChange={(e) => setQuickName(e.target.value)}
+                      placeholder="Müşteri Adı (Boş: Misafir)"
+                      className="h-10 w-full rounded-xl border border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-[#181411] pl-9 pr-3 text-xs sm:text-sm font-semibold text-stone-900 dark:text-white placeholder:text-stone-400 dark:placeholder:text-stone-500 outline-none transition-all focus:border-[#dfc39e] focus:ring-2 focus:ring-[#dfc39e]/20"
+                    />
+                  </div>
+
+                  <div className="relative flex items-center">
+                    <div className="pointer-events-none absolute left-3 flex items-center text-emerald-500">
+                      <Phone className="h-4 w-4" />
+                    </div>
+                    <input
+                      type="tel"
+                      value={quickPhone}
+                      onChange={(e) => setQuickPhone(e.target.value)}
+                      placeholder="Telefon (İsteğe Bağlı: 05XX...)"
+                      className="h-10 w-full rounded-xl border border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-[#181411] pl-9 pr-3 text-xs sm:text-sm font-semibold text-stone-900 dark:text-white placeholder:text-stone-400 dark:placeholder:text-stone-500 outline-none transition-all focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+                    />
+                  </div>
                 </div>
               </div>
 
-              {/* Usta / Koltuk Seçimi */}
+              {/* Satır 2 — Gün ve Koltuk/Usta Seçimi (Adım 2) */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                {/* Gün Seçimi */}
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between px-0.5">
+                    <span className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-stone-500 dark:text-stone-400">
+                      <CalendarDays className="h-3.5 w-3.5 text-[#dfc39e]" />
+                      <span>2. Tarih</span>
+                    </span>
+                    <span className="text-[10px] font-bold text-stone-400">
+                      {quickSelectedDay?.dateStr || ""}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {liveDays.slice(0, 2).map((d) => {
+                      const isSelected =
+                        quickDayId === d.id ||
+                        toStrictIsoDate(quickDayId) === toStrictIsoDate(d.isoDate || d.id);
+                      return (
+                        <button
+                          key={d.id}
+                          type="button"
+                          onClick={() => {
+                            setQuickDayId(d.id);
+                            setQuickTime("");
+                          }}
+                          className={`cursor-pointer relative flex items-center justify-center gap-2 rounded-xl py-2 px-3 text-xs font-bold transition-all ${
+                            isSelected
+                              ? "bg-gradient-to-r from-[#dfc39e] to-[#cba37b] text-[#1a110b] font-black shadow-md shadow-[#dfc39e]/20 ring-1 ring-[#dfc39e]"
+                              : "border border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-[#181411] text-stone-700 dark:text-stone-300 hover:border-stone-300 dark:hover:border-white/25 hover:bg-stone-100 dark:hover:bg-[#1f1a16]"
+                          }`}
+                        >
+                          <CalendarDays className={`h-3.5 w-3.5 ${isSelected ? "text-[#1a110b]" : "text-[#dfc39e]"}`} />
+                          <span>{d.isToday ? "Bugün" : d.isTomorrow ? "Yarın" : d.chipLabel}</span>
+                          {d.isToday && (
+                            <span
+                              className={`text-[9px] px-1 rounded font-black uppercase ${
+                                isSelected
+                                  ? "bg-[#1a110b]/15 text-[#1a110b]"
+                                  : "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                              }`}
+                            >
+                              Canlı
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Usta / Koltuk Seçimi */}
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between px-0.5">
+                    <span className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-stone-500 dark:text-stone-400">
+                      <Scissors className="h-3.5 w-3.5 text-[#dfc39e]" />
+                      <span>Usta / Koltuk</span>
+                    </span>
+                    <span className="text-[10px] font-bold text-stone-400 truncate max-w-[120px]">
+                      {quickSelectedBarber?.chairName || ""}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 custom-scrollbar">
+                    {(realBarbers.length > 0 ? realBarbers : barbers).map((b) => {
+                      const isSelected =
+                        (quickBarberId || (realBarbers[0]?.id ?? barbers[0]?.id)) === b.id;
+                      return (
+                        <button
+                          key={b.id}
+                          type="button"
+                          onClick={() => setQuickBarberId(b.id)}
+                          className={`cursor-pointer shrink-0 flex items-center gap-1.5 rounded-xl py-2 px-3 text-xs font-bold transition-all ${
+                            isSelected
+                              ? "bg-gradient-to-r from-[#dfc39e] to-[#cba37b] text-[#1a110b] font-black shadow-md shadow-[#dfc39e]/20 ring-1 ring-[#dfc39e]"
+                              : "border border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-[#181411] text-stone-700 dark:text-stone-300 hover:border-stone-300 dark:hover:border-white/25 hover:bg-stone-100 dark:hover:bg-[#1f1a16]"
+                          }`}
+                        >
+                          <Scissors className={`h-3.5 w-3.5 ${isSelected ? "text-[#1a110b]" : "text-[#dfc39e]"}`} />
+                          <span>{b.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Satır 3 — Hizmet Seçimi (Adım 3) */}
               <div className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between px-0.5">
                   <span className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-stone-500 dark:text-stone-400">
                     <Scissors className="h-3.5 w-3.5 text-[#dfc39e]" />
-                    <span>Usta / Koltuk</span>
+                    <span>3. Hizmet Seçimi</span>
                   </span>
-                  <span className="text-[10px] font-bold text-stone-400 truncate max-w-[120px]">
-                    {quickSelectedBarber?.chairName || ""}
-                  </span>
+                  {quickSelectedServices.length > 0 && (
+                    <span className="text-[11px] font-black text-[#dfc39e]">
+                      {Number(quickTotalPrice) > 0
+                        ? `Toplam: ${quickTotalPrice}₺ • ${quickTotalDuration} dk`
+                        : `${quickTotalDuration} dk`}
+                    </span>
+                  )}
                 </div>
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 custom-scrollbar">
-                  {(realBarbers.length > 0 ? realBarbers : barbers).map((b) => {
-                    const isSelected =
-                      (quickBarberId || (realBarbers[0]?.id ?? barbers[0]?.id)) === b.id;
+
+                <div
+                  className={`grid gap-2 ${
+                    services.length >= 4
+                      ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4"
+                      : services.length === 3
+                      ? "grid-cols-3"
+                      : "grid-cols-2"
+                  }`}
+                >
+                  {services.map((srv) => {
+                    const isSelected = quickServiceIds.includes(srv.id);
+                    const price = getServicePriceForBarber(srv, quickSelectedBarber);
+                    const duration = Number(srv.duration) || 30;
                     return (
                       <button
-                        key={b.id}
+                        key={srv.id}
                         type="button"
-                        onClick={() => setQuickBarberId(b.id)}
-                        className={`cursor-pointer shrink-0 flex items-center gap-1.5 rounded-xl py-2 px-3 text-xs font-bold transition-all ${
+                        onClick={() => toggleQuickService(srv.id)}
+                        className={`cursor-pointer group relative flex flex-col justify-between rounded-xl border p-2.5 text-left transition-all ${
                           isSelected
-                            ? "bg-gradient-to-r from-[#dfc39e] to-[#cba37b] text-[#1a110b] font-black shadow-md shadow-[#dfc39e]/20 ring-1 ring-[#dfc39e]"
-                            : "border border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-[#181411] text-stone-700 dark:text-stone-300 hover:border-stone-300 dark:hover:border-white/25 hover:bg-stone-100 dark:hover:bg-[#1f1a16]"
+                            ? "border-[#dfc39e] bg-[#dfc39e]/15 dark:bg-[#dfc39e]/15 shadow-sm ring-1 ring-[#dfc39e]"
+                            : "border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-[#181411] hover:border-stone-300 dark:hover:border-white/25 hover:bg-stone-100 dark:hover:bg-[#1f1a16]"
                         }`}
                       >
-                        <Scissors className={`h-3.5 w-3.5 ${isSelected ? "text-[#1a110b]" : "text-[#dfc39e]"}`} />
-                        <span>{b.name}</span>
+                        <div className="flex items-start justify-between gap-1 mb-1.5">
+                          <span
+                            className={`text-xs font-black line-clamp-1 ${
+                              isSelected
+                                ? "text-stone-900 dark:text-[#fdf8f5]"
+                                : "text-stone-800 dark:text-stone-200"
+                            }`}
+                          >
+                            {srv.name}
+                          </span>
+                          <span
+                            className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full transition-all ${
+                              isSelected
+                                ? "bg-[#dfc39e] text-[#1a110b]"
+                                : "border border-stone-300 dark:border-white/20 bg-transparent text-transparent"
+                            }`}
+                          >
+                            <Check className="h-2.5 w-2.5 stroke-[3]" />
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-[10px] font-bold text-stone-500 dark:text-stone-400">
+                            ⏱️ {duration} dk
+                          </span>
+                          {Number(price) > 0 ? (
+                            <span
+                              className={`font-black ${
+                                isSelected
+                                  ? "text-[#1a110b] dark:text-[#dfc39e]"
+                                  : "text-stone-700 dark:text-stone-300"
+                              }`}
+                            >
+                              {price}₺
+                            </span>
+                          ) : null}
+                        </div>
                       </button>
                     );
                   })}
                 </div>
               </div>
-            </div>
 
-            {/* Satır 2 — Hizmet Seçimi (Adım 2) */}
-            <div className="flex flex-col gap-1.5">
-              <div className="flex items-center justify-between px-0.5">
-                <span className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-stone-500 dark:text-stone-400">
-                  <Scissors className="h-3.5 w-3.5 text-[#dfc39e]" />
-                  <span>2. Hizmet Seçimi</span>
-                </span>
-                {quickSelectedServices.length > 0 && (
-                  <span className="text-[11px] font-black text-[#dfc39e]">
-                    Toplam: {quickTotalPrice}₺ • {quickTotalDuration} dk
+              {/* Satır 4 — Boş Saatler (Adım 4) */}
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between px-0.5">
+                  <span className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-stone-500 dark:text-stone-400">
+                    <Clock className="h-3.5 w-3.5 text-emerald-500" />
+                    <span>4. Uygun Saatler</span>
                   </span>
+                  <span className="rounded-full bg-emerald-500/10 dark:bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                    {quickAvailableSlots.length > 0
+                      ? `${quickAvailableSlots.length} saat müsait`
+                      : "Müsait saat yok"}
+                  </span>
+                </div>
+
+                {quickAvailableSlots.length === 0 ? (
+                  <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 p-3 text-center text-xs font-bold text-amber-700 dark:text-amber-400 flex items-center justify-center gap-2">
+                    <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0" />
+                    <span>
+                      {isQuickDayToday
+                        ? "Bugün için seçilen personelde uygun boş saat kalmadı."
+                        : "Bu gün için seçilen personelde uygun boş saat kalmadı."}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="max-h-[140px] overflow-y-auto pr-1 grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-8 gap-1.5 custom-scrollbar">
+                    {quickAvailableSlots.map((slot) => {
+                      const isSelected = quickTime === slot.time;
+                      return (
+                        <button
+                          key={slot.time}
+                          type="button"
+                          onClick={() => setQuickTime(slot.time)}
+                          className={`cursor-pointer py-2 px-1 text-xs font-black rounded-xl transition-all text-center ${
+                            isSelected
+                              ? "bg-gradient-to-r from-emerald-500 via-emerald-400 to-teal-400 text-stone-950 font-black shadow-md shadow-emerald-500/30 ring-2 ring-emerald-300 scale-[1.02]"
+                              : "border border-emerald-500/20 bg-emerald-500/5 dark:bg-[#131d17] text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/15 hover:border-emerald-500/40"
+                          }`}
+                        >
+                          {slot.time}
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
               </div>
 
-              <div
-                className={`grid gap-2 ${
-                  services.length >= 4
-                    ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4"
-                    : services.length === 3
-                    ? "grid-cols-3"
-                    : "grid-cols-2"
-                }`}
-              >
-                {services.map((srv) => {
-                  const isSelected = quickServiceIds.includes(srv.id);
-                  const price = getServicePriceForBarber(srv, quickSelectedBarber);
-                  const duration = Number(srv.duration) || 30;
-                  return (
-                    <button
-                      key={srv.id}
-                      type="button"
-                      onClick={() => toggleQuickService(srv.id)}
-                      className={`cursor-pointer group relative flex flex-col justify-between rounded-xl border p-2.5 text-left transition-all ${
-                        isSelected
-                          ? "border-[#dfc39e] bg-[#dfc39e]/15 dark:bg-[#dfc39e]/15 shadow-sm ring-1 ring-[#dfc39e]"
-                          : "border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-[#181411] hover:border-stone-300 dark:hover:border-white/25 hover:bg-stone-100 dark:hover:bg-[#1f1a16]"
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-1 mb-1.5">
-                        <span
-                          className={`text-xs font-black line-clamp-1 ${
-                            isSelected
-                              ? "text-stone-900 dark:text-[#fdf8f5]"
-                              : "text-stone-800 dark:text-stone-200"
-                          }`}
-                        >
-                          {srv.name}
-                        </span>
-                        <span
-                          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full transition-all ${
-                            isSelected
-                              ? "bg-[#dfc39e] text-[#1a110b]"
-                              : "border border-stone-300 dark:border-white/20 bg-transparent text-transparent"
-                          }`}
-                        >
-                          <Check className="h-2.5 w-2.5 stroke-[3]" />
-                        </span>
-                      </div>
-
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-[10px] font-bold text-stone-500 dark:text-stone-400">
-                          ⏱️ {duration} dk
-                        </span>
-                        <span
-                          className={`font-black ${
-                            isSelected
-                              ? "text-[#1a110b] dark:text-[#dfc39e]"
-                              : "text-stone-700 dark:text-stone-300"
-                          }`}
-                        >
-                          {price}₺
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Satır 3 — Boş Saatler (Adım 3) */}
-            <div className="flex flex-col gap-1.5">
-              <div className="flex items-center justify-between px-0.5">
-                <span className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-stone-500 dark:text-stone-400">
-                  <Clock className="h-3.5 w-3.5 text-emerald-500" />
-                  <span>3. Uygun Saatler</span>
-                </span>
-                <span className="rounded-full bg-emerald-500/10 dark:bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                  {quickAvailableSlots.length > 0
-                    ? `${quickAvailableSlots.length} saat müsait`
-                    : "Müsait saat yok"}
-                </span>
-              </div>
-
-              {quickAvailableSlots.length === 0 ? (
-                <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 p-3 text-center text-xs font-bold text-amber-700 dark:text-amber-400 flex items-center justify-center gap-2">
-                  <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0" />
-                  <span>
-                    {isQuickDayToday
-                      ? "Bugün için seçilen personelde uygun boş saat kalmadı."
-                      : "Bu gün için seçilen personelde uygun boş saat kalmadı."}
-                  </span>
-                </div>
-              ) : (
-                <div className="max-h-[115px] overflow-y-auto pr-1 grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-8 gap-1.5 custom-scrollbar">
-                  {quickAvailableSlots.map((slot) => {
-                    const isSelected = quickTime === slot.time;
-                    return (
-                      <button
-                        key={slot.time}
-                        type="button"
-                        onClick={() => setQuickTime(slot.time)}
-                        className={`cursor-pointer py-2 px-1 text-xs font-black rounded-xl transition-all text-center ${
-                          isSelected
-                            ? "bg-gradient-to-r from-emerald-500 via-emerald-400 to-teal-400 text-stone-950 font-black shadow-md shadow-emerald-500/30 ring-2 ring-emerald-300 scale-[1.02]"
-                            : "border border-emerald-500/20 bg-emerald-500/5 dark:bg-[#131d17] text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/15 hover:border-emerald-500/40"
-                        }`}
-                      >
-                        {slot.time}
-                      </button>
-                    );
-                  })}
+              {quickError && (
+                <div className="flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs font-bold text-rose-600 dark:text-rose-300">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-rose-500" />
+                  <span>{quickError}</span>
                 </div>
               )}
             </div>
 
-            {/* Satır 4 — Müşteri Adı ve Telefon (Adım 4) */}
-            <div className="flex flex-col gap-1.5">
-              <div className="flex items-center justify-between px-0.5">
-                <span className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-stone-500 dark:text-stone-400">
-                  <User className="h-3.5 w-3.5 text-[#dfc39e]" />
-                  <span>4. Müşteri Bilgisi</span>
-                </span>
-                <span className="text-[10px] font-bold text-stone-400">
-                  İsim boşsa otomatik "Misafir" yazılır
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <div className="relative flex items-center">
-                  <div className="pointer-events-none absolute left-3 flex items-center text-[#dfc39e]">
-                    <User className="h-4 w-4" />
-                  </div>
-                  <input
-                    type="text"
-                    value={quickName}
-                    onChange={(e) => setQuickName(e.target.value)}
-                    placeholder="Müşteri Adı (Boş: Misafir)"
-                    className="h-10 w-full rounded-xl border border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-[#181411] pl-9 pr-3 text-xs sm:text-sm font-semibold text-stone-900 dark:text-white placeholder:text-stone-400 dark:placeholder:text-stone-500 outline-none transition-all focus:border-[#dfc39e] focus:ring-2 focus:ring-[#dfc39e]/20"
-                  />
+            {/* SABİT ALT ÇUBUK: Hemen Randevu Ekle (Alt menü barının hemen üstünde her zaman görünür ve tıklanabilir) */}
+            <div className="sticky bottom-[60px] sm:bottom-[64px] z-40 -mx-3.5 -mb-3.5 sm:-mx-5 sm:-mb-5 rounded-b-2xl sm:rounded-b-3xl border-t border-stone-200 dark:border-[#dfc39e]/25 bg-white/95 dark:bg-[#141416]/95 px-3.5 py-3 sm:px-5 backdrop-blur-xl shadow-[0_-8px_24px_-8px_rgba(0,0,0,0.3)]">
+              <button
+                type="submit"
+                disabled={!quickTime || quickAvailableSlots.length === 0}
+                className="cursor-pointer group relative flex h-12 w-full items-center justify-between rounded-xl bg-gradient-to-r from-emerald-500 via-emerald-400 to-teal-400 px-4 text-stone-950 font-black shadow-lg shadow-emerald-500/25 transition-all hover:brightness-105 active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed disabled:filter-none"
+              >
+                <div className="flex items-center gap-2 text-sm sm:text-base">
+                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-stone-950/20 text-stone-950">
+                    <Zap className="h-4 w-4 fill-stone-950" />
+                  </span>
+                  <span>Hemen Randevu Ekle</span>
                 </div>
 
-                <div className="relative flex items-center">
-                  <div className="pointer-events-none absolute left-3 flex items-center text-emerald-500">
-                    <Phone className="h-4 w-4" />
-                  </div>
-                  <input
-                    type="tel"
-                    value={quickPhone}
-                    onChange={(e) => setQuickPhone(e.target.value)}
-                    placeholder="Telefon (İsteğe Bağlı: 05XX...)"
-                    className="h-10 w-full rounded-xl border border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-[#181411] pl-9 pr-3 text-xs sm:text-sm font-semibold text-stone-900 dark:text-white placeholder:text-stone-400 dark:placeholder:text-stone-500 outline-none transition-all focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
-                  />
+                <div className="flex items-center gap-2">
+                  {quickTime && (
+                    <span className="rounded-lg bg-stone-950/20 px-2.5 py-1 text-xs font-extrabold tracking-wide">
+                      ⏰ {quickTime}
+                    </span>
+                  )}
+                  {Number(quickTotalPrice) > 0 ? (
+                    <span className="rounded-lg bg-stone-950 text-white dark:text-[#dfc39e] px-2.5 py-1 text-xs font-black shadow-sm">
+                      {quickTotalPrice}₺
+                    </span>
+                  ) : null}
                 </div>
-              </div>
+              </button>
             </div>
-
-            {/* Satır 5 — Hızlı Kaydet Butonu (Adım 5) */}
-            {quickError && (
-              <div className="flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs font-bold text-rose-600 dark:text-rose-300">
-                <AlertTriangle className="h-4 w-4 shrink-0 text-rose-500" />
-                <span>{quickError}</span>
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={!quickTime || quickAvailableSlots.length === 0}
-              className="cursor-pointer group relative flex h-12 w-full items-center justify-between rounded-xl bg-gradient-to-r from-emerald-500 via-emerald-400 to-teal-400 px-4 text-stone-950 font-black shadow-lg shadow-emerald-500/25 transition-all hover:brightness-105 active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed disabled:filter-none"
-            >
-              <div className="flex items-center gap-2 text-sm sm:text-base">
-                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-stone-950/20 text-stone-950">
-                  <Zap className="h-4 w-4 fill-stone-950" />
-                </span>
-                <span>Hemen Randevu Ekle</span>
-              </div>
-
-              <div className="flex items-center gap-2">
-                {quickTime && (
-                  <span className="rounded-lg bg-stone-950/20 px-2.5 py-1 text-xs font-extrabold tracking-wide">
-                    ⏰ {quickTime}
-                  </span>
-                )}
-                {quickTotalPrice > 0 && (
-                  <span className="rounded-lg bg-stone-950 text-white dark:text-[#dfc39e] px-2.5 py-1 text-xs font-black shadow-sm">
-                    {quickTotalPrice}₺
-                  </span>
-                )}
-              </div>
-            </button>
           </form>
         )}
 
@@ -4547,7 +4751,7 @@ export default function AdminDashboardPage() {
               </div>
             )}
 
-            {/* 3A: CİRO HESAPLARI, KARA LİSTE VE HIZLI ARAÇLAR */}
+            {/* 3A: CİRO HESAPLARI VE KARA LİSTE */}
             {otherSubTab === "stats_blacklist" && (
               <div className="space-y-5">
                 {/* Gelir & İstatistik Kartları */}
@@ -4691,70 +4895,6 @@ export default function AdminDashboardPage() {
                       </div>
                     ))}
                   </div>
-                </div>
-
-                {/* Hızlı Araçlar: QR Afiş, Müşteri Vitrini, Çıkış, Tema */}
-                <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] p-4">
-                  <button
-                    type="button"
-                    onClick={() => setIsQuickQrModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500 dark:border-emerald-400/80 bg-emerald-100 dark:bg-emerald-500/25 px-3.5 py-2.5 text-xs font-black text-emerald-900 dark:text-white hover:bg-emerald-200 dark:hover:bg-emerald-500/35 transition active:scale-95 shadow-sm cursor-pointer"
-                  >
-                    <QrCode className="h-4 w-4 text-emerald-700 dark:text-emerald-300 stroke-[2.5]" />
-                    <span className="text-emerald-900 dark:text-white font-black">📱 Hızlı QR Kod Göster</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={toggleTheme}
-                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs font-black transition ${
-                      theme === "light"
-                        ? "border-amber-500/40 bg-amber-500/10 text-amber-900 hover:bg-amber-500/20"
-                        : "border-amber-400/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
-                    }`}
-                  >
-                    {theme === "light" ? (
-                      <>
-                        <Moon className="h-4 w-4 text-indigo-600 fill-indigo-600/20" />
-                        <span>Gece Moduna Geç</span>
-                      </>
-                    ) : (
-                      <>
-                        <Sun className="h-4 w-4 text-amber-400 fill-amber-400/20" />
-                        <span>Gündüz Moduna Geç</span>
-                      </>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsQrModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-purple-400 dark:border-purple-400/40 bg-purple-100 dark:bg-purple-500/15 px-3.5 py-2.5 text-xs font-black text-purple-900 dark:text-purple-200"
-                  >
-                    <QrCode className="h-4 w-4" />
-                    <span>QR Afiş Yazdır</span>
-                  </button>
-                  <Link
-                    href={`/?shop=${currentShop.slug}&preview=1`}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400 dark:border-sky-400/40 bg-sky-100 dark:bg-sky-500/15 px-3.5 py-2.5 text-xs font-black text-sky-900 dark:text-sky-200"
-                  >
-                    <ExternalLink className="h-4 w-4" />
-                    <span>Müşteri Ekranını Gör</span>
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const targetShopSlug = currentShop?.slug;
-                      lockAdminSession(targetShopSlug);
-                      if (typeof window !== "undefined") {
-                        window.location.href = targetShopSlug
-                          ? `/s/${encodeURIComponent(targetShopSlug)}`
-                          : "/admin";
-                      }
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400 dark:border-rose-500/40 bg-rose-100 dark:bg-rose-500/15 px-3.5 py-2.5 text-xs font-black text-rose-900 dark:text-rose-300"
-                  >
-                    <LogOut className="h-4 w-4" />
-                    <span>Çıkış Yap</span>
-                  </button>
                 </div>
 
                 {/* Randevuya Gelmeyen Müşteriyi Kara Listeye Alma */}
@@ -5028,7 +5168,7 @@ export default function AdminDashboardPage() {
                                   onClick={() => {
                                     const resetMap: Record<string, string> = {};
                                     services.forEach((s) => {
-                                      resetMap[s.id] = String(s.price);
+                                      resetMap[s.id] = Number(s.price) > 0 ? String(s.price) : "";
                                     });
                                     setEditBarberPrices(resetMap);
                                   }}
@@ -5041,9 +5181,11 @@ export default function AdminDashboardPage() {
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                 {services.map((srv) => {
                                   const rawVal = editBarberPrices[srv.id];
-                                  const currentVal = rawVal !== undefined ? rawVal : String(srv.price);
+                                  const stdStr = Number(srv.price) > 0 ? String(srv.price) : "";
+                                  const currentVal = rawVal !== undefined ? rawVal : stdStr;
                                   const numVal = Number(currentVal);
-                                  const isCustom = !Number.isNaN(numVal) && numVal !== srv.price && currentVal.trim() !== "";
+                                  const stdNum = Number(srv.price) > 0 ? Number(srv.price) : 0;
+                                  const isCustom = !Number.isNaN(numVal) && numVal > 0 && numVal !== stdNum && currentVal.trim() !== "";
 
                                   return (
                                     <div
@@ -5059,9 +5201,15 @@ export default function AdminDashboardPage() {
                                           {srv.name}
                                         </span>
                                         <div className="flex items-center gap-1.5 mt-0.5">
-                                          <span className="text-[10px] font-medium text-stone-600 dark:text-stone-400">
-                                            Standart: <strong className="text-stone-800 dark:text-stone-300 font-mono">{srv.price} TL</strong>
-                                          </span>
+                                          {Number(srv.price) > 0 ? (
+                                            <span className="text-[10px] font-medium text-stone-600 dark:text-stone-400">
+                                              Standart: <strong className="text-stone-800 dark:text-stone-300 font-mono">{srv.price} TL</strong>
+                                            </span>
+                                          ) : (
+                                            <span className="text-[10px] font-medium text-stone-500 dark:text-stone-400">
+                                              Opsiyonel fiyat
+                                            </span>
+                                          )}
                                           {isCustom && (
                                             <span className="text-[9px] font-black text-amber-800 dark:text-amber-300 bg-amber-100 dark:bg-amber-500/20 px-1.5 py-0.2 rounded border border-amber-400 dark:border-amber-500/30">
                                               Özel Fiyat
@@ -5087,7 +5235,7 @@ export default function AdminDashboardPage() {
                                               ? "border-amber-500 bg-white dark:bg-black/60 text-amber-900 dark:text-amber-300"
                                               : "border-stone-300 dark:border-white/15 bg-white dark:bg-black/40 text-stone-900 dark:text-stone-200 focus:border-[#dfc39e]"
                                           }`}
-                                          placeholder={String(srv.price)}
+                                          placeholder={Number(srv.price) > 0 ? String(srv.price) : "Opsiyonel"}
                                         />
                                         <span className="text-xs font-bold text-stone-600 dark:text-stone-400">TL</span>
                                         {isCustom && (
@@ -5096,7 +5244,7 @@ export default function AdminDashboardPage() {
                                             onClick={() => {
                                               setEditBarberPrices((prev) => ({
                                                 ...prev,
-                                                [srv.id]: String(srv.price),
+                                                [srv.id]: Number(srv.price) > 0 ? String(srv.price) : "",
                                               }));
                                             }}
                                             className="ml-1 text-[10px] font-bold text-stone-700 dark:text-stone-400 hover:text-stone-950 dark:hover:text-white px-1.5 py-1 rounded bg-stone-100 dark:bg-white/5 hover:bg-stone-200 dark:hover:bg-white/10 cursor-pointer"
@@ -6419,9 +6567,11 @@ export default function AdminDashboardPage() {
                     </div>
 
                     <div className="shrink-0 text-right">
-                      <span className="text-lg font-black text-amber-600 dark:text-[#dfc39e] block">
-                        {activeDetailApt.totalPrice} ₺
-                      </span>
+                      {Number(activeDetailApt.totalPrice) > 0 ? (
+                        <span className="text-lg font-black text-amber-600 dark:text-[#dfc39e] block">
+                          {activeDetailApt.totalPrice} ₺
+                        </span>
+                      ) : null}
                       {activeDetailApt.status === "completed" ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40 px-2 py-0.5 text-[10px] font-black">
                           Geldi ✅
@@ -6594,6 +6744,21 @@ export default function AdminDashboardPage() {
                 </div>
               </motion.div>
             </div>
+          )}
+        </AnimatePresence>
+
+        {/* 🔙 ÇIKMAK İÇİN TEKRAR GERİ BASIN UYARISI (2 SANİYE) */}
+        <AnimatePresence>
+          {exitBackToast && (
+            <motion.div
+              initial={{ opacity: 0, y: 16, scale: 0.95 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 12, scale: 0.95 }}
+              transition={{ duration: 0.18 }}
+              className="pointer-events-none fixed bottom-20 left-1/2 z-[160] -translate-x-1/2 whitespace-nowrap rounded-full border border-stone-300/80 dark:border-[#dfc39e]/40 bg-stone-900/95 dark:bg-[#181512]/95 px-4 py-2 text-xs font-extrabold text-white dark:text-[#fdf8f5] shadow-2xl backdrop-blur-md"
+            >
+              Çıkmak için tekrar geri basın
+            </motion.div>
           )}
         </AnimatePresence>
       </div>

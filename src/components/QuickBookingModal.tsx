@@ -365,7 +365,7 @@ export default function QuickBookingModal({
             </div>
 
             {/* Body */}
-            <div className="flex-1 overflow-y-auto p-5">
+            <div className="flex-1 overflow-y-auto p-5 pb-24">
               {tab === "phone" ? (
                 <form id="phone-booking-form" onSubmit={handleSavePhoneBooking} className="space-y-4">
                   {/* Müşteri Bilgileri - Tamamen Opsiyonel */}
@@ -469,6 +469,7 @@ export default function QuickBookingModal({
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       {services.map((s) => {
                         const active = serviceIds.includes(s.id);
+                        const srvPrice = getServicePriceForBarber(s, selectedBarber);
                         return (
                           <button
                             key={s.id}
@@ -492,9 +493,11 @@ export default function QuickBookingModal({
                               </span>
                               <span className="font-bold">{s.name}</span>
                             </span>
-                            <span className="shrink-0 font-extrabold text-[#c88a53]">
-                              {getServicePriceForBarber(s, selectedBarber)} TL
-                            </span>
+                            {Number(srvPrice) > 0 ? (
+                              <span className="shrink-0 font-extrabold text-[#c88a53]">
+                                {srvPrice} TL
+                              </span>
+                            ) : null}
                           </button>
                         );
                       })}
@@ -583,9 +586,11 @@ export default function QuickBookingModal({
                       {selectedServices.length} hizmet • {totalDuration || 0} dk
                       {time && ` • ${selectedDay.label} ${time}`}
                     </span>
-                    <span className="bg-gradient-to-r from-[#fdf8f5] to-[#c88a53] bg-clip-text text-lg font-black text-transparent">
-                      {totalPrice} TL
-                    </span>
+                    {Number(totalPrice) > 0 ? (
+                      <span className="bg-gradient-to-r from-[#fdf8f5] to-[#c88a53] bg-clip-text text-lg font-black text-transparent">
+                        {totalPrice} TL
+                      </span>
+                    ) : null}
                   </div>
                 </form>
               ) : (
@@ -795,8 +800,8 @@ export default function QuickBookingModal({
               )}
             </div>
 
-            {/* Footer */}
-            <div className="flex items-center justify-end gap-2 border-t border-[#c88a53]/25 bg-[#14100d] p-4">
+            {/* Footer — Her Zaman Sabit Alt Çubuk */}
+            <div className="sticky bottom-0 z-20 flex items-center justify-end gap-2 border-t border-[#c88a53]/25 bg-[#14100d]/95 p-4 backdrop-blur-md">
               <button
                 type="button"
                 onClick={onClose}
@@ -811,7 +816,7 @@ export default function QuickBookingModal({
               >
                 {tab === "phone" ? (
                   <>
-                    <Save className="h-4 w-4" /> Randevuyu Kaydet (Hızlı)
+                    <Save className="h-4 w-4" /> Hemen Randevu Ekle
                   </>
                 ) : (
                   <>

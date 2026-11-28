@@ -2556,7 +2556,9 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
                     newApt.status === "pending"
                       ? `🔔 YENİ RANDEVU (${vCode || "Onay Bekliyor"}): ${newApt.customerName} - ${newApt.time}`
                       : `🔔 YENİ RANDEVU GELDİ: ${newApt.customerName} - ${newApt.time}`,
-                  message: `${newApt.dateLabel} saat ${newApt.time} • ${servicesSummary} (${newApt.totalPrice} TL) • Tel: ${newApt.customerPhone}`,
+                  message: `${newApt.dateLabel} saat ${newApt.time} • ${servicesSummary}${
+                    Number(newApt.totalPrice) > 0 ? ` (${newApt.totalPrice} TL)` : ""
+                  } • Tel: ${newApt.customerPhone}`,
                   timestamp: timeStampStr,
                   type: "new_booking" as const,
                   read: false,
@@ -3148,7 +3150,11 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
                       missedDate: `${targetApt.dateLabel} - ${targetApt.time}`,
                       missedService: `${targetApt.services
                         .map((s) => s.name)
-                        .join(" + ")} (${targetApt.totalPrice} TL)`,
+                        .join(" + ")}${
+                        Number(targetApt.totalPrice) > 0
+                          ? ` (${targetApt.totalPrice} TL)`
+                          : ""
+                      }`,
                       requiredDeposit: depositToApply,
                       reportedByShopSlug: currentShop.slug,
                       reportedByShopName: currentShop.name,
@@ -3162,7 +3168,11 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
                   missedDate: `${targetApt.dateLabel} - ${targetApt.time}`,
                   missedService: `${targetApt.services
                     .map((s) => s.name)
-                    .join(" + ")} (${targetApt.totalPrice} TL)`,
+                    .join(" + ")}${
+                    Number(targetApt.totalPrice) > 0
+                      ? ` (${targetApt.totalPrice} TL)`
+                      : ""
+                  }`,
                   requiredDeposit: depositToApply,
                   reportedByShopSlug: currentShop.slug,
                   reportedByShopName: currentShop.name,

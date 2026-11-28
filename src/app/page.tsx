@@ -269,6 +269,158 @@ export default function CustomerBookingPage() {
   const [lookupResults, setLookupResults] = useState<Appointment[] | null>(null);
   const [lookupMessage, setLookupMessage] = useState<{ text: string; type: "success" | "error" | "info" } | null>(null);
 
+  // 🔙 AKILLI GERİ TUŞU YÖNETİMİ (Mobil / PWA Tek Tuşla Çıkma Koruması)
+  const [exitBackToast, setExitBackToast] = useState<boolean>(false);
+  const bookingBackGuardArmedRef = useRef<boolean>(false);
+  const bookingExitWarningActiveRef = useRef<boolean>(false);
+  const bookingAllowingExitRef = useRef<boolean>(false);
+  const bookingExitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const bookingBackStateRef = useRef({
+    isRootLandingPage,
+    reelsOpen,
+    isLookupModalOpen,
+    isEditingPhoneOnConfirm,
+    step,
+    stage,
+  });
+  bookingBackStateRef.current = {
+    isRootLandingPage,
+    reelsOpen,
+    isLookupModalOpen,
+    isEditingPhoneOnConfirm,
+    step,
+    stage,
+  };
+
+  useEffect(() => {
+    if (!hydrated || isRootLandingPage || typeof window === "undefined") return;
+    const initTimer = setTimeout(() => {
+      if (!bookingAllowingExitRef.current && !bookingBackGuardArmedRef.current) {
+        if (!window.history.state?.agyBookingBackGuard) {
+          window.history.pushState(
+            { ...(window.history.state || {}), agyBookingBackGuard: true },
+            "",
+            window.location.href
+          );
+        }
+        bookingBackGuardArmedRef.current = true;
+      }
+    }, 180);
+    return () => clearTimeout(initTimer);
+  }, [hydrated, isRootLandingPage]);
+
+  useEffect(() => {
+    if (
+      !hydrated ||
+      isRootLandingPage ||
+      typeof window === "undefined" ||
+      bookingAllowingExitRef.current
+    ) {
+      return;
+    }
+    if (
+      isLookupModalOpen ||
+      isEditingPhoneOnConfirm ||
+      (stage !== "confirmed" && step > 1)
+    ) {
+      if (bookingExitTimerRef.current) {
+        clearTimeout(bookingExitTimerRef.current);
+        bookingExitTimerRef.current = null;
+      }
+      bookingExitWarningActiveRef.current = false;
+      setExitBackToast(false);
+      if (!bookingBackGuardArmedRef.current) {
+        window.history.pushState(
+          { ...(window.history.state || {}), agyBookingBackGuard: true },
+          "",
+          window.location.href
+        );
+        bookingBackGuardArmedRef.current = true;
+      }
+    }
+  }, [hydrated, isRootLandingPage, isLookupModalOpen, isEditingPhoneOnConfirm, step, stage]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const rearmGuard = () => {
+      window.history.pushState(
+        { ...(window.history.state || {}), agyBookingBackGuard: true },
+        "",
+        window.location.href
+      );
+      bookingBackGuardArmedRef.current = true;
+    };
+
+    const handlePopState = () => {
+      const st = bookingBackStateRef.current;
+      if (st.isRootLandingPage || bookingAllowingExitRef.current) return;
+
+      bookingBackGuardArmedRef.current = false;
+
+      if (bookingExitWarningActiveRef.current) {
+        bookingAllowingExitRef.current = true;
+        bookingExitWarningActiveRef.current = false;
+        if (bookingExitTimerRef.current) {
+          clearTimeout(bookingExitTimerRef.current);
+          bookingExitTimerRef.current = null;
+        }
+        setExitBackToast(false);
+        window.history.back();
+        return;
+      }
+
+      // 1) Açık modal/düzenleme penceresi varsa kapat
+      if (st.isLookupModalOpen) {
+        setIsLookupModalOpen(false);
+        rearmGuard();
+        return;
+      }
+      if (st.isEditingPhoneOnConfirm) {
+        setIsEditingPhoneOnConfirm(false);
+        rearmGuard();
+        return;
+      }
+
+      // 2) Ana adım (Adım 1) dışındaysa bir önceki adıma / ana adıma döndür
+      if (st.stage !== "confirmed" && st.step > 1) {
+        if (st.stage === "deposit_required") {
+          setStage("idle");
+        } else if (st.step === 3) {
+          setStep(2);
+        } else {
+          setStep(1);
+        }
+        rearmGuard();
+        return;
+      }
+
+      // 3) Zaten ana ekrandaysa 2 sn uyarı göster
+      bookingExitWarningActiveRef.current = true;
+      setExitBackToast(true);
+      if (bookingExitTimerRef.current) {
+        clearTimeout(bookingExitTimerRef.current);
+      }
+      bookingExitTimerRef.current = setTimeout(() => {
+        bookingExitWarningActiveRef.current = false;
+        setExitBackToast(false);
+        bookingExitTimerRef.current = null;
+        if (!bookingAllowingExitRef.current && !bookingBackGuardArmedRef.current) {
+          rearmGuard();
+        }
+      }, 2000);
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+      if (bookingExitTimerRef.current) {
+        clearTimeout(bookingExitTimerRef.current);
+      }
+    };
+  }, []);
+
   // Dükkan değiştiğinde seçimleri sıfırla (Sadece ve sadece dükkan slug'ı gerçekten değiştiğinde çalışır)
   const prevShopSlugRef = useRef<string>(currentShopSlug);
   useEffect(() => {
@@ -881,11 +1033,11 @@ export default function CustomerBookingPage() {
                             <Clock className="h-2.5 w-2.5" />
                             {service.duration} dk
                           </span>
-                          {effectivePrice > 0 && (
+                          {Number(effectivePrice) > 0 ? (
                             <span className="text-[12px] font-extrabold tabular-nums text-[#F59E0B]">
                               {effectivePrice} TL
                             </span>
-                          )}
+                          ) : null}
                         </div>
                       </button>
                     );
@@ -1121,11 +1273,11 @@ export default function CustomerBookingPage() {
                         <span className="inline-block rounded-lg bg-emerald-500/20 px-2 py-0.5 text-xs font-black text-emerald-300">
                           {selectedDay.chipLabel} • Saat {selectedSlot?.time}
                         </span>
-                        {totalPrice > 0 && (
+                        {Number(totalPrice) > 0 ? (
                           <p className="mt-0.5 text-xs font-black text-slate-300 sm:text-sm">
                             Toplam: {totalPrice} TL
                           </p>
-                        )}
+                        ) : null}
                       </div>
                     </div>
                   </div>
@@ -1796,17 +1948,17 @@ export default function CustomerBookingPage() {
           <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#F59E0B]/80 to-transparent" />
           <div className="mx-auto flex max-w-xl items-center gap-3 px-3 py-2.5 sm:px-4">
             <div className="min-w-0 flex-1">
-              {totalPrice > 0 && (
+              {Number(totalPrice) > 0 ? (
                 <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-slate-500">
                   Toplam Tutar
                 </p>
-              )}
+              ) : null}
               <div className="mt-0.5 flex items-baseline gap-1.5 leading-none">
-                {totalPrice > 0 && (
+                {Number(totalPrice) > 0 ? (
                   <span className="bg-gradient-to-r from-[#FCD34D] via-[#F59E0B] to-[#D97706] bg-clip-text text-lg font-black tabular-nums text-transparent">
                     {totalPrice} TL
                   </span>
-                )}
+                ) : null}
                 <span className="truncate text-[10px] font-medium text-slate-400">
                   {step === 1
                     ? selectedServices.length > 0
@@ -1963,7 +2115,7 @@ export default function CustomerBookingPage() {
                       </div>
 
                       <div className="pt-2 flex items-center justify-between border-t border-slate-800/60">
-                        {typeof apt.totalPrice === "number" && apt.totalPrice > 0 ? (
+                        {Number(apt.totalPrice) > 0 ? (
                           <span className="font-black text-[#F59E0B] text-xs">
                             {apt.totalPrice} TL
                           </span>
@@ -1985,6 +2137,21 @@ export default function CustomerBookingPage() {
               )}
             </motion.div>
           </div>
+        )}
+      </AnimatePresence>
+
+      {/* 🔙 ÇIKMAK İÇİN TEKRAR GERİ BASIN UYARISI (2 SANİYE) */}
+      <AnimatePresence>
+        {exitBackToast && (
+          <motion.div
+            initial={{ opacity: 0, y: 16, scale: 0.95 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.95 }}
+            transition={{ duration: 0.18 }}
+            className="pointer-events-none fixed bottom-20 left-1/2 z-[160] -translate-x-1/2 whitespace-nowrap rounded-full border border-amber-500/40 bg-[#121622]/95 px-4 py-2 text-xs font-extrabold text-slate-100 shadow-2xl backdrop-blur-md"
+          >
+            Çıkmak için tekrar geri basın
+          </motion.div>
         )}
       </AnimatePresence>
     </div>

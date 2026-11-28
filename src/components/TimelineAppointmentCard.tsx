@@ -143,6 +143,7 @@ function TimelineAppointmentCardBase({
       : minutesToTime(startMinutes + duration);
   const isCompleted = apt.status === "completed";
   const isPending = apt.status === "pending";
+  const hasValidPrice = Number(apt.totalPrice) > 0;
   const theme = getTimelineCardTheme(apt.status, isBlacklistApt);
   const servicesSummary = apt.services.map((s) => s.name).join(" + ") || "Hizmet";
   const phoneDisplay = formatPhoneDisplay(apt.customerPhone);
@@ -213,9 +214,11 @@ function TimelineAppointmentCardBase({
               {statusBadge}
               {earlyBadge}
             </div>
-            <span className={`font-mono text-xs sm:text-sm font-black shrink-0 ${theme.price}`}>
-              {apt.totalPrice} ₺
-            </span>
+            {hasValidPrice ? (
+              <span className={`font-mono text-xs sm:text-sm font-black shrink-0 ${theme.price}`}>
+                {apt.totalPrice} ₺
+              </span>
+            ) : null}
           </div>
 
           {/* Alt Satır: İşlem Adı, Süre ve Koltuk/Usta */}
@@ -245,9 +248,11 @@ function TimelineAppointmentCardBase({
               {statusBadge}
               {earlyBadge}
             </div>
-            <span className={`font-mono text-sm sm:text-base font-black shrink-0 ${theme.price}`}>
-              {apt.totalPrice} ₺
-            </span>
+            {hasValidPrice ? (
+              <span className={`font-mono text-sm sm:text-base font-black shrink-0 ${theme.price}`}>
+                {apt.totalPrice} ₺
+              </span>
+            ) : null}
           </div>
 
           {/* Alt Alan: İşlem Tam Adı, Süre ve Koltuk/Usta */}
@@ -289,9 +294,11 @@ function TimelineAppointmentCardBase({
               {statusBadge}
               {earlyBadge}
             </div>
-            <span className={`font-mono text-base sm:text-lg font-black shrink-0 ${theme.price}`}>
-              {apt.totalPrice} ₺
-            </span>
+            {hasValidPrice ? (
+              <span className={`font-mono text-base sm:text-lg font-black shrink-0 ${theme.price}`}>
+                {apt.totalPrice} ₺
+              </span>
+            ) : null}
           </div>
 
           {/* 2. Katman: Orta Bilgi Bandı */}

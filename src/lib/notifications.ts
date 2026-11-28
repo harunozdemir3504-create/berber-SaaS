@@ -100,7 +100,8 @@ export async function sendBrowserNotification(
   }
 
   const title = `🔔 YENİ RANDEVU GELDİ: ${payload.customerName} - ${payload.time}`;
-  const body = `${payload.dateLabel} • Saat ${payload.time} • ${payload.servicesSummary} (${payload.totalPrice} TL) — Tel: ${payload.customerPhone}`;
+  const priceSuffix = Number(payload.totalPrice) > 0 ? ` (${payload.totalPrice} TL)` : "";
+  const body = `${payload.dateLabel} • Saat ${payload.time} • ${payload.servicesSummary}${priceSuffix} — Tel: ${payload.customerPhone}`;
   const targetUrl = `/admin?shop=${payload.shopSlug}`;
 
   try {
