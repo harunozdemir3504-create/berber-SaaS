@@ -6,12 +6,10 @@ import {
   sendEvolutionMessage,
 } from "@/lib/evolution";
 import {
-  getTurkeyNow,
+  getAppointmentIsoDate,
   renderReminderTemplate,
   resolveShopReminderMinutes,
   resolveShopReminderTemplate,
-  toIsoDateString,
-  toStrictIsoDate,
   TenantShop,
   Appointment,
 } from "@/data/mockData";
@@ -23,6 +21,12 @@ export const revalidate = 0;
 // Veritabanı gecikmesi, eşzamanlı cron tetiklenmesi veya eski state yazılması durumunda
 // aynı randevuya asla ikinci kez hatırlatma gönderilmemesini garanti eder.
 const REMINDER_MEMORY_TTL_MS = 3 * 60 * 60 * 1000; // 3 saat
+const MIN_REMAINING_MINUTES = 5; // Randevuya 5 dk veya daha az kala gereksiz geç hatırlatma gönderme
+const MIN_CREATION_AGE_MINUTES = 5; // Online randevuda ilk onay mesajından hemen sonra üst üste çift mesajı önle
+
+const NO_CACHE_HEADERS = {
+  "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
+};
 
 const globalForReminders = globalThis as unknown as {
   __wahaSentReminderIds?: Map<string, number>;
@@ -59,53 +63,179 @@ function hasRecentlySentReminder(
   return true;
 }
 
-function timeToMinutes(timeStr: string): number {
-  if (!timeStr || typeof timeStr !== "string") return -1;
-  const parts = timeStr.trim().split(":");
-  if (parts.length < 2) return -1;
-  const h = Number(parts[0]);
-  const m = Number(parts[1]);
-  if (!Number.isFinite(h) || !Number.isFinite(m)) return -1;
-  return h * 60 + m;
+interface TurkeyClock {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  second: number;
+  isoDate: string;
+  timeLabel: string;
+  nowTR: string;
+  trAsUtcMs: number;
 }
 
-function getAppointmentIso(apt: Appointment): string {
-  if (apt.appointment_date && /^\d{4}-\d{2}-\d{2}$/.test(apt.appointment_date)) {
-    return apt.appointment_date;
+/**
+ * Sunucu hangi saat diliminde (UTC vb.) çalışırsa çalışsın
+ * kesin Europe/Istanbul (UTC+3) duvar saatini döndürür.
+ */
+function getTurkeyClock(now: Date = new Date()): TurkeyClock {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: "Europe/Istanbul",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    }).formatToParts(now);
+
+    const get = (type: string) =>
+      Number(parts.find((p) => p.type === type)?.value || 0);
+
+    const year = get("year");
+    const month = get("month");
+    const day = get("day");
+    const rawHour = get("hour");
+    const hour = rawHour === 24 ? 0 : rawHour;
+    const minute = get("minute");
+    const second = get("second");
+
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const isoDate = `${year}-${pad(month)}-${pad(day)}`;
+    const timeLabel = `${pad(hour)}:${pad(minute)}`;
+    const nowTR = `${isoDate} ${timeLabel}:${pad(second)}`;
+    const trAsUtcMs = Date.UTC(year, month - 1, day, hour, minute, second);
+
+    return {
+      year,
+      month,
+      day,
+      hour,
+      minute,
+      second,
+      isoDate,
+      timeLabel,
+      nowTR,
+      trAsUtcMs,
+    };
+  } catch {
+    // Fallback: Türkiye kalıcı UTC+3
+    const shifted = new Date(now.getTime() + 3 * 60 * 60 * 1000);
+    const year = shifted.getUTCFullYear();
+    const month = shifted.getUTCMonth() + 1;
+    const day = shifted.getUTCDate();
+    const hour = shifted.getUTCHours();
+    const minute = shifted.getUTCMinutes();
+    const second = shifted.getUTCSeconds();
+
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const isoDate = `${year}-${pad(month)}-${pad(day)}`;
+    const timeLabel = `${pad(hour)}:${pad(minute)}`;
+    const nowTR = `${isoDate} ${timeLabel}:${pad(second)}`;
+    const trAsUtcMs = Date.UTC(year, month - 1, day, hour, minute, second);
+
+    return {
+      year,
+      month,
+      day,
+      hour,
+      minute,
+      second,
+      isoDate,
+      timeLabel,
+      nowTR,
+      trAsUtcMs,
+    };
   }
-  if (apt.date && /^\d{4}-\d{2}-\d{2}$/.test(apt.date)) {
-    return apt.date;
-  }
-  return toStrictIsoDate(apt.dayId);
 }
 
+function parseTimeParts(
+  timeStr?: string | null
+): { hour: number; minute: number } | null {
+  if (!timeStr || typeof timeStr !== "string") return null;
+  const parts = timeStr.trim().split(/[:.]/);
+  if (parts.length < 2) return null;
+  const hour = Number(parts[0]);
+  const minute = Number(parts[1]);
+  if (
+    !Number.isFinite(hour) ||
+    !Number.isFinite(minute) ||
+    hour < 0 ||
+    hour > 23 ||
+    minute < 0 ||
+    minute > 59
+  ) {
+    return null;
+  }
+  return { hour, minute };
+}
+
+/**
+ * Randevu tarih/saatini Europe/Istanbul saat diliminde mevcut TR saatiyle karşılaştırır
+ * ve kalan dakikayı döndürür (gece yarısı geçişleri dahil).
+ */
 function getRemainingMinutesUntilAppointment(
   aptIso: string,
-  aptStartM: number,
-  nowDayUtcMs: number,
-  currentMinutes: number
+  aptTime: { hour: number; minute: number },
+  clock: TurkeyClock
 ): number | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(aptIso)) return null;
   const [y, mo, d] = aptIso.split("-").map(Number);
   if (!Number.isFinite(y) || !Number.isFinite(mo) || !Number.isFinite(d)) {
     return null;
   }
-  const aptDayUtcMs = Date.UTC(y, mo - 1, d);
-  const dayDiffMinutes = Math.round((aptDayUtcMs - nowDayUtcMs) / 60000);
-  return dayDiffMinutes + (aptStartM - currentMinutes);
+  const aptTrAsUtcMs = Date.UTC(y, mo - 1, d, aptTime.hour, aptTime.minute, 0);
+  return (aptTrAsUtcMs - clock.trAsUtcMs) / 60000;
+}
+
+/**
+ * Randevu oluşturulma zamanını (ms) ID'den ("apt-1733...") çıkarır.
+ * Mevcut app_state şemasını değiştirmeden son dakika randevularını tespit eder.
+ */
+function extractAppointmentCreatedAtMs(apt: Appointment): number | null {
+  if (typeof apt.id === "string") {
+    const match = apt.id.match(/^apt-(\d{13})$/);
+    if (match) {
+      const ts = Number(match[1]);
+      if (Number.isFinite(ts) && ts > 0) return ts;
+    }
+  }
+  return null;
+}
+
+function isShopWhatsAppEnabled(shop: TenantShop): boolean {
+  const raw =
+    shop.whatsappEnabled ??
+    shop.whatsapp_enabled ??
+    shop.shopSettings?.whatsappEnabled ??
+    shop.shopSettings?.whatsapp_enabled;
+  return raw === true;
 }
 
 async function runEvolutionReminderScan() {
-  const nowMs = Date.now();
+  const nowDate = new Date();
+  const nowMs = nowDate.getTime();
+  const clock = getTurkeyClock(nowDate);
+  const nowIso = nowDate.toISOString();
+
   pruneExpiredReminderCache(nowMs);
 
   const { configured: evolutionConfigured } = getEvolutionConfig();
   if (!evolutionConfigured) {
     return {
       ok: true,
-      skipped: true,
+      nowTR: clock.nowTR,
+      checked: 0,
+      sent: 0,
+      skipped: 0,
+      failed: 0,
       reason: "EVOLUTION_API_URL tanımlı değil; hatırlatma gönderimi sessizce atlandı.",
       sentCount: 0,
+      failedCount: 0,
       sentAppointments: [],
       failedAppointments: [],
     };
@@ -114,8 +244,14 @@ async function runEvolutionReminderScan() {
   if (!isSupabaseConfigured || !supabase) {
     return {
       ok: false,
+      nowTR: clock.nowTR,
+      checked: 0,
+      sent: 0,
+      skipped: 0,
+      failed: 0,
       reason: "Supabase bağlantı değişkenleri tanımlı değil.",
       sentCount: 0,
+      failedCount: 0,
       sentAppointments: [],
       failedAppointments: [],
     };
@@ -136,8 +272,14 @@ async function runEvolutionReminderScan() {
     });
     return {
       ok: false,
+      nowTR: clock.nowTR,
+      checked: 0,
+      sent: 0,
+      skipped: 0,
+      failed: 0,
       reason: fetchError.message,
       sentCount: 0,
+      failedCount: 0,
       sentAppointments: [],
       failedAppointments: [],
     };
@@ -157,27 +299,35 @@ async function runEvolutionReminderScan() {
   if (shops.length === 0) {
     return {
       ok: true,
+      nowTR: clock.nowTR,
+      checked: 0,
+      sent: 0,
+      skipped: 0,
+      failed: 0,
       reason: "Kayıtlı dükkan bulunamadı.",
       sentCount: 0,
+      failedCount: 0,
       sentAppointments: [],
       failedAppointments: [],
     };
   }
 
-  const nowTr = getTurkeyNow();
-  const todayIso = toIsoDateString(nowTr);
-  const nowDayUtcMs = Date.UTC(
-    nowTr.getFullYear(),
-    nowTr.getMonth(),
-    nowTr.getDate()
-  );
-  const currentMinutes = nowTr.getHours() * 60 + nowTr.getMinutes();
-  const nowTimeLabel = `${String(nowTr.getHours()).padStart(2, "0")}:${String(
-    nowTr.getMinutes()
-  ).padStart(2, "0")}`;
-  const nowIso = new Date().toISOString();
+  let checked = 0;
+  let skipped = 0;
+  const skipReasons: Record<string, number> = {};
+  const recordSkip = (reason: string) => {
+    skipped += 1;
+    skipReasons[reason] = (skipReasons[reason] || 0) + 1;
+  };
 
-  let hasAnyUpdate = false;
+  const newlySentMap = new Map<
+    string,
+    {
+      sentAtIso: string;
+      sentAtTimeLabel: string;
+    }
+  >();
+
   const sentAppointments: {
     shopSlug: string;
     shopName: string;
@@ -185,7 +335,10 @@ async function runEvolutionReminderScan() {
     appointmentId: string;
     customerName: string;
     phone: string;
+    date: string;
     time: string;
+    bookingSource: string;
+    remainingMinutes: number;
     reminderMinutes: number;
     message: string;
   }[] = [];
@@ -196,145 +349,225 @@ async function runEvolutionReminderScan() {
     appointmentId: string;
     customerName: string;
     phone: string;
+    date: string;
     time: string;
     error: string;
   }[] = [];
 
-  const updatedShops = await Promise.all(
-    shops.map(async (shop) => {
+  for (const shop of shops) {
+    if (
+      !shop ||
+      shop.subscriptionStatus === "suspended" ||
+      shop.subscriptionStatus === "expired" ||
+      !Array.isArray(shop.appointments)
+    ) {
+      continue;
+    }
+
+    // Dükkanın kendi WhatsApp otomasyonu aktif değilse (whatsappEnabled !== true veya whatsappInstanceName boşsa) sessizce atla
+    const instanceName = (
+      shop.whatsappInstanceName ||
+      shop.shopSettings?.whatsappInstanceName ||
+      ""
+    ).trim();
+
+    if (!isShopWhatsAppEnabled(shop) || !instanceName) {
+      continue;
+    }
+
+    const shopReminderMinutes = resolveShopReminderMinutes(shop);
+    // Dükkanın reminderMinutes değeri 0 (Kapalı) ise randevularını atla
+    if (shopReminderMinutes <= 0) {
+      continue;
+    }
+
+    const shopReminderTemplate = resolveShopReminderTemplate(shop);
+    const deletedIds = new Set<string>(
+      Array.isArray(shop.deletedAppointmentIds)
+        ? shop.deletedAppointmentIds
+        : []
+    );
+
+    for (const apt of shop.appointments) {
+      if (!apt || !apt.id) continue;
+      checked += 1;
+
       if (
-        !shop ||
-        shop.subscriptionStatus === "suspended" ||
-        shop.subscriptionStatus === "expired" ||
-        !Array.isArray(shop.appointments)
+        apt.isBlockedSlot ||
+        apt.bookingSource === "blocked" ||
+        deletedIds.has(apt.id) ||
+        apt.status === "cancelled" ||
+        apt.status === "completed" ||
+        apt.status === "no_show" ||
+        apt.status === "pending"
       ) {
-        return shop;
+        recordSkip("inactive_or_blocked");
+        continue;
       }
 
-      // Dükkanın kendi WhatsApp otomasyonu aktif değilse (whatsappEnabled !== true veya whatsappInstanceName boşsa) sessizce atla
-      const instanceName = (
-        shop.whatsappInstanceName ||
-        shop.shopSettings?.whatsappInstanceName ||
-        ""
-      ).trim();
-
-      if (shop.whatsappEnabled !== true || !instanceName) {
-        return shop;
+      if (
+        apt.reminderSent === true ||
+        apt.reminder_sent === true ||
+        apt.sms_sent === true ||
+        hasRecentlySentReminder(shop.slug, apt.id, nowMs)
+      ) {
+        recordSkip("already_sent");
+        continue;
       }
 
-      const shopReminderMinutes = resolveShopReminderMinutes(shop);
-      // Dükkanın reminderMinutes değeri 0 (Kapalı) ise randevularını atla
-      if (shopReminderMinutes <= 0) {
-        return shop;
+      const aptTimeStr = (apt.appointment_time || apt.time || "").trim();
+      const aptTimeParts = parseTimeParts(aptTimeStr);
+      if (!aptTimeParts) {
+        recordSkip("invalid_time");
+        continue;
       }
 
-      const shopReminderTemplate = resolveShopReminderTemplate(shop);
-      const minWindow = shopReminderMinutes - 5;
-      const maxWindow = shopReminderMinutes + 5;
+      const aptIso = getAppointmentIsoDate(apt);
+      const remainingMinutes = getRemainingMinutesUntilAppointment(
+        aptIso,
+        aptTimeParts,
+        clock
+      );
+
+      if (remainingMinutes === null) {
+        recordSkip("invalid_date");
+        continue;
+      }
+
+      // Kaçırmaz mantık: Hatırlatma zamanı gelmiş veya geçmiş (<= shopReminderMinutes)
+      // ama randevu saati henüz dolmamış (> 0) randevuları yakala.
+      if (remainingMinutes <= 0) {
+        recordSkip("past_appointment");
+        continue;
+      }
+
+      if (remainingMinutes > shopReminderMinutes) {
+        recordSkip("not_yet_due");
+        continue;
+      }
+
+      // Son dakika randevularında (<= 5 dk kala) gereksiz geç hatırlatmayı önle
+      if (remainingMinutes <= MIN_REMAINING_MINUTES) {
+        recordSkip("within_5min_of_start");
+        continue;
+      }
+
+      // Online randevu az önce oluşturulduysa (< 5 dk), ilk onay mesajıyla üst üste çift mesajı önle
+      const createdAtMs = extractAppointmentCreatedAtMs(apt);
+      if (
+        createdAtMs !== null &&
+        apt.bookingSource !== "phone" &&
+        (nowMs - createdAtMs) / 60000 < MIN_CREATION_AGE_MINUTES
+      ) {
+        recordSkip("created_recently");
+        continue;
+      }
+
+      const cleanPhone = normalizeEvolutionPhone(apt.customerPhone);
+      if (!cleanPhone) {
+        recordSkip("invalid_or_empty_phone");
+        continue;
+      }
+
+      const cacheKey = getReminderCacheKey(shop.slug, apt.id);
+      // Eşzamanlı ikinci bir cron isteğinin aynı randevuyu göndermesini engellemek için hemen işaretle
+      sentReminderIds.set(cacheKey, Date.now());
+
+      const reminderMessage = renderReminderTemplate(shopReminderTemplate, {
+        musteri: apt.customerName || "Değerli Müşterimiz",
+        dukkan: shop.name,
+        saat: aptTimeStr,
+        berber: apt.barberName || "",
+        dakika: shopReminderMinutes,
+      });
+
+      const evoResult = await sendEvolutionMessage(
+        instanceName,
+        cleanPhone,
+        reminderMessage
+      );
+
+      if (!evoResult.ok) {
+        // Güvenlik kilidi engellediyse tekrar denemesin; ağ/bağlantı hatasıysa bir sonraki döngüde deneyebilsin
+        if (!evoResult.blocked) {
+          sentReminderIds.delete(cacheKey);
+        }
+        failedAppointments.push({
+          shopSlug: shop.slug,
+          instanceName,
+          appointmentId: apt.id,
+          customerName: apt.customerName,
+          phone: cleanPhone,
+          date: aptIso,
+          time: aptTimeStr,
+          error: evoResult.error || evoResult.reason || "Evolution error",
+        });
+        continue;
+      }
+
+      const sentAtIso = new Date().toISOString();
+      newlySentMap.set(`${shop.slug}::${apt.id}`, {
+        sentAtIso,
+        sentAtTimeLabel: clock.timeLabel,
+      });
+
+      sentAppointments.push({
+        shopSlug: shop.slug,
+        shopName: shop.name,
+        instanceName,
+        appointmentId: apt.id,
+        customerName: apt.customerName,
+        phone: cleanPhone,
+        date: aptIso,
+        time: aptTimeStr,
+        bookingSource: apt.bookingSource || "online",
+        remainingMinutes: Math.round(remainingMinutes * 10) / 10,
+        reminderMinutes: shopReminderMinutes,
+        message: reminderMessage,
+      });
+    }
+  }
+
+  // En az 1 randevuya hatırlatma gönderildiyse mükerrer gönderimi engellemek için Supabase'e kaydet.
+  // Eşzamanlı yeni randevu veya dükkan ayarlarını ezmemek için güncel global_state'i yeniden çekip
+  // yalnızca az önce gönderilen randevularda reminderSent: true alanını güncelle.
+  let dbPersisted = true;
+  if (newlySentMap.size > 0) {
+    const { data: latestRow, error: latestFetchErr } = await supabase
+      .from("app_state")
+      .select("key, data")
+      .eq("key", "global_state")
+      .maybeSingle();
+
+    const baseGlobalData =
+      !latestFetchErr && latestRow?.data
+        ? (latestRow.data as typeof globalData)
+        : globalData;
+
+    const baseShops: TenantShop[] = Array.isArray(baseGlobalData.shops)
+      ? baseGlobalData.shops
+      : shops;
+
+    const patchedShops = baseShops.map((shop) => {
+      if (!shop || !Array.isArray(shop.appointments)) return shop;
 
       let shopModified = false;
-      const nextAppointments = await Promise.all(
-        shop.appointments.map(async (apt) => {
-          // Sadece onaylı / yaklaşan, bloklanmamış ve daha önce hatırlatma gitmemiş randevular
-          if (
-            !apt ||
-            apt.isBlockedSlot ||
-            (apt.status !== "confirmed" && apt.status !== "upcoming") ||
-            apt.reminderSent === true ||
-            apt.reminder_sent === true ||
-            apt.sms_sent === true ||
-            hasRecentlySentReminder(shop.slug, apt.id, nowMs)
-          ) {
-            return apt;
-          }
+      const nextAppointments = shop.appointments.map((apt) => {
+        if (!apt || !apt.id) return apt;
+        const hit = newlySentMap.get(`${shop.slug}::${apt.id}`);
+        if (!hit) return apt;
 
-          const aptTimeStr = apt.appointment_time || apt.time;
-          const aptStartM = timeToMinutes(aptTimeStr);
-          if (aptStartM < 0) {
-            return apt;
-          }
-
-          const aptIso = getAppointmentIso(apt);
-          const remainingMinutes = getRemainingMinutesUntilAppointment(
-            aptIso,
-            aptStartM,
-            nowDayUtcMs,
-            currentMinutes
-          );
-
-          if (
-            remainingMinutes === null ||
-            remainingMinutes < minWindow ||
-            remainingMinutes > maxWindow
-          ) {
-            return apt;
-          }
-
-          const cleanPhone = normalizeEvolutionPhone(apt.customerPhone);
-          if (!cleanPhone) {
-            return apt;
-          }
-
-          const cacheKey = getReminderCacheKey(shop.slug, apt.id);
-          // Eşzamanlı ikinci bir cron isteğinin aynı randevuyu göndermesini engellemek için hemen işaretle
-          sentReminderIds.set(cacheKey, Date.now());
-
-          const reminderMessage = renderReminderTemplate(shopReminderTemplate, {
-            musteri: apt.customerName || "Değerli Müşterimiz",
-            dukkan: shop.name,
-            saat: aptTimeStr,
-            berber: apt.barberName || "",
-            dakika: shopReminderMinutes,
-          });
-
-          const evoResult = await sendEvolutionMessage(
-            instanceName,
-            apt.customerPhone,
-            reminderMessage
-          );
-
-          if (!evoResult.ok) {
-            // Güvenlik kilidi engellediyse tekrar denemesin; ağ/bağlantı hatasıysa bir sonraki döngüde deneyebilsin
-            if (!evoResult.blocked) {
-              sentReminderIds.delete(cacheKey);
-            }
-            failedAppointments.push({
-              shopSlug: shop.slug,
-              instanceName,
-              appointmentId: apt.id,
-              customerName: apt.customerName,
-              phone: cleanPhone,
-              time: aptTimeStr,
-              error: evoResult.error || evoResult.reason || "Evolution error",
-            });
-            return apt;
-          }
-
-          shopModified = true;
-          hasAnyUpdate = true;
-          sentAppointments.push({
-            shopSlug: shop.slug,
-            shopName: shop.name,
-            instanceName,
-            appointmentId: apt.id,
-            customerName: apt.customerName,
-            phone: cleanPhone,
-            time: aptTimeStr,
-            reminderMinutes: shopReminderMinutes,
-            message: reminderMessage,
-          });
-
-          return {
-            ...apt,
-            reminderSent: true,
-            reminderSentAt: apt.reminderSentAt || nowTimeLabel,
-            reminder_sent: true,
-            reminder_sent_at: nowIso,
-            sms_sent: true,
-            sms_sent_at: nowIso,
-          };
-        })
-      );
+        shopModified = true;
+        return {
+          ...apt,
+          reminderSent: true,
+          reminderSentAt: apt.reminderSentAt || hit.sentAtTimeLabel,
+          reminder_sent: true,
+          reminder_sent_at: hit.sentAtIso,
+          sms_sent: true,
+          sms_sent_at: hit.sentAtIso,
+        };
+      });
 
       if (!shopModified) return shop;
 
@@ -343,20 +576,16 @@ async function runEvolutionReminderScan() {
         appointments: nextAppointments,
         updatedAt: Date.now(),
       };
-    })
-  );
+    });
 
-  // En az 1 randevuya hatırlatma gönderildiyse mükerrer gönderimi engellemek için Supabase'e kaydet
-  let dbPersisted = true;
-  if (hasAnyUpdate) {
     const { data: upsertedRow, error: upsertError } = await supabase
       .from("app_state")
       .upsert(
         {
           key: "global_state",
           data: {
-            ...globalData,
-            shops: updatedShops,
+            ...baseGlobalData,
+            shops: patchedShops,
             updatedByClientId: `evolution-reminder-cron-${Date.now()}`,
           },
           updated_at: nowIso,
@@ -376,9 +605,16 @@ async function runEvolutionReminderScan() {
       });
       return {
         ok: false,
+        nowTR: clock.nowTR,
+        checked,
+        sent: sentAppointments.length,
+        skipped,
+        failed: failedAppointments.length,
+        skipReasons,
         dbPersisted,
         reason: upsertError.message,
         sentCount: sentAppointments.length,
+        failedCount: failedAppointments.length,
         sentAppointments,
         failedAppointments,
       };
@@ -393,10 +629,16 @@ async function runEvolutionReminderScan() {
   }
 
   return {
-    ok: true,
-    channel: "evolution-whatsapp",
+    ok: failedAppointments.length === 0 && dbPersisted,
+    nowTR: clock.nowTR,
+    checked,
+    sent: sentAppointments.length,
+    skipped,
+    failed: failedAppointments.length,
+    skipReasons,
     dbPersisted,
-    checkedAtTurkeyTime: `${todayIso} ${nowTimeLabel}`,
+    channel: "evolution-whatsapp",
+    checkedAtTurkeyTime: `${clock.isoDate} ${clock.timeLabel}`,
     sentCount: sentAppointments.length,
     failedCount: failedAppointments.length,
     inMemoryCacheSize: sentReminderIds.size,
@@ -408,12 +650,20 @@ async function runEvolutionReminderScan() {
 export async function GET() {
   try {
     const result = await runEvolutionReminderScan();
-    return NextResponse.json(result);
+    return NextResponse.json(result, { headers: NO_CACHE_HEADERS });
   } catch (error) {
     console.error("[Evolution Reminder Cron GET Exception]:", error);
     return NextResponse.json(
-      { ok: false, error: (error as Error)?.message || "Cron scan error" },
-      { status: 500 }
+      {
+        ok: false,
+        nowTR: getTurkeyClock().nowTR,
+        checked: 0,
+        sent: 0,
+        skipped: 0,
+        failed: 0,
+        error: (error as Error)?.message || "Cron scan error",
+      },
+      { status: 500, headers: NO_CACHE_HEADERS }
     );
   }
 }
@@ -421,12 +671,20 @@ export async function GET() {
 export async function POST() {
   try {
     const result = await runEvolutionReminderScan();
-    return NextResponse.json(result);
+    return NextResponse.json(result, { headers: NO_CACHE_HEADERS });
   } catch (error) {
     console.error("[Evolution Reminder Cron POST Exception]:", error);
     return NextResponse.json(
-      { ok: false, error: (error as Error)?.message || "Cron scan error" },
-      { status: 500 }
+      {
+        ok: false,
+        nowTR: getTurkeyClock().nowTR,
+        checked: 0,
+        sent: 0,
+        skipped: 0,
+        failed: 0,
+        error: (error as Error)?.message || "Cron scan error",
+      },
+      { status: 500, headers: NO_CACHE_HEADERS }
     );
   }
 }

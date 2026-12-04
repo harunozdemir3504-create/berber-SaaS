@@ -1,5 +1,6 @@
 # Dependencies
 /node_modules
+node_modules/
 /.pnp
 .pnp.js
 .yarn/install-state.gz
@@ -9,8 +10,16 @@
 
 # Next.js Build Output & Cache
 /.next/
+.next/
 /out/
+out/
 /build
+*.tsbuildinfo
+
+# Local Video / Marketing Workspace (not part of web app deploy)
+berber-reklam-video/
+instagram_reklam/
+instagram_reklam_cikti/
 
 # Production
 /dist
