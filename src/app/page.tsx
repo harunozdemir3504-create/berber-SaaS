@@ -31,6 +31,7 @@ import {
 import {
   PWA_INSTALL_ROLE_KEY,
 } from "@/components/AdminPinGate";
+import { checkCustomerBlockedForShop } from "@/lib/customers";
 import {
   getLiveDaysMetadata,
   getTurkeyNow,
@@ -651,7 +652,7 @@ export default function CustomerBookingPage() {
     setStage("confirmed");
   };
 
-  const handleCompleteBookingSubmit = (e: React.FormEvent) => {
+  const handleCompleteBookingSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError("");
 
@@ -666,6 +667,18 @@ export default function CustomerBookingPage() {
       setFormError(
         phoneValidation.error ||
           "Lütfen 05XX XXX XX XX formatında geçerli bir cep telefonu numarası giriniz."
+      );
+      return;
+    }
+
+    // 2. Dükkan Bazlı Müşteri Engelleme Kontrolü (Sadece aktif dükkanın customers tablosu)
+    const isCustomerBlockedInShop = await checkCustomerBlockedForShop(
+      currentShop.slug,
+      phoneValidation.cleanPhone
+    );
+    if (isCustomerBlockedInShop) {
+      setFormError(
+        `Üzgünüz, bu telefon numarası ile ${currentShop.name} üzerinden online randevu alınamamaktadır. Lütfen doğrudan işletme ile iletişime geçiniz.`
       );
       return;
     }

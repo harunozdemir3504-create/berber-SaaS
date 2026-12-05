@@ -76,6 +76,7 @@ export interface UpsertCustomerInput {
   name: string;
   phone: string;
   lastVisitAt?: string;
+  notes?: string;
 }
 
 /**
@@ -136,19 +137,23 @@ export async function upsertCustomerForShop(
 
     const safeName = rawName || "Misafir Müşteri";
 
-    const { error } = await supabase.from("customers").upsert(
-      {
-        shop_id: shopId,
-        name: safeName,
-        phone: displayPhone,
-        normalized_phone: normalizedPhone,
-        last_visit_at: visitAt,
-        updated_at: nowIso,
-      },
-      {
-        onConflict: "shop_id,normalized_phone",
-      }
-    );
+    const payload: Record<string, unknown> = {
+      shop_id: shopId,
+      name: safeName,
+      phone: displayPhone,
+      normalized_phone: normalizedPhone,
+      last_visit_at: visitAt,
+      updated_at: nowIso,
+    };
+
+    if (typeof input.notes === "string") {
+      const trimmedNote = input.notes.trim();
+      payload.notes = trimmedNote.length > 0 ? trimmedNote : null;
+    }
+
+    const { error } = await supabase.from("customers").upsert(payload, {
+      onConflict: "shop_id,normalized_phone",
+    });
 
     if (error) {
       console.warn("[Customer Auto-Save Upsert Warning]:", error.message);
@@ -315,6 +320,7 @@ function buildFallbackCustomersFromAppointments(
 
   return Array.from(byPhone.values())
     .filter((c) => {
+      if (!qLower && !qDigits) return true;
       const nameMatch =
         qLower.length > 0 && c.name.toLocaleLowerCase("tr-TR").includes(qLower);
       const phoneMatch =
@@ -325,4 +331,231 @@ function buildFallbackCustomersFromAppointments(
     })
     .sort((a, b) => (b.last_visit_at || "").localeCompare(a.last_visit_at || ""))
     .slice(0, limit);
+}
+
+/**
+ * Sadece aktif dükkanın (`shop_id`) tüm kayıtlı müşterilerini getirir.
+ * Multi-tenant izolasyon: `.eq("shop_id", normalizedShop)` zorunludur.
+ */
+export async function fetchShopCustomers(
+  shopId: string,
+  options?: { fallbackAppointments?: Appointment[] }
+): Promise<{
+  customers: CustomerRecord[];
+  source: "supabase" | "fallback";
+  error?: string;
+}> {
+  const normalizedShop = normalizeShopId(shopId);
+  if (!normalizedShop) {
+    return { customers: [], source: "supabase" };
+  }
+
+  if (isSupabaseConfigured && supabase) {
+    try {
+      const { data, error } = await supabase
+        .from("customers")
+        .select(
+          "id, shop_id, name, phone, normalized_phone, notes, no_show_count, is_blocked, last_visit_at, created_at, updated_at"
+        )
+        .eq("shop_id", normalizedShop)
+        .order("last_visit_at", { ascending: false, nullsFirst: false })
+        .order("updated_at", { ascending: false });
+
+      if (!error && Array.isArray(data)) {
+        const isolated = (data as CustomerRecord[]).filter(
+          (c) => normalizeShopId(c.shop_id) === normalizedShop
+        );
+        return { customers: isolated, source: "supabase" };
+      }
+
+      if (error) {
+        console.warn("[Fetch Shop Customers Warning]:", error.message);
+        if (options?.fallbackAppointments) {
+          return {
+            customers: buildFallbackCustomersFromAppointments(
+              normalizedShop,
+              options.fallbackAppointments,
+              "",
+              500
+            ),
+            source: "fallback",
+            error: error.message,
+          };
+        }
+        return { customers: [], source: "supabase", error: error.message };
+      }
+    } catch (err) {
+      console.warn("[Fetch Shop Customers Exception]:", err);
+    }
+  }
+
+  if (options?.fallbackAppointments) {
+    return {
+      customers: buildFallbackCustomersFromAppointments(
+        normalizedShop,
+        options.fallbackAppointments,
+        "",
+        500
+      ),
+      source: "fallback",
+    };
+  }
+
+  return { customers: [], source: "fallback" };
+}
+
+/**
+ * Sadece aktif dükkanın toplam kayıtlı müşteri sayısını hafif bir HEAD sorgusuyla döner.
+ */
+export async function getShopCustomerCount(
+  shopId: string
+): Promise<number | null> {
+  const normalizedShop = normalizeShopId(shopId);
+  if (!normalizedShop || !isSupabaseConfigured || !supabase) return null;
+
+  try {
+    const { count, error } = await supabase
+      .from("customers")
+      .select("id", { count: "exact", head: true })
+      .eq("shop_id", normalizedShop);
+
+    if (error) {
+      console.warn("[Customer Count Warning]:", error.message);
+      return null;
+    }
+    return typeof count === "number" ? count : 0;
+  } catch {
+    return null;
+  }
+}
+
+export interface UpdateShopCustomerPatch {
+  name?: string;
+  phone?: string;
+  notes?: string | null;
+  no_show_count?: number;
+  is_blocked?: boolean;
+}
+
+/**
+ * Sadece aktif dükkana (`shop_id`) ait bir müşteri kaydını günceller.
+ */
+export async function updateShopCustomer(
+  shopId: string,
+  customerId: string,
+  patch: UpdateShopCustomerPatch
+): Promise<{ ok: boolean; data?: CustomerRecord; error?: string }> {
+  const normalizedShop = normalizeShopId(shopId);
+  if (!normalizedShop || !customerId) {
+    return { ok: false, error: "Geçersiz dükkan veya müşteri bilgisi." };
+  }
+  if (!isSupabaseConfigured || !supabase) {
+    return { ok: false, error: "Veritabanı bağlantısı yapılandırılmamış." };
+  }
+
+  const updatePayload: Record<string, unknown> = {
+    updated_at: new Date().toISOString(),
+  };
+
+  if (typeof patch.name === "string") {
+    const cleanName = patch.name.trim();
+    if (!cleanName) {
+      return { ok: false, error: "Müşteri adı boş bırakılamaz." };
+    }
+    updatePayload.name = cleanName;
+  }
+
+  if (typeof patch.phone === "string") {
+    const normPhone = normalizeCustomerPhone(patch.phone);
+    if (!normPhone) {
+      return {
+        ok: false,
+        error: "Lütfen geçerli bir cep telefonu numarası giriniz (05XX XXX XX XX).",
+      };
+    }
+    updatePayload.phone = formatPhoneDisplay(patch.phone) || patch.phone.trim();
+    updatePayload.normalized_phone = normPhone;
+  }
+
+  if (patch.notes !== undefined) {
+    const cleanNote = typeof patch.notes === "string" ? patch.notes.trim() : "";
+    updatePayload.notes = cleanNote.length > 0 ? cleanNote : null;
+  }
+
+  if (typeof patch.no_show_count === "number") {
+    updatePayload.no_show_count = Math.max(0, Math.floor(patch.no_show_count));
+  }
+
+  if (typeof patch.is_blocked === "boolean") {
+    updatePayload.is_blocked = patch.is_blocked;
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from("customers")
+      .update(updatePayload)
+      .eq("id", customerId)
+      .eq("shop_id", normalizedShop)
+      .select(
+        "id, shop_id, name, phone, normalized_phone, notes, no_show_count, is_blocked, last_visit_at, created_at, updated_at"
+      )
+      .maybeSingle();
+
+    if (error) {
+      if (error.code === "23505") {
+        return {
+          ok: false,
+          error: "Bu telefon numarası zaten başka bir müşteri kaydında kullanılıyor.",
+        };
+      }
+      return { ok: false, error: error.message };
+    }
+
+    if (!data) {
+      return {
+        ok: false,
+        error: "Müşteri kaydı bulunamadı veya güncelleme yetkisi yok.",
+      };
+    }
+
+    return { ok: true, data: data as CustomerRecord };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Beklenmeyen bir hata oluştu.",
+    };
+  }
+}
+
+/**
+ * Verilen telefon numarasının yalnızca belirtilen dükkanda (`shop_id`)
+ * `is_blocked = true` olarak engellenip engellenmediğini denetler.
+ */
+export async function checkCustomerBlockedForShop(
+  shopId: string,
+  phone?: string | null
+): Promise<boolean> {
+  const normalizedShop = normalizeShopId(shopId);
+  const normalizedPhone = normalizeCustomerPhone(phone);
+  if (!normalizedShop || !normalizedPhone || !isSupabaseConfigured || !supabase) {
+    return false;
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from("customers")
+      .select("is_blocked")
+      .eq("shop_id", normalizedShop)
+      .eq("normalized_phone", normalizedPhone)
+      .maybeSingle();
+
+    if (error) {
+      console.warn("[Check Customer Blocked Warning]:", error.message);
+      return false;
+    }
+
+    return Boolean(data?.is_blocked);
+  } catch {
+    return false;
+  }
 }
