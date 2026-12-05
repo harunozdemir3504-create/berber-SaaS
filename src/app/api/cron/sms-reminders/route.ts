@@ -456,7 +456,7 @@ async function runEvolutionReminderScan() {
       const createdAtMs = extractAppointmentCreatedAtMs(apt);
       if (
         createdAtMs !== null &&
-        apt.bookingSource !== "phone" &&
+        (apt.bookingSource !== "phone" || apt.manualConfirmationSent === true) &&
         (nowMs - createdAtMs) / 60000 < MIN_CREATION_AGE_MINUTES
       ) {
         recordSkip("created_recently");

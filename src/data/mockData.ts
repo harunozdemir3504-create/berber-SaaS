@@ -137,6 +137,8 @@ export interface Appointment {
   canComeEarly?: boolean; // Erken saat boşalırsa gelebilir (Yedek Liste)
   requiresDeposit?: boolean; // Kara liste / kapora onayı zorunlu müşteri
   isBlacklisted?: boolean; // No-Show kara listesindeki müşteri
+  cancel_token?: string; // Tek tıkla güvenli iptal bağlantısı için rastgele token (eski kayıtlarda opsiyonel)
+  manualConfirmationSent?: boolean; // Manuel randevuda anlık WhatsApp onayı gönderildiyse hatırlatma cron çakışmasını önler
 }
 
 export interface WaitlistEntry {

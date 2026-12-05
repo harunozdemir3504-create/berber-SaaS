@@ -337,6 +337,23 @@ export function recordDismissedAlertId(id: string) {
 
 const BarberContext = createContext<BarberContextType | undefined>(undefined);
 
+export function generateCancelToken(length = 12): string {
+  const alphabet = "abcdefghjkmnpqrstuvwxyz23456789";
+  let result = "";
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    const bytes = new Uint8Array(length);
+    crypto.getRandomValues(bytes);
+    for (let i = 0; i < length; i++) {
+      result += alphabet[bytes[i] % alphabet.length];
+    }
+    return result;
+  }
+  for (let i = 0; i < length; i++) {
+    result += alphabet[Math.floor(Math.random() * alphabet.length)];
+  }
+  return result;
+}
+
 export function normalizePhone(phone: string): string {
   const digits = phone.replace(/\D/g, "");
   if (digits.length === 10 && digits.startsWith("5")) {
@@ -2537,6 +2554,9 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
         id: `apt-${Date.now()}`,
         appointmentCode: generateAppointmentCode(currentShop.slug),
         verificationCode: vCode,
+        cancel_token:
+          newAptData.cancel_token ||
+          (!newAptData.isBlockedSlot ? generateCancelToken(12) : undefined),
       };
 
       const servicesSummary = newApt.services.map((s) => s.name).join(" + ");

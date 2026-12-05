@@ -22,6 +22,29 @@ export function getShopBookingUrl(shopSlug?: string | null): string {
 }
 
 /**
+ * Müşterinin WhatsApp üzerinden tek tıkla randevu iptal edebileceği bağlantıyı üretir.
+ * Örn: getAppointmentCancelUrl("atelier-noir", "k8x3m9p2q4w7")
+ *   -> "https://viprandevusistemi.com.tr/iptal/atelier-noir/k8x3m9p2q4w7"
+ */
+export function getAppointmentCancelUrl(
+  shopSlug: string,
+  cancelToken: string,
+  originOverride?: string
+): string {
+  const base = (
+    originOverride ||
+    (typeof window !== "undefined" && window.location.origin
+      ? window.location.origin
+      : SITE_URL)
+  )
+    .trim()
+    .replace(/\/+$/, "");
+  const cleanSlug = shopSlug.trim().toLowerCase().replace(/^\/+/, "");
+  const cleanToken = cancelToken.trim();
+  return `${base}/iptal/${encodeURIComponent(cleanSlug)}/${encodeURIComponent(cleanToken)}`;
+}
+
+/**
  * QR kod, afiş veya rozetlerde gösterilecek şık domain / link metni (https:// olmadan)
  * Örn: getShopDisplayUrl("atelier-noir") -> "viprandevusistemi.com.tr/s/atelier-noir"
  */

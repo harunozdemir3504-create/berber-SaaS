@@ -534,6 +534,7 @@ export default function AdminDashboardPage() {
   const [quickServiceIds, setQuickServiceIds] = useState<string[]>([]);
   const [quickBarberId, setQuickBarberId] = useState<string>("");
   const [quickError, setQuickError] = useState<string>("");
+  const [quickSendWhatsApp, setQuickSendWhatsApp] = useState<boolean>(true);
 
   useEffect(() => {
     if (!quickBarberId && realBarbers.length > 0) {
@@ -1178,6 +1179,9 @@ export default function AdminDashboardPage() {
     const startMinutes = timeToMinutes(quickTime);
     const safeEndTime = minutesToTime(startMinutes + safeDuration);
 
+    const willSendManualWa =
+      quickSendWhatsApp && hasValidCustomerPhone(finalPhone);
+
     const created = addAppointment({
       dayId: strictQuickDate,
       date: strictQuickDate,
@@ -1203,7 +1207,47 @@ export default function AdminDashboardPage() {
       status: "upcoming",
       reminderSent: false,
       bookingSource: "phone",
+      manualConfirmationSent: willSendManualWa,
     });
+
+    if (willSendManualWa && created.cancel_token) {
+      const servicesSummary = quickSelectedServices.map((s) => s.name).join(" + ");
+      const currentOrigin =
+        typeof window !== "undefined" ? window.location.origin : undefined;
+      void fetch("/api/manual-booking-whatsapp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          shopSlug: currentShop.slug,
+          shopName: currentShop.name,
+          customerName: finalName,
+          customerPhone: finalPhone,
+          dateLabel: quickSelectedDay.chipLabel,
+          time: quickTime,
+          servicesSummary,
+          cancelToken: created.cancel_token,
+          origin: currentOrigin,
+        }),
+      })
+        .then((r) => r.json().catch(() => null))
+        .then((res) => {
+          if (res && !res.sent && !res.skipped && !res.blocked) {
+            triggerToast(
+              "Randevu Kaydedildi — WhatsApp Uyarısı",
+              "Randevu oluşturuldu ancak WhatsApp onay mesajı şu an iletilemedi.",
+              "warning"
+            );
+          }
+        })
+        .catch((err) => {
+          console.warn("[Manual Booking WA Dispatch Warning]:", err);
+          triggerToast(
+            "Randevu Kaydedildi — WhatsApp Uyarısı",
+            "Randevu oluşturuldu ancak WhatsApp servisine ulaşılamadı.",
+            "warning"
+          );
+        });
+    }
 
     setQuickName("");
     setQuickPhone("");
@@ -4184,6 +4228,40 @@ export default function AdminDashboardPage() {
                     })}
                   </div>
                 )}
+              </div>
+
+              {/* Otomatik WhatsApp Onayı Anahtarı */}
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/25 bg-emerald-50/70 dark:bg-emerald-500/10 px-3 py-2.5">
+                <div className="flex items-center gap-2 min-w-0">
+                  <MessageCircle className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-extrabold text-stone-900 dark:text-[#fdf8f5]">
+                      Müşteriye WhatsApp onayı gönder
+                    </div>
+                    <p className="text-[10px] font-medium text-stone-500 dark:text-stone-400 truncate">
+                      {hasValidCustomerPhone(quickPhone)
+                        ? "Onay mesajı ve tek tıkla iptal linki otomatik iletilir."
+                        : "Telefon numarası girildiğinde otomatik onay mesajı gönderilir."}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={quickSendWhatsApp}
+                  onClick={() => setQuickSendWhatsApp((v) => !v)}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                    quickSendWhatsApp
+                      ? "bg-emerald-500"
+                      : "bg-stone-300 dark:bg-stone-700"
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                      quickSendWhatsApp ? "translate-x-6" : "translate-x-1"
+                    }`}
+                  />
+                </button>
               </div>
 
               {quickError && (

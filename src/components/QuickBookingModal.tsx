@@ -15,12 +15,14 @@ import {
   Sun,
   Sparkles,
   Search,
+  MessageCircle,
 } from "lucide-react";
 import { getLiveDaysMetadata, getTurkeyNow, toStrictIsoDate, Appointment } from "@/data/mockData";
 import {
   useBarber,
   minutesToTime,
   timeToMinutes,
+  hasValidCustomerPhone,
 } from "@/context/BarberContext";
 import CustomerAutocompleteFields from "@/components/CustomerAutocompleteFields";
 
@@ -67,6 +69,7 @@ export default function QuickBookingModal({
   const [serviceIds, setServiceIds] = useState<string[]>([]);
   const [dayId, setDayId] = useState<string>(() => getLiveDaysMetadata(7)[0].id);
   const [time, setTime] = useState<string>("");
+  const [sendWhatsAppConfirmation, setSendWhatsAppConfirmation] = useState<boolean>(true);
 
   // Block state (Sade & Hızlı Saat Kapatma)
   const [blockBarberId, setBlockBarberId] = useState<string>("");
@@ -110,6 +113,7 @@ export default function QuickBookingModal({
     setServiceIds(services[0] ? [services[0].id] : []);
     setDayId(liveDays[0].id);
     setTime("");
+    setSendWhatsAppConfirmation(true);
     setBlockBarberId(realBarbers[0]?.id || "");
     setBlockBarberSearch("");
     setBlockDayId(liveDays[0].id);
@@ -210,6 +214,9 @@ export default function QuickBookingModal({
     // Telefon boşsa asla dükkan numarası atanmaz, boş kaydedilir
     const finalPhone = customerPhone.trim() ? customerPhone.trim() : "";
 
+    const willSendManualWa =
+      sendWhatsAppConfirmation && hasValidCustomerPhone(finalPhone);
+
     const created: Appointment = addAppointment({
       dayId: selectedDay.id,
       dateLabel: `${selectedDay.label} (${selectedDay.dateStr})`,
@@ -232,8 +239,32 @@ export default function QuickBookingModal({
       status: "upcoming",
       reminderSent: false,
       bookingSource: "phone",
+      manualConfirmationSent: willSendManualWa,
       notes: customerPhone.trim() ? "Telefon randevusu" : "Hızlı Misafir Kaydı (Telefonsuz)",
     });
+
+    if (willSendManualWa && created.cancel_token) {
+      const servicesSummary = selectedServices.map((s) => s.name).join(" + ");
+      const currentOrigin =
+        typeof window !== "undefined" ? window.location.origin : undefined;
+      void fetch("/api/manual-booking-whatsapp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          shopSlug: currentShop.slug,
+          shopName: currentShop.name,
+          customerName: finalName,
+          customerPhone: finalPhone,
+          dateLabel: `${selectedDay.label} (${selectedDay.dateStr})`,
+          time,
+          servicesSummary,
+          cancelToken: created.cancel_token,
+          origin: currentOrigin,
+        }),
+      }).catch((err) => {
+        console.warn("[QuickBookingModal WA Dispatch Warning]:", err);
+      });
+    }
 
     onSuccess(
       `Hızlı Randevu Kaydedildi (${created.appointmentCode})`,
@@ -555,6 +586,38 @@ export default function QuickBookingModal({
                         })}
                       </div>
                     )}
+                  </div>
+
+                  {/* Müşteriye WhatsApp Onayı Gönder */}
+                  <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <MessageCircle className="h-4 w-4 shrink-0 text-emerald-400" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-extrabold text-[#fdf8f5]">
+                          Müşteriye WhatsApp onayı gönder
+                        </div>
+                        <p className="text-[10px] text-[#e6ccb2]/70 truncate">
+                          Geçerli telefon girildiğinde tek tıkla iptal linki ile birlikte gider.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={sendWhatsAppConfirmation}
+                      onClick={() => setSendWhatsAppConfirmation((v) => !v)}
+                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                        sendWhatsAppConfirmation
+                          ? "bg-emerald-500"
+                          : "bg-[#261c16] ring-1 ring-[#c88a53]/40"
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                          sendWhatsAppConfirmation ? "translate-x-6" : "translate-x-1"
+                        }`}
+                      />
+                    </button>
                   </div>
 
                   {/* Özet */}
