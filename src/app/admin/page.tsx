@@ -50,6 +50,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useTheme } from "@/context/ThemeContext";
+import CustomerAutocompleteFields from "@/components/CustomerAutocompleteFields";
 import {
   useBarber,
   formatPhoneForWhatsApp,
@@ -3902,33 +3903,15 @@ export default function AdminDashboardPage() {
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <div className="relative flex items-center">
-                    <div className="pointer-events-none absolute left-3 flex items-center text-[#dfc39e]">
-                      <User className="h-4 w-4" />
-                    </div>
-                    <input
-                      type="text"
-                      value={quickName}
-                      onChange={(e) => setQuickName(e.target.value)}
-                      placeholder="Müşteri Adı (Boş: Misafir)"
-                      className="h-10 w-full rounded-xl border border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-[#181411] pl-9 pr-3 text-xs sm:text-sm font-semibold text-stone-900 dark:text-white placeholder:text-stone-400 dark:placeholder:text-stone-500 outline-none transition-all focus:border-[#dfc39e] focus:ring-2 focus:ring-[#dfc39e]/20"
-                    />
-                  </div>
-
-                  <div className="relative flex items-center">
-                    <div className="pointer-events-none absolute left-3 flex items-center text-emerald-500">
-                      <Phone className="h-4 w-4" />
-                    </div>
-                    <input
-                      type="tel"
-                      value={quickPhone}
-                      onChange={(e) => setQuickPhone(e.target.value)}
-                      placeholder="Telefon (İsteğe Bağlı: 05XX...)"
-                      className="h-10 w-full rounded-xl border border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-[#181411] pl-9 pr-3 text-xs sm:text-sm font-semibold text-stone-900 dark:text-white placeholder:text-stone-400 dark:placeholder:text-stone-500 outline-none transition-all focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
-                    />
-                  </div>
-                </div>
+                <CustomerAutocompleteFields
+                  shopId={currentShop.slug}
+                  fallbackAppointments={appointments}
+                  nameValue={quickName}
+                  phoneValue={quickPhone}
+                  onNameChange={setQuickName}
+                  onPhoneChange={setQuickPhone}
+                  variant="admin"
+                />
               </div>
 
               {/* Satır 2 — Gün ve Koltuk/Usta Seçimi (Adım 2) */}

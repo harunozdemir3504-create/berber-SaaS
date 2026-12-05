@@ -36,6 +36,10 @@ import {
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import { triggerAutomaticBookingNotification } from "@/lib/notifications";
 import { hasValidCustomerPhone } from "@/lib/whatsapp";
+import {
+  upsertCustomerForShop,
+  buildVisitTimestamp,
+} from "@/lib/customers";
 export {
   formatPhoneForWhatsApp,
   formatPhoneDisplay,
@@ -2596,6 +2600,16 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
         return nextShops;
       });
 
+      // Otomatik Müşteri Kaydı (UPSERT — hem manuel hem online randevular için arka planda çalışır)
+      if (!newApt.isBlockedSlot && hasValidCustomerPhone(newApt.customerPhone)) {
+        void upsertCustomerForShop({
+          shopId: currentShop.slug,
+          name: newApt.customerName,
+          phone: newApt.customerPhone,
+          lastVisitAt: buildVisitTimestamp(selectedDate, newApt.time),
+        });
+      }
+
       if (isOnlineCustomerBooking) {
         const assignedBarber = currentShop.barbers.find(
           (b) => b.id === newApt.barberId
@@ -3007,6 +3021,13 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
       const cleaned = newPhone.trim();
       if (!cleaned) return;
 
+      const activeShopSnapshot = shopsRef.current.find(
+        (s) => s.slug === currentShop.slug
+      );
+      const targetApt = activeShopSnapshot?.appointments.find(
+        (a) => a.id === appointmentId
+      );
+
       setShops((prevShops) => {
         const nextShops = prevShops.map((shop) => {
           if (shop.slug !== currentShop.slug) return shop;
@@ -3029,6 +3050,18 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
         void syncDirectlyToCloud(nextShops);
         return nextShops;
       });
+
+      if (targetApt && !targetApt.isBlockedSlot && hasValidCustomerPhone(cleaned)) {
+        void upsertCustomerForShop({
+          shopId: currentShop.slug,
+          name: targetApt.customerName,
+          phone: cleaned,
+          lastVisitAt: buildVisitTimestamp(
+            targetApt.appointment_date || targetApt.date || targetApt.dayId,
+            targetApt.appointment_time || targetApt.time
+          ),
+        });
+      }
     },
     [currentShop.slug, syncDirectlyToCloud]
   );

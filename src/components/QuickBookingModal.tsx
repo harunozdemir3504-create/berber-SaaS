@@ -7,8 +7,6 @@ import {
   PhoneCall,
   Lock,
   Check,
-  User,
-  Phone,
   Armchair,
   Scissors,
   CalendarDays,
@@ -24,6 +22,7 @@ import {
   minutesToTime,
   timeToMinutes,
 } from "@/context/BarberContext";
+import CustomerAutocompleteFields from "@/components/CustomerAutocompleteFields";
 
 type ModalTab = "phone" | "block";
 
@@ -40,6 +39,7 @@ export default function QuickBookingModal({
 }: QuickBookingModalProps) {
   const {
     currentShop,
+    appointments,
     barbers,
     services,
     shopSettings,
@@ -368,39 +368,16 @@ export default function QuickBookingModal({
             <div className="flex-1 overflow-y-auto p-5 pb-24">
               {tab === "phone" ? (
                 <form id="phone-booking-form" onSubmit={handleSavePhoneBooking} className="space-y-4">
-                  {/* Müşteri Bilgileri - Tamamen Opsiyonel */}
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div>
-                      <div className="flex items-center justify-between">
-                        <label className={labelCls}>
-                          <User className="h-3.5 w-3.5 text-[#c88a53]" /> Müşteri Adı
-                        </label>
-                        <span className="text-[10px] text-[#e6ccb2]/50">İsteğe Bağlı (Boşsa &ldquo;Misafir&rdquo;)</span>
-                      </div>
-                      <input
-                        type="text"
-                        value={customerName}
-                        onChange={(e) => setCustomerName(e.target.value)}
-                        placeholder="Misafir Müşteri"
-                        className={inputCls}
-                      />
-                    </div>
-                    <div>
-                      <div className="flex items-center justify-between">
-                        <label className={labelCls}>
-                          <Phone className="h-3.5 w-3.5 text-[#c88a53]" /> Telefon Numarası
-                        </label>
-                        <span className="text-[10px] text-[#e6ccb2]/50">İsteğe Bağlı</span>
-                      </div>
-                      <input
-                        type="tel"
-                        value={customerPhone}
-                        onChange={(e) => setCustomerPhone(e.target.value)}
-                        placeholder="05XX XXX XX XX (Opsiyonel)"
-                        className={inputCls}
-                      />
-                    </div>
-                  </div>
+                  {/* Müşteri Bilgileri - Canlı Otomatik Tamamlama (Opsiyonel) */}
+                  <CustomerAutocompleteFields
+                    shopId={currentShop.slug}
+                    fallbackAppointments={appointments}
+                    nameValue={customerName}
+                    phoneValue={customerPhone}
+                    onNameChange={setCustomerName}
+                    onPhoneChange={setCustomerPhone}
+                    variant="modal"
+                  />
 
                   {/* Çalışan / Koltuk */}
                   <div>
