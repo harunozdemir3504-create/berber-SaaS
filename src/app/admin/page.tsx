@@ -77,6 +77,8 @@ import ShopLogo from "@/components/ShopLogo";
 import {
   Appointment,
   Barber,
+  DEFAULT_AUTO_REPLY_COOLDOWN_HOURS,
+  DEFAULT_AUTO_REPLY_MESSAGE,
   DEFAULT_BOOKING_CONFIRMATION_TEMPLATE,
   DEFAULT_REMINDER_TEMPLATE,
   getAppointmentIsoDate,
@@ -338,6 +340,16 @@ export default function AdminDashboardPage() {
     currentShop?.shopSettings?.reminderMinutes,
   ]);
 
+  const [autoReplyEnabledDraft, setAutoReplyEnabledDraft] = useState<boolean>(false);
+  const [autoReplyKeywordsDraft, setAutoReplyKeywordsDraft] = useState<string>("");
+  const [autoReplyMessageDraft, setAutoReplyMessageDraft] = useState<string>(
+    DEFAULT_AUTO_REPLY_MESSAGE
+  );
+  const [autoReplyCooldownHoursDraft, setAutoReplyCooldownHoursDraft] =
+    useState<number>(DEFAULT_AUTO_REPLY_COOLDOWN_HOURS);
+  const [isSavingAutoReply, setIsSavingAutoReply] = useState<boolean>(false);
+  const [autoReplySavedSuccess, setAutoReplySavedSuccess] = useState<boolean>(false);
+
   // Mesaj şablonu taslaklarını SADECE dükkan ilk yüklendiğinde veya aktif dükkan (id/slug) değiştiğinde doldur.
   // Polling / Supabase senkronizasyonu tetiklendiğinde kullanıcının yazdığı taslak state'i KESİNLİKLE ezmez.
   useEffect(() => {
@@ -359,7 +371,50 @@ export default function AdminDashboardPage() {
         ? savedConfirmTpl
         : DEFAULT_BOOKING_CONFIRMATION_TEMPLATE
     );
+
+    const s = currentShop.shopSettings;
+    setAutoReplyEnabledDraft(Boolean(s?.autoReplyEnabled));
+    setAutoReplyKeywordsDraft(s?.autoReplyKeywords || "");
+    setAutoReplyMessageDraft(
+      s?.autoReplyMessage && s.autoReplyMessage.trim() !== ""
+        ? s.autoReplyMessage
+        : DEFAULT_AUTO_REPLY_MESSAGE
+    );
+    const savedCooldown = Number(s?.autoReplyCooldownHours);
+    setAutoReplyCooldownHoursDraft(
+      Number.isFinite(savedCooldown) && savedCooldown > 0
+        ? savedCooldown
+        : DEFAULT_AUTO_REPLY_COOLDOWN_HOURS
+    );
   }, [hydrated, currentShop]);
+
+  const handleSaveAutoReplySettings = () => {
+    if (isSavingAutoReply) return;
+    setIsSavingAutoReply(true);
+    const safeCooldown = Math.max(
+      1,
+      Math.min(168, Math.round(Number(autoReplyCooldownHoursDraft) || DEFAULT_AUTO_REPLY_COOLDOWN_HOURS))
+    );
+    const cleanMsg =
+      autoReplyMessageDraft.trim() || DEFAULT_AUTO_REPLY_MESSAGE;
+    updateShopSettings({
+      autoReplyEnabled: autoReplyEnabledDraft,
+      autoReplyKeywords: autoReplyKeywordsDraft.trim(),
+      autoReplyMessage: cleanMsg,
+      autoReplyCooldownHours: safeCooldown,
+    });
+    setAutoReplyCooldownHoursDraft(safeCooldown);
+    setAutoReplySavedSuccess(true);
+    triggerToast(
+      "Oto-Cevap Botu Kaydedildi ✅",
+      autoReplyEnabledDraft
+        ? `Anahtar kelime oto-cevap aktif (${safeCooldown} saat bekleme süresi).`
+        : "Anahtar kelime oto-cevap ayarları kaydedildi (şu an kapalı).",
+      "whatsapp"
+    );
+    setTimeout(() => setIsSavingAutoReply(false), 600);
+    setTimeout(() => setAutoReplySavedSuccess(false), 2800);
+  };
 
   const handleSaveMessageSettings = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -6122,6 +6177,146 @@ export default function AdminDashboardPage() {
                           : "Mesaj Ayarlarını Kaydet"}
                       </span>
                     </button>
+                  </div>
+                </div>
+
+                {/* 🤖 ANAHTAR KELİME OTO-CEVAP BOTU (EVOLUTION API WEBHOOK) */}
+                <div className="rounded-2xl border border-emerald-500/35 bg-white dark:bg-[#141416] p-4 sm:p-5 space-y-4 shadow-sm">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-sm sm:text-base font-black text-stone-900 dark:text-[#fdf8f5]">
+                          🤖 Anahtar Kelime Oto-Cevap Botu
+                        </h3>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${
+                            autoReplyEnabledDraft
+                              ? "bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300"
+                              : "bg-stone-200 dark:bg-white/10 text-stone-600 dark:text-stone-400"
+                          }`}
+                        >
+                          {autoReplyEnabledDraft ? "Aktif" : "Kapalı"}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs font-medium text-stone-600 dark:text-stone-400">
+                        WhatsApp&apos;tan belirli anahtar kelimeleri yazan müşterilere sadece bu dükkanın online randevu linki otomatik gönderilir.
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={autoReplyEnabledDraft}
+                      onClick={() => {
+                        setAutoReplyEnabledDraft((v) => !v);
+                        setAutoReplySavedSuccess(false);
+                      }}
+                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                        autoReplyEnabledDraft
+                          ? "bg-emerald-500"
+                          : "bg-stone-300 dark:bg-stone-700"
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                          autoReplyEnabledDraft ? "translate-x-6" : "translate-x-1"
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  <div className="space-y-3 pt-1">
+                    <div>
+                      <label className="mb-1 block text-xs font-extrabold text-stone-800 dark:text-[#e6ccb2]">
+                        Tetikleyici Anahtar Kelimeler (Virgülle Ayırın)
+                      </label>
+                      <input
+                        type="text"
+                        value={autoReplyKeywordsDraft}
+                        onChange={(e) => {
+                          setAutoReplyKeywordsDraft(e.target.value);
+                          setAutoReplySavedSuccess(false);
+                        }}
+                        placeholder="Örn: Samet&Berber, samet berber, randevu"
+                        className="h-10 w-full rounded-xl border border-stone-300 dark:border-white/15 bg-stone-50 dark:bg-[#101012] px-3.5 text-xs sm:text-sm font-semibold text-stone-900 dark:text-[#fdf8f5] placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:border-emerald-500 focus:outline-none"
+                      />
+                      <p className="mt-1 text-[11px] text-stone-500 dark:text-stone-400">
+                        Büyük/küçük harf ve Türkçe karakter duyarsızdır. Müşteri mesajının içinde herhangi biri geçerse bot yanıtlar.
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-xs font-extrabold text-stone-800 dark:text-[#e6ccb2]">
+                        Otomatik Yanıt Mesajı
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={autoReplyMessageDraft}
+                        onChange={(e) => {
+                          setAutoReplyMessageDraft(e.target.value);
+                          setAutoReplySavedSuccess(false);
+                        }}
+                        placeholder={DEFAULT_AUTO_REPLY_MESSAGE}
+                        className="w-full rounded-xl border border-stone-300 dark:border-white/15 bg-stone-50 dark:bg-[#101012] px-3.5 py-2.5 text-xs font-semibold text-stone-900 dark:text-[#fdf8f5] placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:border-emerald-500 focus:outline-none"
+                      />
+                      <p className="mt-1 text-[11px] text-stone-500 dark:text-stone-400">
+                        <code className="font-bold text-emerald-700 dark:text-emerald-300">{"{link}"}</code> yerine otomatik olarak{" "}
+                        <code className="font-mono font-bold text-stone-700 dark:text-[#dfc39e]">
+                          {getShopBookingUrl(currentShop.slug)}
+                        </code>{" "}
+                        yazılır.
+                      </p>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-[#101012] p-3">
+                      <div>
+                        <div className="text-xs font-extrabold text-stone-800 dark:text-[#e6ccb2]">
+                          Aynı Numaraya Tekrar Gönderim Bekleme Süresi (Saat)
+                        </div>
+                        <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                          Spam ve ban koruması için aynı kişiye bu süre dolmadan tekrar oto-cevap gitmez.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <input
+                          type="number"
+                          min={1}
+                          max={168}
+                          value={autoReplyCooldownHoursDraft}
+                          onChange={(e) => {
+                            setAutoReplyCooldownHoursDraft(
+                              Math.max(1, Number(e.target.value) || 24)
+                            );
+                            setAutoReplySavedSuccess(false);
+                          }}
+                          className="h-9 w-20 rounded-xl border border-stone-300 dark:border-white/15 bg-white dark:bg-[#181411] px-2.5 text-center text-sm font-black text-stone-900 dark:text-white focus:border-emerald-500 focus:outline-none"
+                        />
+                        <span className="text-xs font-bold text-stone-600 dark:text-stone-300">
+                          saat
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-end gap-3 pt-1">
+                      {autoReplySavedSuccess && (
+                        <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
+                          Kaydedildi ✓
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        disabled={isSavingAutoReply}
+                        onClick={handleSaveAutoReplySettings}
+                        className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-5 py-2.5 text-xs font-extrabold text-white shadow-md shadow-emerald-600/20 transition active:scale-95 disabled:opacity-60 cursor-pointer"
+                      >
+                        <Save className="h-4 w-4" />
+                        <span>
+                          {isSavingAutoReply
+                            ? "Kaydediliyor..."
+                            : "Oto-Cevap Ayarlarını Kaydet"}
+                        </span>
+                      </button>
+                    </div>
                   </div>
                 </div>
 

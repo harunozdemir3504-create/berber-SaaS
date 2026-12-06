@@ -60,6 +60,10 @@ export interface ShopSettings {
   reminderMinutes?: number; // Varsayılan: 30 (0 = Kapalı, 15, 30, 60, 120)
   reminderTemplate?: string; // Boşsa varsayılan şablon kullanılır
   bookingConfirmationTemplate?: string; // Boşsa varsayılan ilk randevu onay mesajı kullanılır
+  autoReplyEnabled?: boolean; // Varsayılan: false (Anahtar kelime ile otomatik randevu linki gönder)
+  autoReplyKeywords?: string; // Virgülle ayrılmış tetikleyici kelimeler (örn: "Samet&Berber, samet berber, randevu")
+  autoReplyMessage?: string; // Otomatik yanıt şablonu ({link} ilgili dükkanın /s/[slug] linkiyle değişir)
+  autoReplyCooldownHours?: number; // Varsayılan: 24 (Aynı numaraya tekrar oto-cevap bekleme süresi)
 }
 
 export type SlotState = "available" | "booked" | "break";
@@ -240,6 +244,11 @@ export const REMINDER_MINUTE_OPTIONS: { value: number; label: string }[] = [
 
 export const DEFAULT_REMINDER_TEMPLATE =
   "⏰ Merhaba {musteri},\n{dukkan} randevunuza {dakika} dakika kaldı ({saat}), sizi bekliyoruz!\n💈 Berber: {berber}";
+
+export const DEFAULT_AUTO_REPLY_MESSAGE =
+  "Merhaba! Online randevunuzu saniyeler içinde oluşturmak için tıklayın: {link}";
+
+export const DEFAULT_AUTO_REPLY_COOLDOWN_HOURS = 24;
 
 export function resolveShopReminderMinutes(
   shop?: Partial<TenantShop> | null
