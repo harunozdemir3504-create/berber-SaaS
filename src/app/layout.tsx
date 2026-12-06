@@ -146,8 +146,10 @@ export default function RootLayout({
                   }
                 } catch(e) {}
                 try {
+                  var pName = location.pathname || '/';
+                  var isAdminPath = pName === '/admin' || pName.indexOf('/admin/') === 0;
                   var t = localStorage.getItem('vip_barber_admin_theme_mode');
-                  if (t === 'light') {
+                  if (isAdminPath && t === 'light') {
                     document.documentElement.classList.remove('dark');
                     document.documentElement.classList.add('light');
                     document.documentElement.setAttribute('data-theme', 'light');

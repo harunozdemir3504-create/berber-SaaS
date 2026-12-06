@@ -32,9 +32,8 @@ html.light ::-webkit-scrollbar-thumb:hover {
 }
 
 /* ===================================================================== */
-/* 1. ÜST BAR & NAVBAR (AYDINLIK MOD)                                   */
+/* 1. ÜST BAR & NAVBAR (AYDINLIK MOD - SADECE ADMİN PANELİ)             */
 /* ===================================================================== */
-html.light header,
 html.light .admin-page-theme header {
   background-color: rgba(255, 255, 255, 0.95) !important;
   border-bottom: 1px solid #E5E7EB !important;
