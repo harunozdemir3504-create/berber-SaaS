@@ -41,6 +41,8 @@ import {
   Copy,
   MapPin,
   ChevronDown,
+  ChevronRight,
+  ArrowLeft,
   Zap,
   Sun,
   Moon,
@@ -102,16 +104,20 @@ import {
   subscribeToLiveBookingEvents,
 } from "@/lib/notifications";
 
-type BottomNavTab = "appointments" | "calendar" | "quick_add" | "customers" | "other";
+type BottomNavTab = "appointments" | "calendar" | "quick_add" | "other";
 type AppointmentFilterTab = "active" | "early_backup" | "history";
 type AdminDayViewMode = "today" | "tomorrow" | "calendar" | "all";
 type OtherSubTab =
   | "hub"
-  | "shop_info"
-  | "stats_blacklist"
-  | "barbers"
+  | "customers"
   | "services"
-  | "schedule";
+  | "schedule"
+  | "whatsapp"
+  | "qr_link"
+  | "barbers"
+  | "stats_blacklist"
+  | "shop_info"
+  | "appearance_account";
 
 export default function AdminDashboardPage() {
   const {
@@ -4374,455 +4380,488 @@ export default function AdminDashboardPage() {
         )}
 
         {/* ===================================================================== */}
-        {/* SEKME 4: 👥 MÜŞTERİLER (CRM REHBERİ, BERBER NOTLARI & GEÇMİŞ)         */}
-        {/* ===================================================================== */}
-        {bottomTab === "customers" && (
-          <CustomersCrmPanel
-            shopId={currentShop.slug}
-            shopName={currentShop.name}
-            appointments={appointments}
-            onCountChange={setCustomerCount}
-            onNotify={(title, msg, type) =>
-              triggerToast(
-                title,
-                msg,
-                type === "warning" ? "warning" : "success"
-              )
-            }
-            onBookCustomer={(c) => {
-              setQuickName(c.name);
-              setQuickPhone(c.phone);
-              setQuickCustomerBlockedWarning(Boolean(c.isBlocked));
-              if (
-                toStrictIsoDate(quickDayId) !== toStrictIsoDate(todayDay.id) &&
-                toStrictIsoDate(quickDayId) !== toStrictIsoDate(tomorrowDay.id)
-              ) {
-                setQuickDayId(todayDay.id);
-                setQuickTime("");
-              }
-              setBottomTab("quick_add");
-              triggerToast(
-                `${c.name} Seçildi`,
-                c.isBlocked
-                  ? "Uyarı: Bu müşteri engelli olarak işaretli. Yine de manuel randevu ekleyebilirsiniz."
-                  : "Ad ve telefon otomatik dolduruldu, sadece saat ve hizmeti seçip kaydedin.",
-                c.isBlocked ? "warning" : "success"
-              );
-            }}
-          />
-        )}
-
-        {/* ===================================================================== */}
-        {/* SEKME 5: ⚙️ DİĞER (YÖNETİM MERKEZİ & TÜM SALON AYARLARI)              */}
+        {/* SEKME 4: ⚙️ DİĞER (TEK SÜTUN YATAY MENÜ & TÜM SALON AYARLARI)         */}
         {/* ===================================================================== */}
         {bottomTab === "other" && (
           <div className="space-y-4">
             {otherSubTab === "hub" ? (
-              <div className="space-y-5">
-                {/* KATEGORİ 1: İŞLETME & MÜŞTERİLER */}
-                <section className="space-y-2.5">
-                  <h3 className="px-1 text-[11px] font-black uppercase tracking-wider text-stone-500 dark:text-[#e6ccb2]/75">
-                    İşletme & Müşteriler
-                  </h3>
-
-                  {/* ÖNE ÇIKAN ANA KART: MÜŞTERİLER */}
-                  <button
-                    type="button"
-                    onClick={() => setBottomTab("customers")}
-                    className="group flex w-full items-center justify-between gap-3 rounded-2xl border border-[#c88a53]/50 bg-gradient-to-r from-amber-50 via-white to-amber-50/70 dark:from-[#241b15] dark:via-[#1b1511] dark:to-[#161210] p-4 text-left shadow-md transition-all hover:border-[#c88a53] active:scale-[0.99] cursor-pointer"
-                  >
-                    <div className="flex items-center gap-3.5 min-w-0">
-                      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#d4af7a] via-[#e5cbb0] to-[#b47b48] text-[#1a110b] shadow-md shadow-[#c88a53]/25">
-                        <Users className="h-6 w-6 stroke-[2.2]" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-base font-black text-stone-900 dark:text-[#fdf8f5]">
-                            Müşteriler
-                          </span>
-                          <span className="inline-flex items-center rounded-full bg-[#dfc39e] px-2.5 py-0.5 text-[11px] font-black text-[#1a110b]">
-                            {customerCount} Kayıtlı
-                          </span>
-                        </div>
-                        <p className="mt-0.5 text-xs font-medium text-stone-600 dark:text-stone-300 truncate">
-                          Müşteri rehberi, berber notları, gelmedi takibi ve ziyaret geçmişi
-                        </p>
-                      </div>
-                    </div>
-                    <span className="shrink-0 rounded-xl border border-[#c88a53]/40 bg-white/80 dark:bg-white/5 px-3 py-1.5 text-xs font-black text-amber-900 dark:text-[#dfc39e] group-hover:bg-[#dfc39e] group-hover:text-[#1a110b] transition">
-                      Aç →
+              <div className="flex flex-col gap-2.5">
+                {/* 1. Müşteriler */}
+                <button
+                  type="button"
+                  onClick={() => setOtherSubTab("customers")}
+                  className="group flex min-h-[64px] w-full items-center justify-between gap-3 rounded-2xl border border-[#c88a53]/45 bg-gradient-to-r from-amber-50/90 via-white to-amber-50/50 dark:from-[#211914] dark:via-[#171310] dark:to-[#141416] px-4 py-3 text-left shadow-sm transition-all hover:border-[#c88a53] active:scale-[0.99] cursor-pointer"
+                >
+                  <div className="flex min-w-0 items-center gap-3.5">
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#d4af7a] via-[#e5cbb0] to-[#b47b48] text-[#1a110b] shadow-sm shadow-[#c88a53]/25">
+                      <Users className="h-5 w-5 stroke-[2.2]" />
                     </span>
-                  </button>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm sm:text-[15px] font-black text-stone-900 dark:text-[#fdf8f5]">
+                          Müşteriler
+                        </span>
+                        <span className="inline-flex items-center rounded-full bg-[#dfc39e] px-2.5 py-0.5 text-[11px] font-black text-[#1a110b]">
+                          {customerCount} Kayıtlı
+                        </span>
+                      </div>
+                      <p className="mt-0.5 truncate text-xs font-medium text-stone-600 dark:text-stone-400">
+                        Müşteri rehberi, berber notları, engelli takibi ve ziyaret geçmişi
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronRight className="h-5 w-5 shrink-0 text-stone-400 dark:text-stone-500 transition-transform group-hover:translate-x-0.5 group-hover:text-[#c88a53]" />
+                </button>
 
-                  {/* İŞLETME AYARLARI KART GRID'İ */}
-                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                    <button
-                      type="button"
-                      onClick={() => setOtherSubTab("services")}
-                      className="flex flex-col items-start gap-1.5 rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] p-3.5 text-left transition hover:border-[#c88a53]/60 active:scale-[0.98] cursor-pointer shadow-sm"
-                    >
-                      <div className="flex w-full items-center justify-between">
-                        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-100 dark:bg-[#dfc39e]/15 text-amber-800 dark:text-[#dfc39e]">
-                          <Scissors className="h-4 w-4" />
+                {/* 2. Hizmetler & Fiyatlar */}
+                <button
+                  type="button"
+                  onClick={() => setOtherSubTab("services")}
+                  className="group flex min-h-[60px] w-full items-center justify-between gap-3 rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] px-4 py-3 text-left shadow-sm transition-all hover:border-[#c88a53]/60 active:scale-[0.99] cursor-pointer"
+                >
+                  <div className="flex min-w-0 items-center gap-3.5">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 dark:bg-[#dfc39e]/15 text-amber-800 dark:text-[#dfc39e]">
+                      <Scissors className="h-5 w-5" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
+                          Hizmetler & Fiyatlar
                         </span>
                         <span className="rounded-full bg-stone-100 dark:bg-white/10 px-2 py-0.5 text-[10px] font-black text-stone-600 dark:text-stone-300">
                           {services.length}
                         </span>
                       </div>
-                      <div className="text-xs sm:text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
-                        Hizmet & Fiyatlar
-                      </div>
-                      <p className="text-[11px] text-stone-500 dark:text-stone-400 line-clamp-1">
-                        İşlem süresi ve ücretler
+                      <p className="mt-0.5 truncate text-xs text-stone-500 dark:text-stone-400">
+                        İşlem süreleri, salon ücretleri ve yeni hizmet ekleme
                       </p>
-                    </button>
+                    </div>
+                  </div>
+                  <ChevronRight className="h-5 w-5 shrink-0 text-stone-400 dark:text-stone-500 transition-transform group-hover:translate-x-0.5 group-hover:text-[#c88a53]" />
+                </button>
 
-                    <button
-                      type="button"
-                      onClick={() => setOtherSubTab("schedule")}
-                      className="flex flex-col items-start gap-1.5 rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] p-3.5 text-left transition hover:border-[#c88a53]/60 active:scale-[0.98] cursor-pointer shadow-sm"
-                    >
-                      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-100 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300">
-                        <Clock className="h-4 w-4" />
-                      </span>
-                      <div className="text-xs sm:text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
-                        Saatler & Tatil
+                {/* 3. Çalışma Saatleri & Tatil Günleri */}
+                <button
+                  type="button"
+                  onClick={() => setOtherSubTab("schedule")}
+                  className="group flex min-h-[60px] w-full items-center justify-between gap-3 rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] px-4 py-3 text-left shadow-sm transition-all hover:border-[#c88a53]/60 active:scale-[0.99] cursor-pointer"
+                >
+                  <div className="flex min-w-0 items-center gap-3.5">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-100 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300">
+                      <Clock className="h-5 w-5" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
+                        Çalışma Saatleri & Tatil Günleri
                       </div>
-                      <p className="text-[11px] text-stone-500 dark:text-stone-400 line-clamp-1">
-                        {shopSettings.openTime} - {shopSettings.closeTime} • Kapora
+                      <p className="mt-0.5 truncate text-xs text-stone-500 dark:text-stone-400">
+                        {shopSettings.openTime} - {shopSettings.closeTime} • Öğle molası, tatil günleri ve kapora
                       </p>
-                    </button>
+                    </div>
+                  </div>
+                  <ChevronRight className="h-5 w-5 shrink-0 text-stone-400 dark:text-stone-500 transition-transform group-hover:translate-x-0.5 group-hover:text-[#c88a53]" />
+                </button>
 
-                    <button
-                      type="button"
-                      onClick={() => setOtherSubTab("barbers")}
-                      className="flex flex-col items-start gap-1.5 rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] p-3.5 text-left transition hover:border-[#c88a53]/60 active:scale-[0.98] cursor-pointer shadow-sm"
-                    >
-                      <div className="flex w-full items-center justify-between">
-                        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-100 dark:bg-violet-500/15 text-violet-700 dark:text-violet-300">
-                          <Armchair className="h-4 w-4" />
+                {/* 4. WhatsApp & Oto-Cevap Ayarları */}
+                <button
+                  type="button"
+                  onClick={() => setOtherSubTab("whatsapp")}
+                  className="group flex min-h-[60px] w-full items-center justify-between gap-3 rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] px-4 py-3 text-left shadow-sm transition-all hover:border-emerald-500/60 active:scale-[0.99] cursor-pointer"
+                >
+                  <div className="flex min-w-0 items-center gap-3.5">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                      <MessageCircle className="h-5 w-5" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
+                          WhatsApp & Oto-Cevap Ayarları
+                        </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                            Boolean(
+                              currentShop.whatsapp_enabled ||
+                                currentShop.whatsappEnabled ||
+                                autoReplyEnabledDraft
+                            )
+                              ? "bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300"
+                              : "bg-stone-200 dark:bg-white/10 text-stone-600 dark:text-stone-400"
+                          }`}
+                        >
+                          {Boolean(
+                            currentShop.whatsapp_enabled ||
+                              currentShop.whatsappEnabled ||
+                              autoReplyEnabledDraft
+                          )
+                            ? "Aktif"
+                            : "Pasif"}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 truncate text-xs text-stone-500 dark:text-stone-400">
+                        Hatırlatma & onay mesaj şablonları ve anahtar kelime oto-cevap botu
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronRight className="h-5 w-5 shrink-0 text-stone-400 dark:text-stone-500 transition-transform group-hover:translate-x-0.5 group-hover:text-emerald-500" />
+                </button>
+
+                {/* 5. Randevu Linki & QR Kod */}
+                <button
+                  type="button"
+                  onClick={() => setOtherSubTab("qr_link")}
+                  className="group flex min-h-[60px] w-full items-center justify-between gap-3 rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] px-4 py-3 text-left shadow-sm transition-all hover:border-[#c88a53]/60 active:scale-[0.99] cursor-pointer"
+                >
+                  <div className="flex min-w-0 items-center gap-3.5">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-100 dark:bg-teal-500/15 text-teal-700 dark:text-teal-300">
+                      <QrCode className="h-5 w-5" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
+                          Randevu Linki & QR Kod
+                        </span>
+                        <span className="rounded-full bg-emerald-100 dark:bg-emerald-500/20 px-2 py-0.5 text-[10px] font-black text-emerald-800 dark:text-emerald-300">
+                          Canlı
+                        </span>
+                      </div>
+                      <p className="mt-0.5 truncate text-xs text-stone-500 dark:text-stone-400">
+                        Müşteri randevu karekodu, hızlı link kopyalama ve kapı afişi
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronRight className="h-5 w-5 shrink-0 text-stone-400 dark:text-stone-500 transition-transform group-hover:translate-x-0.5 group-hover:text-[#c88a53]" />
+                </button>
+
+                {/* 6. Ustalar & Koltuklar */}
+                <button
+                  type="button"
+                  onClick={() => setOtherSubTab("barbers")}
+                  className="group flex min-h-[60px] w-full items-center justify-between gap-3 rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] px-4 py-3 text-left shadow-sm transition-all hover:border-[#c88a53]/60 active:scale-[0.99] cursor-pointer"
+                >
+                  <div className="flex min-w-0 items-center gap-3.5">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet-100 dark:bg-violet-500/15 text-violet-700 dark:text-violet-300">
+                      <Armchair className="h-5 w-5" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
+                          Ustalar & Koltuklar
                         </span>
                         <span className="rounded-full bg-stone-100 dark:bg-white/10 px-2 py-0.5 text-[10px] font-black text-stone-600 dark:text-stone-300">
                           {barbers.length}
                         </span>
                       </div>
-                      <div className="text-xs sm:text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
-                        Ustalar & Koltuklar
-                      </div>
-                      <p className="text-[11px] text-stone-500 dark:text-stone-400 line-clamp-1">
-                        Personel, prim ve özel fiyat
+                      <p className="mt-0.5 truncate text-xs text-stone-500 dark:text-stone-400">
+                        Personel yönetimi, prim oranları ve ustaya özel fiyatlar
                       </p>
-                    </button>
+                    </div>
+                  </div>
+                  <ChevronRight className="h-5 w-5 shrink-0 text-stone-400 dark:text-stone-500 transition-transform group-hover:translate-x-0.5 group-hover:text-[#c88a53]" />
+                </button>
 
-                    <button
-                      type="button"
-                      onClick={() => setOtherSubTab("shop_info")}
-                      className="flex flex-col items-start gap-1.5 rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] p-3.5 text-left transition hover:border-[#c88a53]/60 active:scale-[0.98] cursor-pointer shadow-sm"
-                    >
-                      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-100 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
-                        <Settings className="h-4 w-4" />
-                      </span>
-                      <div className="text-xs sm:text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
+                {/* 7. Ciro, Personel Hakedişi & Kara Liste */}
+                <button
+                  type="button"
+                  onClick={() => setOtherSubTab("stats_blacklist")}
+                  className="group flex min-h-[60px] w-full items-center justify-between gap-3 rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] px-4 py-3 text-left shadow-sm transition-all hover:border-[#c88a53]/60 active:scale-[0.99] cursor-pointer"
+                >
+                  <div className="flex min-w-0 items-center gap-3.5">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-100 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300">
+                      <TrendingUp className="h-5 w-5" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
+                        Ciro, Personel Hakedişi & Kara Liste
+                      </div>
+                      <p className="mt-0.5 truncate text-xs text-stone-500 dark:text-stone-400">
+                        Günlük/aylık kazanç dağılımı, yedek liste ve ortak kara liste
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronRight className="h-5 w-5 shrink-0 text-stone-400 dark:text-stone-500 transition-transform group-hover:translate-x-0.5 group-hover:text-[#c88a53]" />
+                </button>
+
+                {/* 8. Salon Bilgileri */}
+                <button
+                  type="button"
+                  onClick={() => setOtherSubTab("shop_info")}
+                  className="group flex min-h-[60px] w-full items-center justify-between gap-3 rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] px-4 py-3 text-left shadow-sm transition-all hover:border-[#c88a53]/60 active:scale-[0.99] cursor-pointer"
+                >
+                  <div className="flex min-w-0 items-center gap-3.5">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-100 dark:bg-orange-500/15 text-orange-700 dark:text-orange-300">
+                      <Settings className="h-5 w-5" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
                         Salon Bilgileri
                       </div>
-                      <p className="text-[11px] text-stone-500 dark:text-stone-400 line-clamp-1">
-                        Ad, telefon, logo, IBAN, PIN
+                      <p className="mt-0.5 truncate text-xs text-stone-500 dark:text-stone-400">
+                        Salon adı, telefon, adres, logo, kapora IBAN ve yönetici PIN
                       </p>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setOtherSubTab("stats_blacklist")}
-                      className="col-span-2 sm:col-span-2 flex items-center justify-between gap-3 rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] p-3.5 text-left transition hover:border-[#c88a53]/60 active:scale-[0.98] cursor-pointer shadow-sm"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-100 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300">
-                          <TrendingUp className="h-4 w-4" />
-                        </span>
-                        <div className="min-w-0">
-                          <div className="text-xs sm:text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
-                            Ciro, Personel Hakedişi & Kara Liste
-                          </div>
-                          <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
-                            Günlük/aylık kazanç dağılımı, yedek liste ve ortak kara liste
-                          </p>
-                        </div>
-                      </div>
-                      <span className="shrink-0 text-xs font-black text-[#c88a53]">→</span>
-                    </button>
-                  </div>
-                </section>
-
-                {/* KATEGORİ 2: OTOMASYON & PAYLAŞIM */}
-                <section className="space-y-2.5">
-                  <h3 className="px-1 text-[11px] font-black uppercase tracking-wider text-stone-500 dark:text-[#e6ccb2]/75">
-                    Otomasyon & Paylaşım
-                  </h3>
-
-                  {/* CANLI MÜŞTERİ QR KODU & PAYLAŞIM KARTI */}
-                  <div className="rounded-2xl border border-emerald-500/40 dark:border-emerald-400/50 bg-white dark:bg-gradient-to-r dark:from-[#141b16] dark:via-[#121614] dark:to-[#141416] p-3.5 sm:p-4 shadow-md dark:shadow-xl dark:shadow-emerald-500/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
-                    <div className="flex items-center gap-3.5 min-w-0">
-                      <button
-                        type="button"
-                        onClick={() => setIsQuickQrModalOpen(true)}
-                        className="group relative flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl border-2 border-emerald-500 dark:border-emerald-400 bg-white p-1.5 shadow-lg shadow-emerald-500/20 dark:shadow-emerald-500/30 transition-all hover:scale-105 active:scale-95 cursor-pointer"
-                        title="Karekodu tam ekran büyütmek için dokunun"
-                      >
-                        <img
-                          src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&margin=0&ecc=H&color=000000&bgcolor=ffffff&data=${encodeURIComponent(
-                            getShopBookingUrl(currentShop.slug)
-                          )}`}
-                          alt="Randevu QR Kodu"
-                          className="h-full w-full object-contain select-none"
-                        />
-                        <div className="absolute inset-0 flex flex-col items-center justify-center rounded-2xl bg-black/70 opacity-0 group-hover:opacity-100 transition-opacity">
-                          <QrCode className="h-5 w-5 text-emerald-300" />
-                          <span className="text-[10px] font-black text-white mt-0.5">Büyüt 🔍</span>
-                        </div>
-                      </button>
-
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <h4 className="text-sm sm:text-base font-black text-stone-900 dark:text-[#fdf8f5] truncate">
-                            Müşteri Randevu QR Kodu & Link
-                          </h4>
-                          <span className="rounded-full bg-emerald-100 dark:bg-emerald-500/20 border border-emerald-400 dark:border-emerald-500/40 px-2 py-0.5 text-[10px] font-black text-emerald-800 dark:text-emerald-300 shrink-0">
-                            Canlı
-                          </span>
-                        </div>
-                        <p className="mt-0.5 text-xs font-medium text-stone-600 dark:text-stone-300 truncate">
-                          Karekoda dokunarak büyütebilir veya randevu linkinizi paylaşabilirsiniz.
-                        </p>
-                        <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setIsQuickQrModalOpen(true)}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-100 dark:bg-emerald-500/25 border border-emerald-400 dark:border-emerald-400/60 px-3 py-1.5 text-xs font-black text-emerald-900 dark:text-emerald-200 hover:bg-emerald-200 dark:hover:bg-emerald-500/35 transition active:scale-95 cursor-pointer shadow-sm"
-                          >
-                            <QrCode className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-300 stroke-[2.5]" />
-                            <span>📱 Hızlı QR Kod</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={handleCopyBookingLink}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400 dark:border-sky-500/40 bg-sky-100 dark:bg-sky-500/10 px-3 py-1.5 text-xs font-bold text-sky-900 dark:text-sky-300 transition hover:bg-sky-200 dark:hover:bg-sky-500/20 active:scale-95 cursor-pointer"
-                          >
-                            <Share2 className="h-3.5 w-3.5 text-sky-700 dark:text-sky-400" />
-                            <span>{copiedShareLink ? "Link Kopyalandı ✓" : "📋 Link Kopyala"}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={handleEnableNotificationsAndSound}
-                            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition active:scale-95 cursor-pointer ${
-                              notifPermission === "granted"
-                                ? "border-emerald-400 dark:border-emerald-500/40 bg-emerald-100 dark:bg-emerald-500/15 text-emerald-900 dark:text-emerald-300"
-                                : "border-amber-400 dark:border-amber-400/50 bg-amber-100 dark:bg-amber-500/20 text-amber-900 dark:text-amber-200"
-                            }`}
-                            title="Sesli zil ve telefon bildirimini test et / aktif et"
-                          >
-                            <Volume2 className="h-3.5 w-3.5" />
-                            <span>
-                              {notifPermission === "granted"
-                                ? "Sesli Bildirim Açık ✓"
-                                : "🔔 Sesi & Bildirimi Aç"}
-                            </span>
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setIsQrModalOpen(true)}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400 dark:border-[#dfc39e]/40 bg-amber-100 dark:bg-[#dfc39e]/15 px-3 py-2 text-xs font-black text-amber-900 dark:text-[#dfc39e] hover:bg-amber-200 dark:hover:bg-[#dfc39e]/25 transition cursor-pointer"
-                      >
-                        <span>🖨️ Kapı Afiş Şablonu</span>
-                      </button>
                     </div>
                   </div>
+                  <ChevronRight className="h-5 w-5 shrink-0 text-stone-400 dark:text-stone-500 transition-transform group-hover:translate-x-0.5 group-hover:text-[#c88a53]" />
+                </button>
 
-                  {/* WHATSAPP & BİLDİRİM OTOMASYONU KARTI (ADIM 3 & 4 İÇİN HAZIR ALAN) */}
-                  <button
-                    type="button"
-                    onClick={() => setOtherSubTab("schedule")}
-                    className="flex w-full items-center justify-between gap-3 rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] p-3.5 sm:p-4 text-left transition hover:border-emerald-500/50 active:scale-[0.99] cursor-pointer shadow-sm"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
-                        <MessageCircle className="h-5 w-5" />
-                      </span>
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
-                            WhatsApp & Bildirim Ayarları
-                          </span>
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
-                              Boolean(currentShop.whatsapp_enabled || currentShop.whatsappEnabled)
-                                ? "bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300"
-                                : "bg-stone-200 dark:bg-white/10 text-stone-600 dark:text-stone-400"
-                            }`}
-                          >
-                            {Boolean(currentShop.whatsapp_enabled || currentShop.whatsappEnabled)
-                              ? "Aktif"
-                              : "Pasif"}
-                          </span>
-                        </div>
-                        <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400 truncate">
-                          Otomatik hatırlatma süresi, onay/hatırlatma mesaj şablonları ve bildirimler
-                        </p>
-                      </div>
-                    </div>
-                    <span className="shrink-0 text-xs font-black text-emerald-600 dark:text-emerald-400">
-                      Ayarla →
+                {/* 9. Görünüm / Tema & Hesap Ayarları */}
+                <button
+                  type="button"
+                  onClick={() => setOtherSubTab("appearance_account")}
+                  className="group flex min-h-[60px] w-full items-center justify-between gap-3 rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] px-4 py-3 text-left shadow-sm transition-all hover:border-[#c88a53]/60 active:scale-[0.99] cursor-pointer"
+                >
+                  <div className="flex min-w-0 items-center gap-3.5">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-stone-100 dark:bg-white/10 text-amber-600 dark:text-amber-300">
+                      {theme === "dark" ? (
+                        <Moon className="h-5 w-5" />
+                      ) : (
+                        <Sun className="h-5 w-5" />
+                      )}
                     </span>
-                  </button>
-                </section>
-
-                {/* KATEGORİ 3: GÖRÜNÜM & HESAP */}
-                <section className="space-y-2.5">
-                  <h3 className="px-1 text-[11px] font-black uppercase tracking-wider text-stone-500 dark:text-[#e6ccb2]/75">
-                    Görünüm & Hesap
-                  </h3>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {/* Tema Değiştirici */}
-                    <button
-                      type="button"
-                      onClick={toggleTheme}
-                      className="flex items-center justify-between gap-3 rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] p-3.5 text-left transition hover:border-[#c88a53]/50 active:scale-[0.98] cursor-pointer shadow-sm"
-                    >
-                      <div className="flex items-center gap-3">
-                        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 dark:bg-white/10 text-amber-600 dark:text-amber-300">
-                          {theme === "dark" ? (
-                            <Sun className="h-5 w-5" />
-                          ) : (
-                            <Moon className="h-5 w-5" />
-                          )}
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
+                          Görünüm / Tema & Hesap Ayarları
                         </span>
-                        <div>
-                          <div className="text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
-                            Görünüm Teması
-                          </div>
-                          <p className="text-xs text-stone-500 dark:text-stone-400">
-                            {theme === "dark" ? "Koyu Mod aktif — Açık moda geç" : "Açık Mod aktif — Koyu moda geç"}
-                          </p>
-                        </div>
+                        <span className="rounded-full bg-stone-100 dark:bg-white/10 px-2 py-0.5 text-[10px] font-black text-stone-600 dark:text-stone-300">
+                          {theme === "dark" ? "Koyu" : "Açık"}
+                        </span>
                       </div>
-                      <span className="rounded-xl bg-stone-100 dark:bg-white/10 px-2.5 py-1 text-[11px] font-black text-stone-700 dark:text-stone-200">
-                        {theme === "dark" ? "Koyu" : "Açık"}
-                      </span>
-                    </button>
-
-                    {/* Vitrin & Çıkış */}
-                    <div className="flex items-center justify-between gap-2 rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] p-3.5 shadow-sm">
-                      <Link
-                        href={`/?shop=${currentShop.slug}&preview=1`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-emerald-300 dark:border-emerald-500/35 bg-emerald-50 dark:bg-emerald-500/15 px-3 py-2.5 text-xs font-black text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 transition"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" />
-                        <span>Vitrini Gör</span>
-                      </Link>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const targetShopSlug = currentShop?.slug;
-                          lockAdminSession(targetShopSlug);
-                          if (typeof window !== "undefined") {
-                            window.location.href = targetShopSlug
-                              ? `/s/${encodeURIComponent(targetShopSlug)}`
-                              : "/admin";
-                          }
-                        }}
-                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-rose-300 dark:border-rose-500/35 bg-rose-50 dark:bg-rose-500/15 px-3 py-2.5 text-xs font-black text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-500/25 transition cursor-pointer"
-                      >
-                        <LogOut className="h-3.5 w-3.5" />
-                        <span>Güvenli Çıkış</span>
-                      </button>
+                      <p className="mt-0.5 truncate text-xs text-stone-500 dark:text-stone-400">
+                        Tema modu, sesli bildirimler, vitrin önizleme ve güvenli çıkış
+                      </p>
                     </div>
                   </div>
-                </section>
+                  <ChevronRight className="h-5 w-5 shrink-0 text-stone-400 dark:text-stone-500 transition-transform group-hover:translate-x-0.5 group-hover:text-[#c88a53]" />
+                </button>
               </div>
             ) : (
-              /* ALT BÖLÜM BAŞLIĞI: YÖNETİM MERKEZİNE DÖN + HIZLI GEÇİŞ ŞERİDİ */
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setOtherSubTab("hub")}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] px-3 py-2 text-xs font-black text-stone-800 dark:text-[#fdf8f5] hover:border-[#c88a53]/60 transition cursor-pointer shadow-sm"
-                  >
-                    <span>← Yönetim Merkezi</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setBottomTab("customers")}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#c88a53]/40 bg-amber-50 dark:bg-[#c88a53]/15 px-3 py-2 text-xs font-black text-amber-900 dark:text-[#dfc39e] transition cursor-pointer"
-                  >
-                    <Users className="h-3.5 w-3.5" />
-                    <span>Müşteriler ({customerCount})</span>
-                  </button>
+              /* ALT BÖLÜM ÜST BARI: ← DİĞER GERİ DÖN BUTONU + AKTİF BÖLÜM BAŞLIĞI */
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] px-3 py-2.5 shadow-sm">
+                <button
+                  type="button"
+                  onClick={() => setOtherSubTab("hub")}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 dark:border-white/15 bg-stone-50 dark:bg-white/5 px-3 py-2 text-xs font-black text-stone-800 dark:text-[#fdf8f5] hover:border-[#c88a53]/70 hover:text-amber-900 dark:hover:text-[#dfc39e] transition active:scale-95 cursor-pointer"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  <span>Diğer</span>
+                </button>
+                <span className="truncate text-xs sm:text-sm font-black text-stone-800 dark:text-[#e6ccb2]">
+                  {otherSubTab === "customers" && `Müşteriler (${customerCount})`}
+                  {otherSubTab === "services" && "Hizmetler & Fiyatlar"}
+                  {otherSubTab === "schedule" && "Çalışma Saatleri & Tatil Günleri"}
+                  {otherSubTab === "whatsapp" && "WhatsApp & Oto-Cevap Ayarları"}
+                  {otherSubTab === "qr_link" && "Randevu Linki & QR Kod"}
+                  {otherSubTab === "barbers" && `Ustalar & Koltuklar (${barbers.length})`}
+                  {otherSubTab === "stats_blacklist" && "Ciro, Hakediş & Kara Liste"}
+                  {otherSubTab === "shop_info" && "Salon Bilgileri"}
+                  {otherSubTab === "appearance_account" && "Görünüm / Tema & Hesap Ayarları"}
+                </span>
+              </div>
+            )}
+
+            {/* DİĞER ALT BÖLÜM: 👥 MÜŞTERİLER (CRM REHBERİ, BERBER NOTLARI & GEÇMİŞ) */}
+            {otherSubTab === "customers" && (
+              <CustomersCrmPanel
+                shopId={currentShop.slug}
+                shopName={currentShop.name}
+                appointments={appointments}
+                onCountChange={setCustomerCount}
+                onNotify={(title, msg, type) =>
+                  triggerToast(
+                    title,
+                    msg,
+                    type === "warning" ? "warning" : "success"
+                  )
+                }
+                onBookCustomer={(c) => {
+                  setQuickName(c.name);
+                  setQuickPhone(c.phone);
+                  setQuickCustomerBlockedWarning(Boolean(c.isBlocked));
+                  if (
+                    toStrictIsoDate(quickDayId) !== toStrictIsoDate(todayDay.id) &&
+                    toStrictIsoDate(quickDayId) !== toStrictIsoDate(tomorrowDay.id)
+                  ) {
+                    setQuickDayId(todayDay.id);
+                    setQuickTime("");
+                  }
+                  setBottomTab("quick_add");
+                  triggerToast(
+                    `${c.name} Seçildi`,
+                    c.isBlocked
+                      ? "Uyarı: Bu müşteri engelli olarak işaretli. Yine de manuel randevu ekleyebilirsiniz."
+                      : "Ad ve telefon otomatik dolduruldu, sadece saat ve hizmeti seçip kaydedin.",
+                    c.isBlocked ? "warning" : "success"
+                  );
+                }}
+              />
+            )}
+
+            {/* DİĞER ALT BÖLÜM: 📱 RANDEVU LİNKİ & QR KOD */}
+            {otherSubTab === "qr_link" && (
+              <div className="space-y-4">
+                <div className="rounded-2xl border border-emerald-500/40 dark:border-emerald-400/50 bg-white dark:bg-gradient-to-r dark:from-[#141b16] dark:via-[#121614] dark:to-[#141416] p-4 sm:p-5 shadow-md dark:shadow-xl dark:shadow-emerald-500/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-center gap-4 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setIsQuickQrModalOpen(true)}
+                      className="group relative flex h-24 w-24 shrink-0 items-center justify-center rounded-2xl border-2 border-emerald-500 dark:border-emerald-400 bg-white p-2 shadow-lg shadow-emerald-500/20 dark:shadow-emerald-500/30 transition-all hover:scale-105 active:scale-95 cursor-pointer"
+                      title="Karekodu tam ekran büyütmek için dokunun"
+                    >
+                      <img
+                        src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&margin=0&ecc=H&color=000000&bgcolor=ffffff&data=${encodeURIComponent(
+                          getShopBookingUrl(currentShop.slug)
+                        )}`}
+                        alt="Randevu QR Kodu"
+                        className="h-full w-full object-contain select-none"
+                      />
+                      <div className="absolute inset-0 flex flex-col items-center justify-center rounded-2xl bg-black/70 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <QrCode className="h-5 w-5 text-emerald-300" />
+                        <span className="text-[10px] font-black text-white mt-0.5">Büyüt 🔍</span>
+                      </div>
+                    </button>
+
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <h4 className="text-sm sm:text-base font-black text-stone-900 dark:text-[#fdf8f5] truncate">
+                          Müşteri Randevu QR Kodu & Link
+                        </h4>
+                        <span className="rounded-full bg-emerald-100 dark:bg-emerald-500/20 border border-emerald-400 dark:border-emerald-500/40 px-2 py-0.5 text-[10px] font-black text-emerald-800 dark:text-emerald-300 shrink-0">
+                          Canlı
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs font-medium text-stone-600 dark:text-stone-300">
+                        Karekoda dokunarak büyütebilir, randevu linkinizi kopyalayabilir veya kapı afişinizi yazdırabilirsiniz.
+                      </p>
+                      <p className="mt-1.5 truncate rounded-lg bg-stone-100 dark:bg-white/5 px-2.5 py-1 font-mono text-[11px] font-bold text-stone-700 dark:text-[#dfc39e]">
+                        {getShopBookingUrl(currentShop.slug)}
+                      </p>
+                    </div>
+                  </div>
                 </div>
 
-                {/* Hızlı Alt Kategori Seçici */}
-                <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-stone-200 dark:border-white/10 bg-stone-100 dark:bg-[#141416] p-1.5 sm:grid-cols-5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <button
                     type="button"
-                    onClick={() => setOtherSubTab("shop_info")}
-                    className={`rounded-xl py-2.5 text-xs font-black transition cursor-pointer ${
-                      otherSubTab === "shop_info"
-                        ? "bg-[#dfc39e] text-[#1a110b] shadow-sm"
-                        : "text-stone-700 dark:text-stone-300 hover:text-stone-950 dark:hover:text-white"
-                    }`}
+                    onClick={() => setIsQuickQrModalOpen(true)}
+                    className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-emerald-100 dark:bg-emerald-500/20 border border-emerald-400 dark:border-emerald-400/50 px-4 py-3 text-xs font-black text-emerald-900 dark:text-emerald-200 hover:bg-emerald-200 dark:hover:bg-emerald-500/30 transition active:scale-95 cursor-pointer shadow-sm"
                   >
-                    🏢 Salon Bilgileri
+                    <QrCode className="h-4 w-4 text-emerald-700 dark:text-emerald-300 stroke-[2.5]" />
+                    <span>📱 Hızlı QR Kod Büyüt</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => setOtherSubTab("stats_blacklist")}
-                    className={`rounded-xl py-2.5 text-xs font-black transition cursor-pointer ${
-                      otherSubTab === "stats_blacklist"
-                        ? "bg-[#dfc39e] text-[#1a110b] shadow-sm"
-                        : "text-stone-700 dark:text-stone-300 hover:text-stone-950 dark:hover:text-white"
-                    }`}
+                    onClick={handleCopyBookingLink}
+                    className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl border border-sky-400 dark:border-sky-500/40 bg-sky-100 dark:bg-sky-500/15 px-4 py-3 text-xs font-black text-sky-900 dark:text-sky-300 transition hover:bg-sky-200 dark:hover:bg-sky-500/25 active:scale-95 cursor-pointer shadow-sm"
                   >
-                    📊 Ciro & Kara Liste
+                    <Share2 className="h-4 w-4 text-sky-700 dark:text-sky-400" />
+                    <span>{copiedShareLink ? "Link Kopyalandı ✓" : "📋 Randevu Linkini Kopyala"}</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => setOtherSubTab("barbers")}
-                    className={`rounded-xl py-2.5 text-xs font-black transition cursor-pointer ${
-                      otherSubTab === "barbers"
-                        ? "bg-[#dfc39e] text-[#1a110b] shadow-sm"
-                        : "text-stone-700 dark:text-stone-300 hover:text-stone-950 dark:hover:text-white"
+                    onClick={() => setIsQrModalOpen(true)}
+                    className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl border border-amber-400 dark:border-[#dfc39e]/40 bg-amber-100 dark:bg-[#dfc39e]/15 px-4 py-3 text-xs font-black text-amber-900 dark:text-[#dfc39e] hover:bg-amber-200 dark:hover:bg-[#dfc39e]/25 transition active:scale-95 cursor-pointer shadow-sm"
+                  >
+                    <span>🖨️ Kapı Afiş Şablonu</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* DİĞER ALT BÖLÜM: 🎨 GÖRÜNÜM / TEMA & HESAP AYARLARI */}
+            {otherSubTab === "appearance_account" && (
+              <div className="space-y-3">
+                {/* Tema Değiştirici */}
+                <button
+                  type="button"
+                  onClick={toggleTheme}
+                  className="flex min-h-[64px] w-full items-center justify-between gap-3 rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] p-4 text-left transition hover:border-[#c88a53]/50 active:scale-[0.99] cursor-pointer shadow-sm"
+                >
+                  <div className="flex items-center gap-3.5">
+                    <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 dark:bg-white/10 text-amber-600 dark:text-amber-300">
+                      {theme === "dark" ? (
+                        <Sun className="h-5 w-5" />
+                      ) : (
+                        <Moon className="h-5 w-5" />
+                      )}
+                    </span>
+                    <div>
+                      <div className="text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
+                        Görünüm Teması
+                      </div>
+                      <p className="text-xs text-stone-500 dark:text-stone-400">
+                        {theme === "dark"
+                          ? "Koyu Mod aktif — Açık moda geçmek için dokunun"
+                          : "Açık Mod aktif — Koyu moda geçmek için dokunun"}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="rounded-xl bg-stone-100 dark:bg-white/10 px-3 py-1.5 text-xs font-black text-stone-700 dark:text-stone-200">
+                    {theme === "dark" ? "Koyu" : "Açık"}
+                  </span>
+                </button>
+
+                {/* Sesli Zil & Tarayıcı Bildirimleri */}
+                <button
+                  type="button"
+                  onClick={handleEnableNotificationsAndSound}
+                  className="flex min-h-[64px] w-full items-center justify-between gap-3 rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] p-4 text-left transition hover:border-emerald-500/50 active:scale-[0.99] cursor-pointer shadow-sm"
+                >
+                  <div className="flex items-center gap-3.5">
+                    <span
+                      className={`flex h-10 w-10 items-center justify-center rounded-xl ${
+                        notifPermission === "granted"
+                          ? "bg-emerald-100 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                          : "bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                      }`}
+                    >
+                      <Volume2 className="h-5 w-5" />
+                    </span>
+                    <div>
+                      <div className="text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
+                        Sesli Zil & Telefon Bildirimi
+                      </div>
+                      <p className="text-xs text-stone-500 dark:text-stone-400">
+                        Yeni randevu geldiğinde anlık ses ve bildirim uyarısı al
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={`rounded-xl px-3 py-1.5 text-xs font-black ${
+                      notifPermission === "granted"
+                        ? "bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300"
+                        : "bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-200"
                     }`}
                   >
-                    💺 Ustalar ({barbers.length})
-                  </button>
+                    {notifPermission === "granted" ? "Açık ✓" : "Aktif Et"}
+                  </span>
+                </button>
+
+                {/* Vitrini Gör & Güvenli Çıkış */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <Link
+                    href={`/?shop=${currentShop.slug}&preview=1`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-2xl border border-emerald-300 dark:border-emerald-500/35 bg-emerald-50 dark:bg-emerald-500/15 px-4 py-3 text-xs sm:text-sm font-black text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 transition shadow-sm"
+                  >
+                    <ExternalLink className="h-4 w-4" />
+                    <span>Müşteri Vitrinini Gör</span>
+                  </Link>
                   <button
                     type="button"
-                    onClick={() => setOtherSubTab("services")}
-                    className={`rounded-xl py-2.5 text-xs font-black transition cursor-pointer ${
-                      otherSubTab === "services"
-                        ? "bg-[#dfc39e] text-[#1a110b] shadow-sm"
-                        : "text-stone-700 dark:text-stone-300 hover:text-stone-950 dark:hover:text-white"
-                    }`}
+                    onClick={() => {
+                      const targetShopSlug = currentShop?.slug;
+                      lockAdminSession(targetShopSlug);
+                      if (typeof window !== "undefined") {
+                        window.location.href = targetShopSlug
+                          ? `/s/${encodeURIComponent(targetShopSlug)}`
+                          : "/admin";
+                      }
+                    }}
+                    className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-2xl border border-rose-300 dark:border-rose-500/35 bg-rose-50 dark:bg-rose-500/15 px-4 py-3 text-xs sm:text-sm font-black text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-500/25 transition cursor-pointer shadow-sm"
                   >
-                    ✂️ Hizmet & Fiyat
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setOtherSubTab("schedule")}
-                    className={`rounded-xl py-2.5 text-xs font-black transition cursor-pointer ${
-                      otherSubTab === "schedule"
-                        ? "bg-[#dfc39e] text-[#1a110b] shadow-sm"
-                        : "text-stone-700 dark:text-stone-300 hover:text-stone-950 dark:hover:text-white"
-                    }`}
-                  >
-                    ⏰ Saat & Kapora
+                    <LogOut className="h-4 w-4" />
+                    <span>Güvenli Çıkış</span>
                   </button>
                 </div>
               </div>
@@ -6048,6 +6087,86 @@ export default function AdminDashboardPage() {
                   </div>
                 </div>
 
+                {/* 💾 SAAT AYARLARINI KAYDET BUTONU */}
+                <div className="flex flex-wrap items-center justify-end gap-3 rounded-2xl border border-amber-500/30 dark:border-[#dfc39e]/30 bg-amber-50/50 dark:bg-[#141416] px-4 py-3 shadow-sm">
+                  {scheduleSavedSuccess && (
+                    <span className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
+                      Kaydedildi ✓
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    disabled={isSavingSchedule}
+                    onClick={handleSaveScheduleSettings}
+                    className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#d4af7a] via-[#e5cbb0] to-[#c69d65] px-5 py-2.5 text-xs font-extrabold text-[#1a110b] shadow-lg shadow-[#dfc39e]/25 transition hover:brightness-110 active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    <Save className="h-4 w-4" />
+                    <span>
+                      {isSavingSchedule ? "Kaydediliyor..." : "Saatleri Kaydet"}
+                    </span>
+                  </button>
+                </div>
+
+                <div className="rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] p-4">
+                  <h3 className="mb-3 flex items-center gap-2 text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
+                    <CalendarOff className="h-4 w-4 text-rose-600 dark:text-rose-400" />
+                    <span>Haftalık Tatil Günleri</span>
+                  </h3>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-7">
+                    {WEEKDAYS_TR.map((day) => {
+                      const isClosed = shopSettings.closedDays.includes(
+                        day.dayOfWeek
+                      );
+                      return (
+                        <button
+                          key={day.dayOfWeek}
+                          type="button"
+                          onClick={() => toggleClosedDay(day.dayOfWeek)}
+                          className={`rounded-xl border py-2.5 text-xs font-black ${
+                            isClosed
+                              ? "border-rose-500 bg-rose-100 dark:bg-rose-500/20 text-rose-800 dark:text-rose-300"
+                              : "border-emerald-500/40 bg-emerald-100 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
+                          }`}
+                        >
+                          {day.short}: {isClosed ? "KAPALI" : "AÇIK"}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] p-4">
+                  <h3 className="mb-2 text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
+                    Kara Liste Ön Kapora Tutarı (TL)
+                  </h3>
+                  <div className="flex flex-wrap gap-2">
+                    {[100, 150, 200, 300].map((amt) => (
+                      <button
+                        key={amt}
+                        type="button"
+                        onClick={() =>
+                          updateCurrentShopDepositPolicy(
+                            currentShop.depositPolicy,
+                            amt
+                          )
+                        }
+                        className={`rounded-xl border px-4 py-2 text-xs font-black ${
+                          currentShop.depositAmount === amt
+                            ? "border-amber-600 dark:border-[#f3e8dc] bg-[#dfc39e] text-[#1a110b]"
+                            : "border-stone-300 dark:border-white/15 bg-stone-100 dark:bg-[#101012] text-stone-800 dark:text-[#f3e8dc]"
+                        }`}
+                      >
+                        {amt} TL
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* 3E: WHATSAPP & OTO-CEVAP AYARLARI */}
+            {otherSubTab === "whatsapp" && (
+              <div className="space-y-4">
                 {/* 💬 WHATSAPP OTOMASYONU DURUMU & MESAJ ŞABLONLARI (DOĞRUDAN DÜZENLENEBİLİR TEXTAREA) */}
                 <div className="rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] p-4 shadow-sm space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-stone-200 dark:border-white/10 pb-3">
@@ -6365,81 +6484,6 @@ export default function AdminDashboardPage() {
                     </div>
                   </div>
                 </div>
-
-                {/* 💾 SAAT VE HATIRLATMA AYARLARINI KAYDET BUTONU */}
-                <div className="flex flex-wrap items-center justify-end gap-3 rounded-2xl border border-amber-500/30 dark:border-[#dfc39e]/30 bg-amber-50/50 dark:bg-[#141416] px-4 py-3 shadow-sm">
-                  {scheduleSavedSuccess && (
-                    <span className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
-                      Kaydedildi ✓
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    disabled={isSavingSchedule}
-                    onClick={handleSaveScheduleSettings}
-                    className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#d4af7a] via-[#e5cbb0] to-[#c69d65] px-5 py-2.5 text-xs font-extrabold text-[#1a110b] shadow-lg shadow-[#dfc39e]/25 transition hover:brightness-110 active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
-                  >
-                    <Save className="h-4 w-4" />
-                    <span>
-                      {isSavingSchedule ? "Kaydediliyor..." : "Saatleri Kaydet"}
-                    </span>
-                  </button>
-                </div>
-
-                <div className="rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] p-4">
-                  <h3 className="mb-3 flex items-center gap-2 text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
-                    <CalendarOff className="h-4 w-4 text-rose-600 dark:text-rose-400" />
-                    <span>Haftalık Tatil Günleri</span>
-                  </h3>
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-7">
-                    {WEEKDAYS_TR.map((day) => {
-                      const isClosed = shopSettings.closedDays.includes(
-                        day.dayOfWeek
-                      );
-                      return (
-                        <button
-                          key={day.dayOfWeek}
-                          type="button"
-                          onClick={() => toggleClosedDay(day.dayOfWeek)}
-                          className={`rounded-xl border py-2.5 text-xs font-black ${
-                            isClosed
-                              ? "border-rose-500 bg-rose-100 dark:bg-rose-500/20 text-rose-800 dark:text-rose-300"
-                              : "border-emerald-500/40 bg-emerald-100 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
-                          }`}
-                        >
-                          {day.short}: {isClosed ? "KAPALI" : "AÇIK"}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] p-4">
-                  <h3 className="mb-2 text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
-                    Kara Liste Ön Kapora Tutarı (TL)
-                  </h3>
-                  <div className="flex flex-wrap gap-2">
-                    {[100, 150, 200, 300].map((amt) => (
-                      <button
-                        key={amt}
-                        type="button"
-                        onClick={() =>
-                          updateCurrentShopDepositPolicy(
-                            currentShop.depositPolicy,
-                            amt
-                          )
-                        }
-                        className={`rounded-xl border px-4 py-2 text-xs font-black ${
-                          currentShop.depositAmount === amt
-                            ? "border-amber-600 dark:border-[#f3e8dc] bg-[#dfc39e] text-[#1a110b]"
-                            : "border-stone-300 dark:border-white/15 bg-stone-100 dark:bg-[#101012] text-stone-800 dark:text-[#f3e8dc]"
-                        }`}
-                      >
-                        {amt} TL
-                      </button>
-                    ))}
-                  </div>
-                </div>
               </div>
             )}
           </div>
@@ -6449,25 +6493,25 @@ export default function AdminDashboardPage() {
         <PwaInstallBanner mode="admin" />
 
         {/* ===================================================================== */}
-        {/* SABİT ALT NAVİGASYON BARI (BOTTOM NAVIGATION BAR — 5 SEKME)          */}
+        {/* SABİT ALT NAVİGASYON BARI (BOTTOM NAVIGATION BAR — 4 SEKME)          */}
         {/* ===================================================================== */}
         <nav
           aria-label="Berber Alt Menü"
-          className="fixed inset-x-0 bottom-0 z-50 border-t border-stone-200 dark:border-[#dfc39e]/35 bg-white/95 dark:bg-[#0e0b09]/95 px-1.5 py-2 backdrop-blur-xl shadow-lg"
+          className="fixed inset-x-0 bottom-0 z-50 border-t border-stone-200 dark:border-[#dfc39e]/35 bg-white/95 dark:bg-[#0e0b09]/95 px-2 py-2 backdrop-blur-xl shadow-lg"
         >
-          <div className="mx-auto grid max-w-xl grid-cols-5 gap-1">
+          <div className="mx-auto grid max-w-xl grid-cols-4 gap-1.5">
             {/* 1. 📋 Randevular */}
             <button
               type="button"
               onClick={() => setBottomTab("appointments")}
-              className={`flex flex-col items-center justify-center gap-1 rounded-2xl px-1 py-2 text-xs font-black transition cursor-pointer ${
+              className={`flex flex-col items-center justify-center gap-1 rounded-2xl px-1.5 py-2 text-xs font-black transition cursor-pointer ${
                 bottomTab === "appointments"
                   ? "bg-gradient-to-r from-[#d4af7a] via-[#e5cbb0] to-[#c69d65] text-[#1a110b] shadow-lg shadow-[#dfc39e]/25"
                   : "text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-[#fdf8f5]"
               }`}
             >
               <span className="text-base leading-none">📋</span>
-              <span className="truncate text-[10px] sm:text-xs">Randevular</span>
+              <span className="truncate text-[11px] sm:text-xs">Randevular</span>
             </button>
 
             {/* 2. 📅 Takvim */}
@@ -6480,14 +6524,14 @@ export default function AdminDashboardPage() {
                 setShowPastTimelineSlots(false);
                 setBottomTab("calendar");
               }}
-              className={`flex flex-col items-center justify-center gap-1 rounded-2xl px-1 py-2 text-xs font-black transition cursor-pointer ${
+              className={`flex flex-col items-center justify-center gap-1 rounded-2xl px-1.5 py-2 text-xs font-black transition cursor-pointer ${
                 bottomTab === "calendar"
                   ? "bg-gradient-to-r from-[#d4af7a] via-[#e5cbb0] to-[#c69d65] text-[#1a110b] shadow-lg shadow-[#dfc39e]/25"
                   : "text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-[#fdf8f5]"
               }`}
             >
               <span className="text-base leading-none">📅</span>
-              <span className="truncate text-[10px] sm:text-xs">Takvim</span>
+              <span className="truncate text-[11px] sm:text-xs">Takvim</span>
             </button>
 
             {/* 3. ➕ Ekle */}
@@ -6503,45 +6547,31 @@ export default function AdminDashboardPage() {
                 }
                 setBottomTab("quick_add");
               }}
-              className={`flex flex-col items-center justify-center gap-1 rounded-2xl px-1 py-2 text-xs font-black transition cursor-pointer ${
+              className={`flex flex-col items-center justify-center gap-1 rounded-2xl px-1.5 py-2 text-xs font-black transition cursor-pointer ${
                 bottomTab === "quick_add"
                   ? "bg-gradient-to-r from-emerald-500 to-teal-400 text-[#06150f] shadow-lg shadow-emerald-500/25"
                   : "text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-[#fdf8f5]"
               }`}
             >
               <span className="text-base leading-none">➕</span>
-              <span className="truncate text-[10px] sm:text-xs">Ekle</span>
+              <span className="truncate text-[11px] sm:text-xs">Ekle</span>
             </button>
 
-            {/* 4. 👥 Müşteriler */}
-            <button
-              type="button"
-              onClick={() => setBottomTab("customers")}
-              className={`flex flex-col items-center justify-center gap-1 rounded-2xl px-1 py-2 text-xs font-black transition cursor-pointer ${
-                bottomTab === "customers"
-                  ? "bg-gradient-to-r from-[#d4af7a] via-[#e5cbb0] to-[#c69d65] text-[#1a110b] shadow-lg shadow-[#dfc39e]/25"
-                  : "text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-[#fdf8f5]"
-              }`}
-            >
-              <span className="text-base leading-none">👥</span>
-              <span className="truncate text-[10px] sm:text-xs">Müşteriler</span>
-            </button>
-
-            {/* 5. ⚙️ Diğer */}
+            {/* 4. ⚙️ Diğer */}
             <button
               type="button"
               onClick={() => {
                 setOtherSubTab("hub");
                 setBottomTab("other");
               }}
-              className={`flex flex-col items-center justify-center gap-1 rounded-2xl px-1 py-2 text-xs font-black transition cursor-pointer ${
+              className={`flex flex-col items-center justify-center gap-1 rounded-2xl px-1.5 py-2 text-xs font-black transition cursor-pointer ${
                 bottomTab === "other"
                   ? "bg-gradient-to-r from-[#d4af7a] via-[#e5cbb0] to-[#c69d65] text-[#1a110b] shadow-lg shadow-[#dfc39e]/25"
                   : "text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-[#fdf8f5]"
               }`}
             >
               <span className="text-base leading-none">⚙️</span>
-              <span className="truncate text-[10px] sm:text-xs">Diğer</span>
+              <span className="truncate text-[11px] sm:text-xs">Diğer</span>
             </button>
           </div>
         </nav>
