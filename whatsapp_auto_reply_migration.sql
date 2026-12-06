@@ -13,8 +13,15 @@ CREATE TABLE IF NOT EXISTS public.whatsapp_auto_reply_logs (
   normalized_phone TEXT NOT NULL,
   matched_keyword TEXT DEFAULT NULL,
   last_replied_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  reply_count INTEGER NOT NULL DEFAULT 1,
+  window_started_at TIMESTAMPTZ DEFAULT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Mevcut tabloya geriye dönük uyumlu sayaç ve pencere başlangıç alanlarını güvenle ekle
+ALTER TABLE public.whatsapp_auto_reply_logs
+  ADD COLUMN IF NOT EXISTS reply_count INTEGER NOT NULL DEFAULT 1,
+  ADD COLUMN IF NOT EXISTS window_started_at TIMESTAMPTZ DEFAULT NULL;
 
 -- Aynı dükkan + aynı telefon için tek satır tutarak tablo şişmesini önler
 DO $$

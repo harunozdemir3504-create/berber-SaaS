@@ -64,6 +64,7 @@ export interface ShopSettings {
   autoReplyKeywords?: string; // Virgülle ayrılmış tetikleyici kelimeler (örn: "Samet&Berber, samet berber, randevu")
   autoReplyMessage?: string; // Otomatik yanıt şablonu ({link} ilgili dükkanın /s/[slug] linkiyle değişir)
   autoReplyCooldownHours?: number; // Varsayılan: 24 (Aynı numaraya tekrar oto-cevap bekleme süresi)
+  autoReplyMaxCount?: number; // Varsayılan: 3 (Bekleme süresi içinde aynı numaraya maksimum oto-cevap sayısı)
 }
 
 export type SlotState = "available" | "booked" | "break";
@@ -249,6 +250,7 @@ export const DEFAULT_AUTO_REPLY_MESSAGE =
   "Merhaba! Online randevunuzu saniyeler içinde oluşturmak için tıklayın: {link}";
 
 export const DEFAULT_AUTO_REPLY_COOLDOWN_HOURS = 24;
+export const DEFAULT_AUTO_REPLY_MAX_COUNT = 3;
 
 export function resolveShopReminderMinutes(
   shop?: Partial<TenantShop> | null

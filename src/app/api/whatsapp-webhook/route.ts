@@ -9,6 +9,7 @@ import {
 import { getShopBookingUrl, SITE_URL } from "@/lib/siteConfig";
 import {
   DEFAULT_AUTO_REPLY_COOLDOWN_HOURS,
+  DEFAULT_AUTO_REPLY_MAX_COUNT,
   DEFAULT_AUTO_REPLY_MESSAGE,
   type TenantShop,
 } from "@/data/mockData";
@@ -16,13 +17,22 @@ import {
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-// Eşzamanlı/çift webhook teslimatlarına karşı in-memory hız kilidi (Kalıcı cooldown Supabase'dedir)
+interface MemoryAutoReplyWindow {
+  windowStartedAt: number;
+  count: number;
+  lockUntil?: number;
+}
+
+// Eşzamanlı/çift webhook teslimatlarına karşı in-memory hız kilidi (Kalıcı sayaç ve pencere Supabase'dedir)
 const globalForAutoReply = globalThis as unknown as {
-  __waAutoReplyCooldownMem?: Map<string, number>;
+  __waAutoReplyWindowMem?: Map<string, MemoryAutoReplyWindow>;
 };
-const memoryCooldownMap: Map<string, number> =
-  globalForAutoReply.__waAutoReplyCooldownMem ??
-  (globalForAutoReply.__waAutoReplyCooldownMem = new Map<string, number>());
+const memoryAutoReplyMap: Map<string, MemoryAutoReplyWindow> =
+  globalForAutoReply.__waAutoReplyWindowMem ??
+  (globalForAutoReply.__waAutoReplyWindowMem = new Map<
+    string,
+    MemoryAutoReplyWindow
+  >());
 
 function normalizeTurkishForMatch(input: string): string {
   return String(input || "")
@@ -324,51 +334,127 @@ export async function POST(request: Request) {
       });
     }
 
-    // 6. Kalıcı Bekleme Süresi (Cooldown) Kontrolü
+    // 6. Kalıcı Bekleme Süresi (Cooldown) ve Pencere İçi Maksimum Yanıt Kontrolü
     const shopId = shop.slug.trim().toLowerCase();
     const cooldownHours =
       Number.isFinite(Number(settings.autoReplyCooldownHours)) &&
       Number(settings.autoReplyCooldownHours) > 0
         ? Number(settings.autoReplyCooldownHours)
         : DEFAULT_AUTO_REPLY_COOLDOWN_HOURS;
+    const maxReplyCount =
+      Number.isFinite(Number(settings.autoReplyMaxCount)) &&
+      Number(settings.autoReplyMaxCount) >= 1
+        ? Math.min(10, Math.round(Number(settings.autoReplyMaxCount)))
+        : DEFAULT_AUTO_REPLY_MAX_COUNT;
     const cooldownMs = cooldownHours * 60 * 60 * 1000;
     const nowMs = Date.now();
     const memKey = `${shopId}:${senderPhone}`;
 
-    const lastMemAt = memoryCooldownMap.get(memKey);
-    if (lastMemAt && nowMs - lastMemAt < cooldownMs) {
+    const prevMemState = memoryAutoReplyMap.get(memKey);
+    if (prevMemState?.lockUntil && nowMs < prevMemState.lockUntil) {
       return NextResponse.json({
         ok: true,
         ignored: true,
-        reason: "cooldown_active_memory",
+        reason: "concurrent_reply_in_progress",
       });
     }
+
+    if (
+      prevMemState &&
+      nowMs - prevMemState.windowStartedAt < cooldownMs &&
+      prevMemState.count >= maxReplyCount
+    ) {
+      return NextResponse.json({
+        ok: true,
+        ignored: true,
+        reason: "cooldown_limit_reached_memory",
+        replyCount: prevMemState.count,
+        maxReplyCount,
+      });
+    }
+
+    let currentWindowStartMs = nowMs;
+    let currentCount = 0;
+    let dbHasWindowColumns = true;
 
     try {
       const { data: logRow, error: logErr } = await supabase
         .from("whatsapp_auto_reply_logs")
-        .select("last_replied_at")
+        .select("last_replied_at, reply_count, window_started_at")
         .eq("shop_id", shopId)
         .eq("normalized_phone", senderPhone)
         .maybeSingle();
 
-      if (!logErr && logRow?.last_replied_at) {
-        const lastRepliedMs = new Date(logRow.last_replied_at).getTime();
-        if (!Number.isNaN(lastRepliedMs) && nowMs - lastRepliedMs < cooldownMs) {
-          memoryCooldownMap.set(memKey, lastRepliedMs);
-          return NextResponse.json({
-            ok: true,
-            ignored: true,
-            reason: "cooldown_active_db",
-          });
+      if (logErr) {
+        // Yeni kolonlar henüz Supabase'de eklenmediyse geriye dönük uyumlu fallback okuma yap
+        dbHasWindowColumns = false;
+        const { data: legacyRow, error: legacyErr } = await supabase
+          .from("whatsapp_auto_reply_logs")
+          .select("last_replied_at")
+          .eq("shop_id", shopId)
+          .eq("normalized_phone", senderPhone)
+          .maybeSingle();
+
+        if (!legacyErr && legacyRow?.last_replied_at) {
+          const lastRepliedMs = new Date(legacyRow.last_replied_at).getTime();
+          if (!Number.isNaN(lastRepliedMs) && nowMs - lastRepliedMs < cooldownMs) {
+            currentWindowStartMs = lastRepliedMs;
+            currentCount = 1;
+          }
+        }
+      } else if (logRow) {
+        const rawWindowStart = logRow.window_started_at || logRow.last_replied_at;
+        const parsedWindowStart = rawWindowStart
+          ? new Date(rawWindowStart).getTime()
+          : Number.NaN;
+        const parsedCount =
+          Number.isFinite(Number(logRow.reply_count)) &&
+          Number(logRow.reply_count) >= 1
+            ? Math.round(Number(logRow.reply_count))
+            : 1;
+
+        if (!Number.isNaN(parsedWindowStart) && nowMs - parsedWindowStart < cooldownMs) {
+          currentWindowStartMs = parsedWindowStart;
+          currentCount = parsedCount;
         }
       }
     } catch (logReadErr) {
       console.warn("[WhatsApp Webhook] Cooldown okuma uyarısı:", logReadErr);
     }
 
-    // Eşzamanlı ikinci webhook'u engellemek için belleği hemen kilitle
-    memoryCooldownMap.set(memKey, nowMs);
+    // Bellek içi aktif pencere sayacı DB'den büyükse (ör. yeni kolonlar henüz yoksa) senkron tut
+    if (
+      prevMemState &&
+      nowMs - prevMemState.windowStartedAt < cooldownMs &&
+      prevMemState.count > currentCount
+    ) {
+      currentWindowStartMs = prevMemState.windowStartedAt;
+      currentCount = prevMemState.count;
+    }
+
+    if (currentCount >= maxReplyCount) {
+      memoryAutoReplyMap.set(memKey, {
+        windowStartedAt: currentWindowStartMs,
+        count: currentCount,
+      });
+      return NextResponse.json({
+        ok: true,
+        ignored: true,
+        reason: "cooldown_limit_reached_db",
+        replyCount: currentCount,
+        maxReplyCount,
+      });
+    }
+
+    const nextCount = currentCount + 1;
+    const nextWindowStartMs = currentCount === 0 ? nowMs : currentWindowStartMs;
+
+    // Eşzamanlı ikinci webhook'u engellemek için belleği kısa süreli kilitle
+    memoryAutoReplyMap.set(memKey, {
+      windowStartedAt: nextWindowStartMs,
+      count: nextCount,
+      lockUntil: nowMs + 10_000,
+    });
 
     // 7. İnsan benzeri 1.5 - 2 saniye bekleme (Ban koruması)
     const delayMs = 1500 + Math.floor(Math.random() * 500);
@@ -400,23 +486,67 @@ export async function POST(request: Request) {
     );
 
     if (sendRes.ok) {
-      // Kalıcı cooldown kaydını yaz (hata olursa akışı kırma)
+      // Kilit süresini kaldır, güncel sayaç ve pencereyi bellekte tut
+      memoryAutoReplyMap.set(memKey, {
+        windowStartedAt: nextWindowStartMs,
+        count: nextCount,
+      });
+
+      // Kalıcı cooldown/sayaç kaydını yaz (hata olursa akışı kırma)
       try {
-        await supabase.from("whatsapp_auto_reply_logs").upsert(
-          {
-            shop_id: shopId,
-            normalized_phone: senderPhone,
-            matched_keyword: matchedKeyword,
-            last_replied_at: new Date().toISOString(),
-          },
-          { onConflict: "shop_id,normalized_phone" }
-        );
+        const nowIso = new Date().toISOString();
+        const windowIso = new Date(nextWindowStartMs).toISOString();
+        if (dbHasWindowColumns) {
+          const { error: upsertErr } = await supabase
+            .from("whatsapp_auto_reply_logs")
+            .upsert(
+              {
+                shop_id: shopId,
+                normalized_phone: senderPhone,
+                matched_keyword: matchedKeyword,
+                last_replied_at: nowIso,
+                reply_count: nextCount,
+                window_started_at: windowIso,
+              },
+              { onConflict: "shop_id,normalized_phone" }
+            );
+
+          if (upsertErr) {
+            // Kolon eksikse eski şema ile güvenli fallback yaz
+            await supabase.from("whatsapp_auto_reply_logs").upsert(
+              {
+                shop_id: shopId,
+                normalized_phone: senderPhone,
+                matched_keyword: matchedKeyword,
+                last_replied_at: nowIso,
+              },
+              { onConflict: "shop_id,normalized_phone" }
+            );
+          }
+        } else {
+          await supabase.from("whatsapp_auto_reply_logs").upsert(
+            {
+              shop_id: shopId,
+              normalized_phone: senderPhone,
+              matched_keyword: matchedKeyword,
+              last_replied_at: nowIso,
+            },
+            { onConflict: "shop_id,normalized_phone" }
+          );
+        }
       } catch (logWriteErr) {
         console.warn("[WhatsApp Webhook] Cooldown yazma uyarısı:", logWriteErr);
       }
     } else {
-      // Gönderilemediyse bellek kilidini serbest bırak
-      memoryCooldownMap.delete(memKey);
+      // Gönderilemediyse bellek durumunu önceki haline döndür
+      if (prevMemState) {
+        memoryAutoReplyMap.set(memKey, {
+          windowStartedAt: prevMemState.windowStartedAt,
+          count: prevMemState.count,
+        });
+      } else {
+        memoryAutoReplyMap.delete(memKey);
+      }
     }
 
     return NextResponse.json({
@@ -424,6 +554,8 @@ export async function POST(request: Request) {
       replied: sendRes.ok,
       shopSlug: shop.slug,
       matchedKeyword,
+      replyCount: sendRes.ok ? nextCount : currentCount,
+      maxReplyCount,
       sendResult: sendRes,
     });
   } catch (err) {

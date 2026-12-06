@@ -78,6 +78,7 @@ import {
   Appointment,
   Barber,
   DEFAULT_AUTO_REPLY_COOLDOWN_HOURS,
+  DEFAULT_AUTO_REPLY_MAX_COUNT,
   DEFAULT_AUTO_REPLY_MESSAGE,
   DEFAULT_BOOKING_CONFIRMATION_TEMPLATE,
   DEFAULT_REMINDER_TEMPLATE,
@@ -347,6 +348,8 @@ export default function AdminDashboardPage() {
   );
   const [autoReplyCooldownHoursDraft, setAutoReplyCooldownHoursDraft] =
     useState<number>(DEFAULT_AUTO_REPLY_COOLDOWN_HOURS);
+  const [autoReplyMaxCountDraft, setAutoReplyMaxCountDraft] =
+    useState<number>(DEFAULT_AUTO_REPLY_MAX_COUNT);
   const [isSavingAutoReply, setIsSavingAutoReply] = useState<boolean>(false);
   const [autoReplySavedSuccess, setAutoReplySavedSuccess] = useState<boolean>(false);
 
@@ -386,6 +389,12 @@ export default function AdminDashboardPage() {
         ? savedCooldown
         : DEFAULT_AUTO_REPLY_COOLDOWN_HOURS
     );
+    const savedMaxCount = Number(s?.autoReplyMaxCount);
+    setAutoReplyMaxCountDraft(
+      Number.isFinite(savedMaxCount) && savedMaxCount >= 1
+        ? Math.min(10, Math.round(savedMaxCount))
+        : DEFAULT_AUTO_REPLY_MAX_COUNT
+    );
   }, [hydrated, currentShop]);
 
   const handleSaveAutoReplySettings = () => {
@@ -395,6 +404,10 @@ export default function AdminDashboardPage() {
       1,
       Math.min(168, Math.round(Number(autoReplyCooldownHoursDraft) || DEFAULT_AUTO_REPLY_COOLDOWN_HOURS))
     );
+    const safeMaxCount = Math.max(
+      1,
+      Math.min(10, Math.round(Number(autoReplyMaxCountDraft) || DEFAULT_AUTO_REPLY_MAX_COUNT))
+    );
     const cleanMsg =
       autoReplyMessageDraft.trim() || DEFAULT_AUTO_REPLY_MESSAGE;
     updateShopSettings({
@@ -402,13 +415,15 @@ export default function AdminDashboardPage() {
       autoReplyKeywords: autoReplyKeywordsDraft.trim(),
       autoReplyMessage: cleanMsg,
       autoReplyCooldownHours: safeCooldown,
+      autoReplyMaxCount: safeMaxCount,
     });
     setAutoReplyCooldownHoursDraft(safeCooldown);
+    setAutoReplyMaxCountDraft(safeMaxCount);
     setAutoReplySavedSuccess(true);
     triggerToast(
       "Oto-Cevap Botu Kaydedildi ✅",
       autoReplyEnabledDraft
-        ? `Anahtar kelime oto-cevap aktif (${safeCooldown} saat bekleme süresi).`
+        ? `Anahtar kelime oto-cevap aktif (${safeCooldown} saat içinde en fazla ${safeMaxCount} yanıt).`
         : "Anahtar kelime oto-cevap ayarları kaydedildi (şu an kapalı).",
       "whatsapp"
     );
@@ -6268,32 +6283,63 @@ export default function AdminDashboardPage() {
                       </p>
                     </div>
 
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-[#101012] p-3">
-                      <div>
-                        <div className="text-xs font-extrabold text-stone-800 dark:text-[#e6ccb2]">
-                          Aynı Numaraya Tekrar Gönderim Bekleme Süresi (Saat)
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="flex flex-col justify-between gap-3 rounded-xl border border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-[#101012] p-3">
+                        <div>
+                          <div className="text-xs font-extrabold text-stone-800 dark:text-[#e6ccb2]">
+                            Aynı Numaraya Bekleme Süresi (Saat)
+                          </div>
+                          <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                            Spam ve ban koruması için aynı kişiye bu süre boyunca en fazla belirlenen sayıda yanıt gider.
+                          </p>
                         </div>
-                        <p className="text-[11px] text-stone-500 dark:text-stone-400">
-                          Spam ve ban koruması için aynı kişiye bu süre dolmadan tekrar oto-cevap gitmez.
-                        </p>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <input
+                            type="number"
+                            min={1}
+                            max={168}
+                            value={autoReplyCooldownHoursDraft}
+                            onChange={(e) => {
+                              setAutoReplyCooldownHoursDraft(
+                                Math.max(1, Number(e.target.value) || DEFAULT_AUTO_REPLY_COOLDOWN_HOURS)
+                              );
+                              setAutoReplySavedSuccess(false);
+                            }}
+                            className="h-9 w-20 rounded-xl border border-stone-300 dark:border-white/15 bg-white dark:bg-[#181411] px-2.5 text-center text-sm font-black text-stone-900 dark:text-white focus:border-emerald-500 focus:outline-none"
+                          />
+                          <span className="text-xs font-bold text-stone-600 dark:text-stone-300">
+                            saat
+                          </span>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <input
-                          type="number"
-                          min={1}
-                          max={168}
-                          value={autoReplyCooldownHoursDraft}
-                          onChange={(e) => {
-                            setAutoReplyCooldownHoursDraft(
-                              Math.max(1, Number(e.target.value) || 24)
-                            );
-                            setAutoReplySavedSuccess(false);
-                          }}
-                          className="h-9 w-20 rounded-xl border border-stone-300 dark:border-white/15 bg-white dark:bg-[#181411] px-2.5 text-center text-sm font-black text-stone-900 dark:text-white focus:border-emerald-500 focus:outline-none"
-                        />
-                        <span className="text-xs font-bold text-stone-600 dark:text-stone-300">
-                          saat
-                        </span>
+
+                      <div className="flex flex-col justify-between gap-3 rounded-xl border border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-[#101012] p-3">
+                        <div>
+                          <div className="text-xs font-extrabold text-stone-800 dark:text-[#e6ccb2]">
+                            Süre İçinde Maksimum Yanıt
+                          </div>
+                          <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                            Bekleme süresi içinde aynı numaraya gönderilecek maksimum oto-cevap sayısı (1-10).
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <input
+                            type="number"
+                            min={1}
+                            max={10}
+                            value={autoReplyMaxCountDraft}
+                            onChange={(e) => {
+                              setAutoReplyMaxCountDraft(
+                                Math.max(1, Math.min(10, Number(e.target.value) || DEFAULT_AUTO_REPLY_MAX_COUNT))
+                              );
+                              setAutoReplySavedSuccess(false);
+                            }}
+                            className="h-9 w-20 rounded-xl border border-stone-300 dark:border-white/15 bg-white dark:bg-[#181411] px-2.5 text-center text-sm font-black text-stone-900 dark:text-white focus:border-emerald-500 focus:outline-none"
+                          />
+                          <span className="text-xs font-bold text-stone-600 dark:text-stone-300">
+                            yanıt
+                          </span>
+                        </div>
                       </div>
                     </div>
 
