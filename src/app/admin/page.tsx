@@ -119,6 +119,38 @@ type OtherSubTab =
   | "shop_info"
   | "appearance_account";
 
+const QUICK_ADD_GUNLER = [
+  "Pazar",
+  "Pazartesi",
+  "Salı",
+  "Çarşamba",
+  "Perşembe",
+  "Cuma",
+  "Cumartesi",
+] as const;
+
+function formatQuickShortDateWithDay(isoDate?: string | null): string {
+  const input = String(isoDate || "").trim();
+  const match = input.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (!match) return "Diğer Günler";
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const localDate = new Date(year, month - 1, day);
+  if (
+    Number.isNaN(localDate.getTime()) ||
+    localDate.getFullYear() !== year ||
+    localDate.getMonth() !== month - 1 ||
+    localDate.getDate() !== day
+  ) {
+    return "Diğer Günler";
+  }
+  const dd = String(day).padStart(2, "0");
+  const mm = String(month).padStart(2, "0");
+  const gunAdi = QUICK_ADD_GUNLER[localDate.getDay()] || "";
+  return `${dd}.${mm} ${gunAdi}`.trim();
+}
+
 export default function AdminDashboardPage() {
   const {
     currentShop,
@@ -1145,11 +1177,15 @@ export default function AdminDashboardPage() {
   };
 
   // ➕ HIZLI EKLE KAYDETME FONKSİYONU (3 Kutu: İsim, Saat, Hizmet)
+  const todayIsoStr = toStrictIsoDate(todayDay.isoDate || todayDay.id);
+  const strictQuickDayId = toStrictIsoDate(quickDayId) || todayIsoStr;
+
   const quickSelectedDay = useMemo(
     () =>
-      liveDays.find((d) => d.id === quickDayId) ||
-      resolveDayMetadata(quickDayId),
-    [liveDays, quickDayId]
+      liveDays.find(
+        (d) => toStrictIsoDate(d.isoDate || d.id) === strictQuickDayId
+      ) || resolveDayMetadata(strictQuickDayId),
+    [liveDays, strictQuickDayId]
   );
   const quickSelectedBarber =
     realBarbers.find((b) => b.id === quickBarberId) ||
@@ -1167,12 +1203,16 @@ export default function AdminDashboardPage() {
     0
   );
   const isQuickDayToday =
-    Boolean(quickSelectedDay?.isToday) ||
-    toStrictIsoDate(quickDayId) === toStrictIsoDate(todayDay.id);
+    Boolean(quickSelectedDay?.isToday) || strictQuickDayId === todayIsoStr;
+  const isQuickOtherDaySelected = !isQuickDayToday;
+  const isQuickDayClosed = shopSettings.closedDays.includes(
+    quickSelectedDay.dayOfWeek
+  );
 
   const quickAvailableSlots = useMemo(() => {
+    if (isQuickDayClosed) return [];
     const allDaySlots = getSlotsForDay(
-      quickDayId,
+      strictQuickDayId,
       quickSelectedBarber?.id
     );
     const rawSlots = allDaySlots.filter((slot) => slot.state === "available");
@@ -1207,9 +1247,10 @@ export default function AdminDashboardPage() {
     });
   }, [
     getSlotsForDay,
-    quickDayId,
+    strictQuickDayId,
     quickSelectedBarber?.id,
     isQuickDayToday,
+    isQuickDayClosed,
     nowMinutes,
     quickTotalDuration,
     shopSettings?.closeTime,
@@ -1234,6 +1275,10 @@ export default function AdminDashboardPage() {
     e.preventDefault();
     setQuickError("");
 
+    if (isQuickDayClosed) {
+      setQuickError("Seçilen gün haftalık tatil olarak kapalı. Lütfen başka bir gün seçiniz.");
+      return;
+    }
     if (!quickTime) {
       setQuickError("Lütfen boş saatlerden birini seçiniz.");
       return;
@@ -1298,6 +1343,7 @@ export default function AdminDashboardPage() {
           shopName: currentShop.name,
           customerName: finalName,
           customerPhone: finalPhone,
+          appointmentDate: strictQuickDate,
           dateLabel: quickSelectedDay.chipLabel,
           time: quickTime,
           servicesSummary,
@@ -4105,40 +4151,70 @@ export default function AdminDashboardPage() {
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-1.5">
-                    {liveDays.slice(0, 2).map((d) => {
-                      const isSelected =
-                        quickDayId === d.id ||
-                        toStrictIsoDate(quickDayId) === toStrictIsoDate(d.isoDate || d.id);
-                      return (
-                        <button
-                          key={d.id}
-                          type="button"
-                          onClick={() => {
-                            setQuickDayId(d.id);
-                            setQuickTime("");
-                          }}
-                          className={`cursor-pointer relative flex items-center justify-center gap-2 rounded-xl py-2 px-3 text-xs font-bold transition-all ${
-                            isSelected
-                              ? "bg-gradient-to-r from-[#dfc39e] to-[#cba37b] text-[#1a110b] font-black shadow-md shadow-[#dfc39e]/20 ring-1 ring-[#dfc39e]"
-                              : "border border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-[#181411] text-stone-700 dark:text-stone-300 hover:border-stone-300 dark:hover:border-white/25 hover:bg-stone-100 dark:hover:bg-[#1f1a16]"
-                          }`}
-                        >
-                          <CalendarDays className={`h-3.5 w-3.5 ${isSelected ? "text-[#1a110b]" : "text-[#dfc39e]"}`} />
-                          <span>{d.isToday ? "Bugün" : d.isTomorrow ? "Yarın" : d.chipLabel}</span>
-                          {d.isToday && (
-                            <span
-                              className={`text-[9px] px-1 rounded font-black uppercase ${
-                                isSelected
-                                  ? "bg-[#1a110b]/15 text-[#1a110b]"
-                                  : "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-                              }`}
-                            >
-                              Canlı
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
+                    {/* Bugün */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuickDayId(todayIsoStr);
+                        setQuickTime("");
+                      }}
+                      className={`cursor-pointer relative flex min-h-[42px] items-center justify-center gap-2 rounded-xl py-2 px-3 text-xs font-bold transition-all ${
+                        isQuickDayToday
+                          ? "bg-gradient-to-r from-[#dfc39e] to-[#cba37b] text-[#1a110b] font-black shadow-md shadow-[#dfc39e]/20 ring-1 ring-[#dfc39e]"
+                          : "border border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-[#181411] text-stone-700 dark:text-stone-300 hover:border-stone-300 dark:hover:border-white/25 hover:bg-stone-100 dark:hover:bg-[#1f1a16]"
+                      }`}
+                    >
+                      <CalendarDays className={`h-3.5 w-3.5 shrink-0 ${isQuickDayToday ? "text-[#1a110b]" : "text-[#dfc39e]"}`} />
+                      <span>Bugün</span>
+                      <span
+                        className={`text-[9px] px-1 rounded font-black uppercase ${
+                          isQuickDayToday
+                            ? "bg-[#1a110b]/15 text-[#1a110b]"
+                            : "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                        }`}
+                      >
+                        Canlı
+                      </span>
+                    </button>
+
+                    {/* Diğer Günler (Tüm cihazlarda sorunsuz native takvim overlay) */}
+                    <div
+                      className={`relative overflow-hidden cursor-pointer flex min-h-[42px] items-center justify-center gap-2 rounded-xl py-2 px-3 text-xs font-bold transition-all ${
+                        isQuickOtherDaySelected
+                          ? "bg-gradient-to-r from-[#dfc39e] to-[#cba37b] text-[#1a110b] font-black shadow-md shadow-[#dfc39e]/20 ring-1 ring-[#dfc39e]"
+                          : "border border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-[#181411] text-stone-700 dark:text-stone-300 hover:border-stone-300 dark:hover:border-white/25 hover:bg-stone-100 dark:hover:bg-[#1f1a16]"
+                      }`}
+                    >
+                      <CalendarDays className={`h-3.5 w-3.5 shrink-0 ${isQuickOtherDaySelected ? "text-[#1a110b]" : "text-[#dfc39e]"}`} />
+                      <span className="truncate">
+                        {isQuickOtherDaySelected
+                          ? formatQuickShortDateWithDay(strictQuickDayId)
+                          : "Diğer Günler"}
+                      </span>
+                      <input
+                        type="date"
+                        aria-label="Diğer Günler Takvim Seçimi"
+                        min={todayIsoStr}
+                        value={isQuickOtherDaySelected ? strictQuickDayId : ""}
+                        onClick={(e) => {
+                          try {
+                            e.currentTarget.showPicker?.();
+                          } catch {
+                            // iOS Safari / desteklemeyen tarayıcılar kendi yerel takvimini açar
+                          }
+                        }}
+                        onChange={(e) => {
+                          const val = (e.target.value || "").trim();
+                          if (!val || val < todayIsoStr) {
+                            setQuickDayId(todayIsoStr);
+                          } else {
+                            setQuickDayId(val);
+                          }
+                          setQuickTime("");
+                        }}
+                        className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                      />
+                    </div>
                   </div>
                 </div>
 
@@ -4278,7 +4354,9 @@ export default function AdminDashboardPage() {
                   <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 p-3 text-center text-xs font-bold text-amber-700 dark:text-amber-400 flex items-center justify-center gap-2">
                     <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0" />
                     <span>
-                      {isQuickDayToday
+                      {isQuickDayClosed
+                        ? "Seçilen gün haftalık tatil günü olarak kapalı. Lütfen başka bir gün seçiniz."
+                        : isQuickDayToday
                         ? "Bugün için seçilen personelde uygun boş saat kalmadı."
                         : "Bu gün için seçilen personelde uygun boş saat kalmadı."}
                     </span>
@@ -4677,11 +4755,8 @@ export default function AdminDashboardPage() {
                   setQuickName(c.name);
                   setQuickPhone(c.phone);
                   setQuickCustomerBlockedWarning(Boolean(c.isBlocked));
-                  if (
-                    toStrictIsoDate(quickDayId) !== toStrictIsoDate(todayDay.id) &&
-                    toStrictIsoDate(quickDayId) !== toStrictIsoDate(tomorrowDay.id)
-                  ) {
-                    setQuickDayId(todayDay.id);
+                  if (!strictQuickDayId || strictQuickDayId < todayIsoStr) {
+                    setQuickDayId(todayIsoStr);
                     setQuickTime("");
                   }
                   setBottomTab("quick_add");
@@ -6348,11 +6423,8 @@ export default function AdminDashboardPage() {
             <button
               type="button"
               onClick={() => {
-                if (
-                  toStrictIsoDate(quickDayId) !== toStrictIsoDate(todayDay.id) &&
-                  toStrictIsoDate(quickDayId) !== toStrictIsoDate(tomorrowDay.id)
-                ) {
-                  setQuickDayId(todayDay.id);
+                if (!strictQuickDayId || strictQuickDayId < todayIsoStr) {
+                  setQuickDayId(todayIsoStr);
                   setQuickTime("");
                 }
                 setBottomTab("quick_add");

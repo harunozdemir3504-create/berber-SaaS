@@ -17,7 +17,13 @@ import {
   Search,
   MessageCircle,
 } from "lucide-react";
-import { getLiveDaysMetadata, getTurkeyNow, toStrictIsoDate, Appointment } from "@/data/mockData";
+import {
+  getLiveDaysMetadata,
+  getTurkeyNow,
+  resolveDayMetadata,
+  toStrictIsoDate,
+  Appointment,
+} from "@/data/mockData";
 import {
   useBarber,
   minutesToTime,
@@ -25,6 +31,38 @@ import {
   hasValidCustomerPhone,
 } from "@/context/BarberContext";
 import CustomerAutocompleteFields from "@/components/CustomerAutocompleteFields";
+
+const GUNLER = [
+  "Pazar",
+  "Pazartesi",
+  "Salı",
+  "Çarşamba",
+  "Perşembe",
+  "Cuma",
+  "Cumartesi",
+] as const;
+
+function formatShortDateWithDay(isoDate?: string | null): string {
+  const input = String(isoDate || "").trim();
+  const match = input.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (!match) return "Diğer Günler";
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const localDate = new Date(year, month - 1, day);
+  if (
+    Number.isNaN(localDate.getTime()) ||
+    localDate.getFullYear() !== year ||
+    localDate.getMonth() !== month - 1 ||
+    localDate.getDate() !== day
+  ) {
+    return "Diğer Günler";
+  }
+  const dd = String(day).padStart(2, "0");
+  const mm = String(month).padStart(2, "0");
+  const gunAdi = GUNLER[localDate.getDay()] || "";
+  return `${dd}.${mm} ${gunAdi}`.trim();
+}
 
 type ModalTab = "phone" | "block";
 
@@ -132,10 +170,17 @@ export default function QuickBookingModal({
   );
   const totalDuration = selectedServices.reduce((sum, s) => sum + s.duration, 0);
 
+  const todayStr = toStrictIsoDate(liveDays[0]?.isoDate || liveDays[0]?.id);
+  const strictDayId = toStrictIsoDate(dayId) || todayStr;
+  const strictBlockDayId = toStrictIsoDate(blockDayId) || todayStr;
+
   const selectedDay =
-    liveDays.find((d) => d.id === dayId) || liveDays[0];
+    liveDays.find((d) => toStrictIsoDate(d.isoDate || d.id) === strictDayId) ||
+    resolveDayMetadata(strictDayId);
   const blockDay =
-    liveDays.find((d) => d.id === blockDayId) || liveDays[0];
+    liveDays.find(
+      (d) => toStrictIsoDate(d.isoDate || d.id) === strictBlockDayId
+    ) || resolveDayMetadata(strictBlockDayId);
 
   // Gün değiştiğinde önceki günün seçili saatini temizle
   useEffect(() => {
@@ -148,32 +193,40 @@ export default function QuickBookingModal({
   }, [blockDayId]);
 
   const isPhoneDayToday =
-    Boolean(selectedDay?.isToday) ||
-    toStrictIsoDate(dayId) === toStrictIsoDate(liveDays[0]?.id);
+    Boolean(selectedDay?.isToday) || strictDayId === todayStr;
+  const isPhoneOtherDaySelected = !isPhoneDayToday;
+  const isBlockDayToday =
+    Boolean(blockDay?.isToday) || strictBlockDayId === todayStr;
+  const isBlockOtherDaySelected = !isBlockDayToday;
+
+  const isPhoneDayClosed = shopSettings.closedDays.includes(selectedDay.dayOfWeek);
+  const isBlockDayClosed = shopSettings.closedDays.includes(blockDay.dayOfWeek);
 
   const phoneSlots = useMemo(() => {
-    const raw = getSlotsForDay(dayId, barberId || undefined);
+    if (isPhoneDayClosed) return [];
+    const raw = getSlotsForDay(strictDayId, barberId || undefined);
     if (!isPhoneDayToday) return raw;
     const nowTr = getTurkeyNow();
     const currentMinutes = nowTr.getHours() * 60 + nowTr.getMinutes();
     return raw.filter((s) => timeToMinutes(s.time) + 30 > currentMinutes);
-  }, [getSlotsForDay, dayId, barberId, isPhoneDayToday]);
+  }, [getSlotsForDay, strictDayId, barberId, isPhoneDayToday, isPhoneDayClosed]);
 
   useEffect(() => {
-    if (tab === "phone" && phoneSlots.length > 0) {
-      if (!time || !phoneSlots.some((s) => s.time === time)) {
-        const firstAvail = phoneSlots.find((s) => s.state === "available");
-        if (firstAvail) setTime(firstAvail.time);
-      }
+    if (tab !== "phone") return;
+    if (isPhoneDayClosed || phoneSlots.length === 0) {
+      if (time) setTime("");
+      return;
     }
-  }, [tab, phoneSlots, time]);
+    const currentSlot = phoneSlots.find((s) => s.time === time);
+    if (!time || !currentSlot || currentSlot.state !== "available") {
+      const firstAvail = phoneSlots.find((s) => s.state === "available");
+      setTime(firstAvail ? firstAvail.time : "");
+    }
+  }, [tab, phoneSlots, time, isPhoneDayClosed]);
   const blockSlots = useMemo(
-    () => getSlotsForDay(blockDayId, blockBarberId || undefined),
-    [getSlotsForDay, blockDayId, blockBarberId]
+    () => getSlotsForDay(strictBlockDayId, blockBarberId || undefined),
+    [getSlotsForDay, strictBlockDayId, blockBarberId]
   );
-
-  const isPhoneDayClosed = shopSettings.closedDays.includes(selectedDay.dayOfWeek);
-  const isBlockDayClosed = shopSettings.closedDays.includes(blockDay.dayOfWeek);
 
   // End time options for block
   const blockEndOptions = useMemo(() => {
@@ -202,6 +255,10 @@ export default function QuickBookingModal({
     }
     if (selectedServices.length === 0) {
       setError("Lütfen en az bir hizmet seçiniz.");
+      return;
+    }
+    if (isPhoneDayClosed) {
+      setError("Bu gün haftalık tatil olarak kapalı. Lütfen başka bir gün seçiniz.");
       return;
     }
     if (!time) {
@@ -255,6 +312,7 @@ export default function QuickBookingModal({
           shopName: currentShop.name,
           customerName: finalName,
           customerPhone: finalPhone,
+          appointmentDate: strictDayId,
           dateLabel: `${selectedDay.label} (${selectedDay.dateStr})`,
           time,
           servicesSummary,
@@ -517,31 +575,62 @@ export default function QuickBookingModal({
                     <label className={labelCls}>
                       <CalendarDays className="h-3.5 w-3.5 text-[#c88a53]" /> Tarih *
                     </label>
-                    <div className="flex gap-2 overflow-x-auto pb-1">
-                      {liveDays.slice(0, 2).map((d) => {
-                        const closed = shopSettings.closedDays.includes(d.dayOfWeek);
-                        return (
-                          <button
-                            key={d.id}
-                            type="button"
-                            onClick={() => {
-                              setDayId(d.id);
-                              setTime("");
-                            }}
-                            className={`flex min-w-[64px] shrink-0 flex-col items-center rounded-xl border px-2.5 py-2 text-xs transition ${
-                              dayId === d.id
-                                ? "border-[#e6ccb2]/60 bg-gradient-to-b from-[#c88a53]/35 to-[#1c1613] text-[#fdf8f5]"
-                                : "border-[#c88a53]/20 bg-[#14100d] text-[#e6ccb2]/80 hover:border-[#c88a53]/50"
-                            } ${closed ? "opacity-50" : ""}`}
-                          >
-                            <span className="text-[10px] font-semibold">{d.label}</span>
-                            <span className="text-base font-black">{d.dayNumber}</span>
-                            <span className="text-[9px] font-bold text-[#c88a53]">
-                              {closed ? "KAPALI" : d.monthShort}
-                            </span>
-                          </button>
-                        );
-                      })}
+                    <div className="grid grid-cols-2 gap-2">
+                      {/* Bugün */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDayId(todayStr);
+                          setTime("");
+                        }}
+                        className={`flex min-h-[48px] items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-extrabold transition cursor-pointer ${
+                          isPhoneDayToday
+                            ? "border-[#e6ccb2]/60 bg-gradient-to-r from-[#b47b48] via-[#c88a53] to-[#9a6334] text-[#1a110b] shadow-md shadow-[#c88a53]/25"
+                            : "border-[#c88a53]/25 bg-[#14100d] text-[#e6ccb2]/85 hover:border-[#c88a53]/55"
+                        }`}
+                      >
+                        <CalendarDays className="h-4 w-4 shrink-0" />
+                        <span>Bugün</span>
+                      </button>
+
+                      {/* Diğer Günler (Native Takvim Overlay) */}
+                      <div
+                        className={`relative overflow-hidden flex min-h-[48px] items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-extrabold transition cursor-pointer ${
+                          isPhoneOtherDaySelected
+                            ? "border-[#e6ccb2]/60 bg-gradient-to-r from-[#b47b48] via-[#c88a53] to-[#9a6334] text-[#1a110b] shadow-md shadow-[#c88a53]/25"
+                            : "border-[#c88a53]/25 bg-[#14100d] text-[#e6ccb2]/85 hover:border-[#c88a53]/55"
+                        }`}
+                      >
+                        <CalendarDays className="h-4 w-4 shrink-0" />
+                        <span className="truncate">
+                          {isPhoneOtherDaySelected
+                            ? formatShortDateWithDay(strictDayId)
+                            : "Diğer Günler"}
+                        </span>
+                        <input
+                          type="date"
+                          aria-label="Diğer Günler Takvim Seçimi"
+                          min={todayStr}
+                          value={isPhoneOtherDaySelected ? strictDayId : ""}
+                          onClick={(e) => {
+                            try {
+                              e.currentTarget.showPicker?.();
+                            } catch {
+                              // iOS Safari / desteklemeyen tarayıcılar kendi yerel takvimini açar
+                            }
+                          }}
+                          onChange={(e) => {
+                            const val = (e.target.value || "").trim();
+                            if (!val || val < todayStr) {
+                              setDayId(todayStr);
+                            } else {
+                              setDayId(val);
+                            }
+                            setTime("");
+                          }}
+                          className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                        />
+                      </div>
                     </div>
                   </div>
 
@@ -700,32 +789,64 @@ export default function QuickBookingModal({
                     <label className={labelCls}>
                       <CalendarDays className="h-3.5 w-3.5 text-[#c88a53]" /> Tarih *
                     </label>
-                    <div className="flex gap-2 overflow-x-auto pb-1">
-                      {liveDays.slice(0, 2).map((d) => {
-                        const closed = shopSettings.closedDays.includes(d.dayOfWeek);
-                        return (
-                          <button
-                            key={d.id}
-                            type="button"
-                            onClick={() => {
-                              setBlockDayId(d.id);
-                              setBlockStart("");
-                              setBlockEnd("");
-                            }}
-                            className={`flex min-w-[64px] shrink-0 flex-col items-center rounded-xl border px-2.5 py-2 text-xs transition ${
-                              blockDayId === d.id
-                                ? "border-[#e6ccb2]/60 bg-gradient-to-b from-[#c88a53]/35 to-[#1c1613] text-[#fdf8f5]"
-                                : "border-[#c88a53]/20 bg-[#14100d] text-[#e6ccb2]/80 hover:border-[#c88a53]/50"
-                            } ${closed ? "opacity-50" : ""}`}
-                          >
-                            <span className="text-[10px] font-semibold">{d.label}</span>
-                            <span className="text-base font-black">{d.dayNumber}</span>
-                            <span className="text-[9px] font-bold text-[#c88a53]">
-                              {closed ? "KAPALI" : d.monthShort}
-                            </span>
-                          </button>
-                        );
-                      })}
+                    <div className="grid grid-cols-2 gap-2">
+                      {/* Bugün */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBlockDayId(todayStr);
+                          setBlockStart("");
+                          setBlockEnd("");
+                        }}
+                        className={`flex min-h-[48px] items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-extrabold transition cursor-pointer ${
+                          isBlockDayToday
+                            ? "border-[#e6ccb2]/60 bg-gradient-to-r from-[#b47b48] via-[#c88a53] to-[#9a6334] text-[#1a110b] shadow-md shadow-[#c88a53]/25"
+                            : "border-[#c88a53]/25 bg-[#14100d] text-[#e6ccb2]/85 hover:border-[#c88a53]/55"
+                        }`}
+                      >
+                        <CalendarDays className="h-4 w-4 shrink-0" />
+                        <span>Bugün</span>
+                      </button>
+
+                      {/* Diğer Günler (Native Takvim Overlay) */}
+                      <div
+                        className={`relative overflow-hidden flex min-h-[48px] items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-extrabold transition cursor-pointer ${
+                          isBlockOtherDaySelected
+                            ? "border-[#e6ccb2]/60 bg-gradient-to-r from-[#b47b48] via-[#c88a53] to-[#9a6334] text-[#1a110b] shadow-md shadow-[#c88a53]/25"
+                            : "border-[#c88a53]/25 bg-[#14100d] text-[#e6ccb2]/85 hover:border-[#c88a53]/55"
+                        }`}
+                      >
+                        <CalendarDays className="h-4 w-4 shrink-0" />
+                        <span className="truncate">
+                          {isBlockOtherDaySelected
+                            ? formatShortDateWithDay(strictBlockDayId)
+                            : "Diğer Günler"}
+                        </span>
+                        <input
+                          type="date"
+                          aria-label="Kapatılacak Diğer Günler Takvim Seçimi"
+                          min={todayStr}
+                          value={isBlockOtherDaySelected ? strictBlockDayId : ""}
+                          onClick={(e) => {
+                            try {
+                              e.currentTarget.showPicker?.();
+                            } catch {
+                              // iOS Safari / desteklemeyen tarayıcılar kendi yerel takvimini açar
+                            }
+                          }}
+                          onChange={(e) => {
+                            const val = (e.target.value || "").trim();
+                            if (!val || val < todayStr) {
+                              setBlockDayId(todayStr);
+                            } else {
+                              setBlockDayId(val);
+                            }
+                            setBlockStart("");
+                            setBlockEnd("");
+                          }}
+                          className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                        />
+                      </div>
                     </div>
                   </div>
 
