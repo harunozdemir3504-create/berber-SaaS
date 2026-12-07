@@ -5,7 +5,6 @@ import {
   getEvolutionConfig,
   normalizeEvolutionPhone,
   sendEvolutionMessage,
-  type EvolutionSendResult,
 } from "@/lib/evolution";
 import { getShopBookingUrl, SITE_URL } from "@/lib/siteConfig";
 import {
@@ -175,11 +174,18 @@ function resolveSenderTarget(
       rawData && typeof rawData === "object" && !Array.isArray(rawData)
         ? (rawData as Record<string, unknown>)
         : undefined;
+    const rawDataKey =
+      rawDataObj?.key && typeof rawDataObj.key === "object"
+        ? (rawDataObj.key as Record<string, unknown>)
+        : undefined;
 
     const altCandidates = [
       keyObj.remoteJidAlt,
+      rawDataKey?.remoteJidAlt,
       firstMsg.senderPn,
       rawDataObj?.senderPn,
+      keyObj.participantAlt,
+      rawDataKey?.participantAlt,
       keyObj.senderPn,
     ];
 
@@ -194,7 +200,7 @@ function resolveSenderTarget(
       }
     }
 
-    // key.remoteJidAlt ve data.senderPn yoksa numara normalizasyonuna takılmadan doğrudan key.remoteJid kullan
+    // Gerçek telefon numarası yoksa asla 90 ekleme veya normalizasyon yapma; tam @lid JID'ini sakla
     const lidIdentifier = remoteJid.split("@")[0]?.trim() || "";
     if (!lidIdentifier) {
       return null;
@@ -217,130 +223,6 @@ function resolveSenderTarget(
     cooldownKey: normalized,
     isLidFallback: false,
   };
-}
-
-async function sendEvolutionMessageToRawJid(
-  instanceName: string,
-  remoteJid: string,
-  text: string
-): Promise<EvolutionSendResult> {
-  const cleanInstance = (instanceName || "").trim();
-  const cleanJid = (remoteJid || "").trim();
-  const trimmedText = String(text || "").trim();
-
-  if (!cleanInstance) {
-    return { ok: false, skipped: true, reason: "missing_instance_name" };
-  }
-  if (!cleanJid) {
-    return {
-      ok: false,
-      instanceName: cleanInstance,
-      skipped: true,
-      reason: "lid_unresolved",
-    };
-  }
-  if (!trimmedText) {
-    return {
-      ok: false,
-      instanceName: cleanInstance,
-      toPhone: cleanJid,
-      skipped: true,
-      reason: "empty_text",
-    };
-  }
-
-  const { baseUrl, apiKey, configured } = getEvolutionConfig();
-  if (!configured) {
-    return {
-      ok: false,
-      instanceName: cleanInstance,
-      toPhone: cleanJid,
-      skipped: true,
-      reason: "evolution_not_configured",
-    };
-  }
-
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-  };
-  if (apiKey) {
-    headers.apikey = apiKey;
-  }
-
-  const sendOnce = async (body: Record<string, unknown>): Promise<Response> => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 6000);
-    try {
-      return await fetch(
-        `${baseUrl}/message/sendText/${encodeURIComponent(cleanInstance)}`,
-        {
-          method: "POST",
-          headers,
-          body: JSON.stringify(body),
-          signal: controller.signal,
-          cache: "no-store",
-        }
-      );
-    } finally {
-      clearTimeout(timer);
-    }
-  };
-
-  try {
-    let res = await sendOnce({ number: cleanJid, text: trimmedText });
-
-    if (res.status === 400) {
-      const errBody = await res.text().catch(() => "");
-      if (errBody.includes("textMessage")) {
-        res = await sendOnce({
-          number: cleanJid,
-          textMessage: { text: trimmedText },
-        });
-      } else {
-        return {
-          ok: false,
-          instanceName: cleanInstance,
-          toPhone: cleanJid,
-          status: 400,
-          reason: "lid_unresolved",
-          error: errBody.slice(0, 200) || "HTTP 400",
-        };
-      }
-    }
-
-    if (!res.ok) {
-      const errText = await res.text().catch(() => "");
-      return {
-        ok: false,
-        instanceName: cleanInstance,
-        toPhone: cleanJid,
-        status: res.status,
-        reason: "lid_unresolved",
-        error: errText.slice(0, 200) || `HTTP ${res.status}`,
-      };
-    }
-
-    return {
-      ok: true,
-      instanceName: cleanInstance,
-      toPhone: cleanJid,
-      status: res.status,
-    };
-  } catch (error) {
-    const isAbort = error instanceof Error && error.name === "AbortError";
-    const msg = isAbort
-      ? "Timeout (6000ms)"
-      : error instanceof Error
-        ? error.message
-        : "Unknown Evolution error";
-    return {
-      ok: false,
-      instanceName: cleanInstance,
-      toPhone: cleanJid,
-      reason: "lid_unresolved",
-      error: msg,
-    };
-  }
 }
 
 function verifyOptionalWebhookSecret(request: Request): boolean {
@@ -806,17 +688,11 @@ export async function POST(request: Request) {
     const instanceToUse =
       (shop.whatsappInstanceName || shop.shopSettings?.whatsappInstanceName || rawInstance).trim();
 
-    const sendRes = sender.isLidFallback
-      ? await sendEvolutionMessageToRawJid(
-          instanceToUse,
-          sender.replyTarget,
-          renderedReply
-        )
-      : await sendEvolutionMessage(
-          instanceToUse,
-          sender.replyTarget,
-          renderedReply
-        );
+    const sendRes = await sendEvolutionMessage(
+      instanceToUse,
+      sender.replyTarget,
+      renderedReply
+    );
 
     if (sendRes.ok) {
       // Kilit süresini kaldır, güncel sayaç ve pencereyi bellekte tut

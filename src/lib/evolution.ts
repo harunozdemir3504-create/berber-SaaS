@@ -87,8 +87,20 @@ export function isPhoneAllowedByGuard(normalizedPhone: string): boolean {
     return true;
   }
 
-  const allowedNumbers = rawAllowlist
+  const rawEntries = rawAllowlist
     .split(/[,;\s]+/)
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+
+  if (
+    rawEntries.some(
+      (entry) => entry.toLowerCase() === normalizedPhone.trim().toLowerCase()
+    )
+  ) {
+    return true;
+  }
+
+  const allowedNumbers = rawEntries
     .map((entry) => normalizeEvolutionPhone(entry))
     .filter((val): val is string => Boolean(val));
 
@@ -96,7 +108,16 @@ export function isPhoneAllowedByGuard(normalizedPhone: string): boolean {
     return true;
   }
 
-  return allowedNumbers.includes(normalizedPhone);
+  const targetLower = normalizedPhone.trim().toLowerCase();
+  if (targetLower.endsWith("@lid")) {
+    return false;
+  }
+
+  const comparablePhone = targetLower.endsWith("@s.whatsapp.net")
+    ? normalizeEvolutionPhone(normalizedPhone.split("@")[0] || "")
+    : normalizedPhone;
+
+  return Boolean(comparablePhone && allowedNumbers.includes(comparablePhone));
 }
 
 /**
@@ -455,7 +476,14 @@ export async function sendEvolutionMessage(
     };
   }
 
-  const cleanPhone = normalizeEvolutionPhone(toPhone);
+  const rawTarget = String(toPhone || "").trim();
+  const lowerTarget = rawTarget.toLowerCase();
+  const isRawJid =
+    (lowerTarget.endsWith("@lid") || lowerTarget.endsWith("@s.whatsapp.net")) &&
+    (rawTarget.split("@")[0]?.trim().length || 0) > 0;
+
+  // @lid veya @s.whatsapp.net JID geldiyse telefon normalizasyonunu (90 ekleme / rakam ayıklama) atla
+  const cleanPhone = isRawJid ? rawTarget : normalizeEvolutionPhone(rawTarget);
   if (!cleanPhone) {
     return {
       ok: false,
