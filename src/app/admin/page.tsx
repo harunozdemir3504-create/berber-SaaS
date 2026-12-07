@@ -118,6 +118,7 @@ type OtherSubTab =
   | "stats_blacklist"
   | "shop_info"
   | "appearance_account";
+type RevenuePeriodFilter = "today" | "week" | "month" | "all";
 
 const QUICK_ADD_GUNLER = [
   "Pazar",
@@ -241,6 +242,8 @@ export default function AdminDashboardPage() {
   );
   const [otherSubTab, setOtherSubTab] =
     useState<OtherSubTab>("hub");
+  const [revenuePeriod, setRevenuePeriod] =
+    useState<RevenuePeriodFilter>("month");
   const [customerCount, setCustomerCount] = useState<number>(0);
 
   // Aktif dükkanın kayıtlı müşteri sayısını hafif HEAD sorgusuyla çek (Multi-tenant izole)
@@ -2350,6 +2353,188 @@ export default function AdminDashboardPage() {
       };
     });
   }, [realBarbers, appointments, todayDay.id, isCountedInRevenue]);
+
+  // 📊 KAPSAMLI CİRO & RANDEVU ANALİTİĞİ (Sadece mevcut randevu verilerinden salt-okunur hesaplanır)
+  const revenueAnalytics = useMemo(() => {
+    const todayIso = toStrictIsoDate(todayDay.id);
+    const currentMonthPrefix = todayIso.substring(0, 7); // "YYYY-MM"
+
+    // Türkiye haftası: Pazartesi - Pazar
+    const [y, m, d] = todayIso.split("-").map(Number);
+    const refDate = new Date(y, (m || 1) - 1, d || 1);
+    const dow = refDate.getDay(); // 0=Pazar ... 6=Cmt
+    const diffToMonday = dow === 0 ? 6 : dow - 1;
+    const mondayDate = new Date(y, (m || 1) - 1, (d || 1) - diffToMonday);
+    const sundayDate = new Date(y, (m || 1) - 1, (d || 1) - diffToMonday + 6);
+    const fmtIso = (dt: Date) =>
+      `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(
+        dt.getDate()
+      ).padStart(2, "0")}`;
+    const weekStartIso = fmtIso(mondayDate);
+    const weekEndIso = fmtIso(sundayDate);
+
+    const realAppointments = appointments.filter((a) => !a.isBlockedSlot);
+
+    const isInPeriod = (apt: Appointment, period: RevenuePeriodFilter): boolean => {
+      if (period === "all") return true;
+      const iso = getAppointmentIsoDate(apt);
+      if (!iso) return false;
+      if (period === "today") return iso === todayIso;
+      if (period === "week") return iso >= weekStartIso && iso <= weekEndIso;
+      if (period === "month") return iso.startsWith(currentMonthPrefix);
+      return true;
+    };
+
+    const isActiveUpcoming = (apt: Appointment): boolean =>
+      (apt.status === "pending" ||
+        apt.status === "confirmed" ||
+        apt.status === "upcoming") &&
+      !isAppointmentPast(apt);
+
+    const summarizePeriod = (period: RevenuePeriodFilter) => {
+      const scoped = realAppointments.filter((a) => isInPeriod(a, period));
+      const completed = scoped.filter((a) => isCountedInRevenue(a));
+      const active = scoped.filter((a) => isActiveUpcoming(a));
+      const cancelled = scoped.filter((a) => a.status === "cancelled");
+      const noShow = scoped.filter((a) => a.status === "no_show");
+
+      const revenue = completed.reduce(
+        (sum, a) => sum + (Number(a.totalPrice) || 0),
+        0
+      );
+      const expectedRevenue = active.reduce(
+        (sum, a) => sum + (Number(a.totalPrice) || 0),
+        0
+      );
+
+      return {
+        totalBooked: scoped.length,
+        completedCount: completed.length,
+        activeCount: active.length,
+        cancelledCount: cancelled.length,
+        noShowCount: noShow.length,
+        revenue,
+        expectedRevenue,
+        scoped,
+        completed,
+        active,
+      };
+    };
+
+    const periods = {
+      today: summarizePeriod("today"),
+      week: summarizePeriod("week"),
+      month: summarizePeriod("month"),
+      all: summarizePeriod("all"),
+    };
+
+    const selected = periods[revenuePeriod];
+    const avgTicket =
+      selected.completedCount > 0
+        ? Math.round(selected.revenue / selected.completedCount)
+        : 0;
+    const completionRate =
+      selected.totalBooked > 0
+        ? Math.round((selected.completedCount / selected.totalBooked) * 100)
+        : 0;
+    const onlineCount = selected.scoped.filter(
+      (a) => a.bookingSource !== "phone"
+    ).length;
+    const phoneCount = selected.scoped.filter(
+      (a) => a.bookingSource === "phone"
+    ).length;
+
+    // En çok tercih edilen hizmetler (iptal ve gelmeyenler hariç)
+    const serviceMap = new Map<string, { name: string; count: number; revenue: number }>();
+    selected.scoped
+      .filter((a) => a.status !== "cancelled" && a.status !== "no_show")
+      .forEach((apt) => {
+        const list = Array.isArray(apt.services) ? apt.services : [];
+        list.forEach((svc) => {
+          const svcName = (svc?.name || "").trim();
+          if (!svcName) return;
+          const prev = serviceMap.get(svcName) || {
+            name: svcName,
+            count: 0,
+            revenue: 0,
+          };
+          prev.count += 1;
+          prev.revenue += Number(svc?.price) || 0;
+          serviceMap.set(svcName, prev);
+        });
+      });
+
+    const topServices = Array.from(serviceMap.values())
+      .sort((a, b) => b.count - a.count || b.revenue - a.revenue)
+      .slice(0, 5);
+
+    // Personel bazlı seçili dönem + hakediş hesaplama
+    const totalPeriodRevenue = selected.revenue;
+    const staffBreakdown = realBarbers.map((b) => {
+      const matchesBarber = (a: Appointment) =>
+        a.barberId === b.id ||
+        a.barberName.toLowerCase().includes(b.name.toLowerCase());
+
+      const periodScoped = selected.scoped.filter(matchesBarber);
+      const periodCompleted = selected.completed.filter(matchesBarber);
+      const periodActive = selected.active.filter(matchesBarber);
+      const periodRevenue = periodCompleted.reduce(
+        (sum, a) => sum + (Number(a.totalPrice) || 0),
+        0
+      );
+
+      const staffAll = staffRevenueStats.find((s) => s.barber.id === b.id);
+      const commissionRate =
+        typeof b.commissionRate === "number" && Number.isFinite(b.commissionRate)
+          ? Math.max(0, Math.min(100, b.commissionRate))
+          : 100;
+      const periodCommission = Math.round(
+        periodRevenue * (commissionRate / 100)
+      );
+      const periodShopShare = Math.max(0, periodRevenue - periodCommission);
+      const sharePercent =
+        totalPeriodRevenue > 0
+          ? Math.round((periodRevenue / totalPeriodRevenue) * 100)
+          : 0;
+
+      return {
+        barber: b,
+        commissionRate,
+        periodRevenue,
+        periodCommission,
+        periodShopShare,
+        periodCompletedCount: periodCompleted.length,
+        periodActiveCount: periodActive.length,
+        periodTotalBooked: periodScoped.length,
+        sharePercent,
+        todayRevenue: staffAll?.todayRevenue ?? 0,
+        todayCount: staffAll?.todayCount ?? 0,
+        monthRevenue: staffAll?.monthRevenue ?? 0,
+        monthCount: staffAll?.monthCount ?? 0,
+        totalRevenue: staffAll?.totalRevenue ?? 0,
+        totalCount: staffAll?.totalCount ?? 0,
+      };
+    });
+
+    return {
+      periods,
+      selected,
+      avgTicket,
+      completionRate,
+      onlineCount,
+      phoneCount,
+      topServices,
+      staffBreakdown,
+    };
+  }, [
+    appointments,
+    realBarbers,
+    todayDay.id,
+    revenuePeriod,
+    isCountedInRevenue,
+    isAppointmentPast,
+    staffRevenueStats,
+  ]);
 
   // Canlı Günlük Özet Şeridi (Mini Dashboard) Metrikleri
   const todaySummaryMetrics = useMemo(() => {
@@ -4464,19 +4649,49 @@ export default function AdminDashboardPage() {
           <div className="space-y-4">
             {otherSubTab === "hub" ? (
               <div className="flex flex-col gap-2.5">
-                {/* 1. Müşteriler */}
+                {/* 1. Ciro, Randevu Özeti & Hakediş (En Üstte) */}
+                <button
+                  type="button"
+                  onClick={() => setOtherSubTab("stats_blacklist")}
+                  className="group flex min-h-[68px] w-full items-center justify-between gap-3 rounded-2xl border border-emerald-500/45 dark:border-emerald-400/35 bg-gradient-to-r from-emerald-50/90 via-white to-amber-50/60 dark:from-[#122019] dark:via-[#151716] dark:to-[#1a1612] px-4 py-3 text-left shadow-sm transition-all hover:border-emerald-500 active:scale-[0.99] cursor-pointer"
+                >
+                  <div className="flex min-w-0 items-center gap-3.5">
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-700 text-white shadow-sm shadow-emerald-600/25">
+                      <TrendingUp className="h-5 w-5 stroke-[2.3]" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                        <span className="text-sm sm:text-[15px] font-black text-stone-900 dark:text-[#fdf8f5]">
+                          Ciro & Randevu Özeti
+                        </span>
+                        <span className="inline-flex items-center rounded-full bg-emerald-600 dark:bg-emerald-500/25 px-2.5 py-0.5 text-[11px] font-black text-white dark:text-emerald-300">
+                          Bu Ay {revenueAnalytics.periods.month.revenue.toLocaleString("tr-TR")} ₺
+                        </span>
+                        <span className="inline-flex items-center rounded-full bg-stone-100 dark:bg-white/10 px-2 py-0.5 text-[10px] font-black text-stone-700 dark:text-stone-200">
+                          {revenueAnalytics.periods.all.totalBooked} Randevu
+                        </span>
+                      </div>
+                      <p className="mt-0.5 truncate text-xs font-medium text-stone-600 dark:text-stone-400">
+                        Günlük/haftalık/aylık ciro, randevu sayıları, usta hakedişi ve kara liste
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronRight className="h-5 w-5 shrink-0 text-stone-400 dark:text-stone-500 transition-transform group-hover:translate-x-0.5 group-hover:text-emerald-600 dark:group-hover:text-emerald-400" />
+                </button>
+
+                {/* 2. Müşteriler */}
                 <button
                   type="button"
                   onClick={() => setOtherSubTab("customers")}
-                  className="group flex min-h-[64px] w-full items-center justify-between gap-3 rounded-2xl border border-[#c88a53]/45 bg-gradient-to-r from-amber-50/90 via-white to-amber-50/50 dark:from-[#211914] dark:via-[#171310] dark:to-[#141416] px-4 py-3 text-left shadow-sm transition-all hover:border-[#c88a53] active:scale-[0.99] cursor-pointer"
+                  className="group flex min-h-[60px] w-full items-center justify-between gap-3 rounded-2xl border border-[#c88a53]/40 bg-gradient-to-r from-amber-50/75 via-white to-amber-50/40 dark:from-[#211914] dark:via-[#171310] dark:to-[#141416] px-4 py-3 text-left shadow-sm transition-all hover:border-[#c88a53] active:scale-[0.99] cursor-pointer"
                 >
                   <div className="flex min-w-0 items-center gap-3.5">
-                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#d4af7a] via-[#e5cbb0] to-[#b47b48] text-[#1a110b] shadow-sm shadow-[#c88a53]/25">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#d4af7a] via-[#e5cbb0] to-[#b47b48] text-[#1a110b] shadow-sm shadow-[#c88a53]/25">
                       <Users className="h-5 w-5 stroke-[2.2]" />
                     </span>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm sm:text-[15px] font-black text-stone-900 dark:text-[#fdf8f5]">
+                        <span className="text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
                           Müşteriler
                         </span>
                         <span className="inline-flex items-center rounded-full bg-[#dfc39e] px-2.5 py-0.5 text-[11px] font-black text-[#1a110b]">
@@ -4637,28 +4852,6 @@ export default function AdminDashboardPage() {
                   <ChevronRight className="h-5 w-5 shrink-0 text-stone-400 dark:text-stone-500 transition-transform group-hover:translate-x-0.5 group-hover:text-[#c88a53]" />
                 </button>
 
-                {/* 7. Ciro, Personel Hakedişi & Kara Liste */}
-                <button
-                  type="button"
-                  onClick={() => setOtherSubTab("stats_blacklist")}
-                  className="group flex min-h-[60px] w-full items-center justify-between gap-3 rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] px-4 py-3 text-left shadow-sm transition-all hover:border-[#c88a53]/60 active:scale-[0.99] cursor-pointer"
-                >
-                  <div className="flex min-w-0 items-center gap-3.5">
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-100 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300">
-                      <TrendingUp className="h-5 w-5" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
-                        Ciro, Personel Hakedişi & Kara Liste
-                      </div>
-                      <p className="mt-0.5 truncate text-xs text-stone-500 dark:text-stone-400">
-                        Günlük/aylık kazanç dağılımı, yedek liste ve ortak kara liste
-                      </p>
-                    </div>
-                  </div>
-                  <ChevronRight className="h-5 w-5 shrink-0 text-stone-400 dark:text-stone-500 transition-transform group-hover:translate-x-0.5 group-hover:text-[#c88a53]" />
-                </button>
-
                 {/* 8. Salon Bilgileri */}
                 <button
                   type="button"
@@ -4730,7 +4923,7 @@ export default function AdminDashboardPage() {
                   {otherSubTab === "whatsapp" && "WhatsApp & Oto-Cevap Ayarları"}
                   {otherSubTab === "qr_link" && "Randevu Linki & QR Kod"}
                   {otherSubTab === "barbers" && `Ustalar & Koltuklar (${barbers.length})`}
-                  {otherSubTab === "stats_blacklist" && "Ciro, Hakediş & Kara Liste"}
+                  {otherSubTab === "stats_blacklist" && "Ciro & Randevu Özeti"}
                   {otherSubTab === "shop_info" && "Salon Bilgileri"}
                   {otherSubTab === "appearance_account" && "Görünüm / Tema & Hesap Ayarları"}
                 </span>
@@ -5170,149 +5363,446 @@ export default function AdminDashboardPage() {
               </div>
             )}
 
-            {/* 3A: CİRO HESAPLARI VE KARA LİSTE */}
-            {otherSubTab === "stats_blacklist" && (
-              <div className="space-y-5">
-                {/* Gelir & İstatistik Kartları */}
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  <div className="rounded-2xl border border-emerald-500/30 bg-emerald-50/70 dark:bg-[#141416] p-4">
-                    <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
-                      Tamamlanan Ciro
-                    </span>
-                    <p className="mt-1 text-xl font-black text-stone-900 dark:text-[#fdf8f5]">
-                      {completedRevenue.toLocaleString("tr-TR")} TL
-                    </p>
+            {/* 3A: CİRO, RANDEVU İSTATİSTİKLERİ, HAKEDİŞ VE KARA LİSTE */}
+            {otherSubTab === "stats_blacklist" && (() => {
+              const periodLabels: Record<RevenuePeriodFilter, string> = {
+                today: "Bugün",
+                week: "Bu Hafta",
+                month: "Bu Ay",
+                all: "Tüm Zamanlar",
+              };
+              const sel = revenueAnalytics.selected;
+              const totalForBar = Math.max(1, sel.totalBooked);
+              const completedPct = (sel.completedCount / totalForBar) * 100;
+              const activePct = (sel.activeCount / totalForBar) * 100;
+              const cancelledPct = (sel.cancelledCount / totalForBar) * 100;
+              const noShowPct = (sel.noShowCount / totalForBar) * 100;
+              const topServiceMaxCount = Math.max(
+                1,
+                revenueAnalytics.topServices[0]?.count || 1
+              );
+
+              return (
+              <div className="space-y-4">
+                {/* 1. Dönem Seçici (Bugün / Bu Hafta / Bu Ay / Tüm Zamanlar) */}
+                <div className="grid grid-cols-4 gap-1.5 rounded-2xl border border-stone-200 dark:border-white/10 bg-stone-100/80 dark:bg-[#101012] p-1.5">
+                  {(["today", "week", "month", "all"] as RevenuePeriodFilter[]).map(
+                    (p) => {
+                      const active = revenuePeriod === p;
+                      return (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() => setRevenuePeriod(p)}
+                          className={`rounded-xl px-2 py-2 text-xs font-black transition cursor-pointer ${
+                            active
+                              ? "bg-white dark:bg-[#231c16] text-stone-900 dark:text-[#f3e8dc] shadow-sm ring-1 ring-emerald-500/40 dark:ring-[#dfc39e]/40"
+                              : "text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200"
+                          }`}
+                        >
+                          {p === "all" ? "Tümü" : periodLabels[p]}
+                        </button>
+                      );
+                    }
+                  )}
+                </div>
+
+                {/* 2. Ana Ciro Özet Kartı + 4 Dönem Hızlı Karşılaştırma */}
+                <div className="rounded-2xl border border-emerald-500/30 bg-emerald-50/60 dark:bg-[#141416] p-4 sm:p-5 shadow-sm">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                    <div>
+                      <span className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wide text-emerald-800 dark:text-emerald-300">
+                        <TrendingUp className="h-3.5 w-3.5" />
+                        <span>{periodLabels[revenuePeriod]} Net Ciro</span>
+                      </span>
+                      <p className="mt-1 text-3xl sm:text-4xl font-black tracking-tight text-stone-900 dark:text-[#fdf8f5]">
+                        {sel.revenue.toLocaleString("tr-TR")} ₺
+                      </p>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs font-bold text-stone-600 dark:text-stone-400">
+                        <span>{sel.completedCount} tamamlanan randevu</span>
+                        <span className="opacity-40">•</span>
+                        <span>
+                          Ort. {revenueAnalytics.avgTicket.toLocaleString("tr-TR")} ₺ / randevu
+                        </span>
+                      </div>
+                    </div>
+
+                    {sel.expectedRevenue > 0 && (
+                      <div className="inline-flex items-center gap-2 self-start sm:self-end rounded-xl border border-sky-500/30 bg-sky-50 dark:bg-sky-500/10 px-3 py-2">
+                        <Clock className="h-4 w-4 text-sky-700 dark:text-sky-300 shrink-0" />
+                        <div className="text-left">
+                          <span className="block text-[10px] font-bold text-sky-800 dark:text-sky-300">
+                            Beklenen Ek Ciro ({sel.activeCount} aktif)
+                          </span>
+                          <span className="text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
+                            +{sel.expectedRevenue.toLocaleString("tr-TR")} ₺
+                          </span>
+                        </div>
+                      </div>
+                    )}
                   </div>
-                  <div className="rounded-2xl border border-amber-400/50 dark:border-[#dfc39e]/40 bg-amber-50/70 dark:bg-[#141416] p-4">
-                    <span className="text-xs font-bold text-amber-900 dark:text-[#f3e8dc]">
-                      Kurtarılan Gelir
-                    </span>
-                    <p className="mt-1 text-xl font-black text-amber-800 dark:text-[#dfc39e]">
-                      {stats.savedRevenue.toLocaleString("tr-TR")} TL
-                    </p>
-                  </div>
-                  <div className="rounded-2xl border border-sky-500/30 bg-sky-50/70 dark:bg-[#141416] p-4">
-                    <span className="text-xs font-bold text-sky-800 dark:text-sky-300">
-                      Yedek Doluluk
-                    </span>
-                    <p className="mt-1 text-xl font-black text-stone-900 dark:text-[#fdf8f5]">
-                      {stats.waitlistFilled} Koltuk
-                    </p>
-                  </div>
-                  <div className="rounded-2xl border border-rose-500/30 bg-rose-50/70 dark:bg-[#141416] p-4">
-                    <span className="text-xs font-bold text-rose-800 dark:text-rose-300">
-                      No-Show Kalkanı
-                    </span>
-                    <p className="mt-1 text-xl font-black text-stone-900 dark:text-[#fdf8f5]">
-                      {stats.preventedNoShows} Koruma
-                    </p>
+
+                  {/* 4 Dönem Karşılaştırma Kutuları (Tıklanabilir) */}
+                  <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {(
+                      [
+                        { key: "today", label: "Bugün" },
+                        { key: "week", label: "Bu Hafta" },
+                        { key: "month", label: "Bu Ay" },
+                        { key: "all", label: "Toplam" },
+                      ] as { key: RevenuePeriodFilter; label: string }[]
+                    ).map(({ key, label }) => {
+                      const item = revenueAnalytics.periods[key];
+                      const isSelected = revenuePeriod === key;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => setRevenuePeriod(key)}
+                          className={`rounded-xl border p-2.5 text-left transition cursor-pointer ${
+                            isSelected
+                              ? "border-emerald-500/60 bg-white dark:bg-[#1c231e] shadow-sm"
+                              : "border-stone-200/80 dark:border-white/10 bg-white/75 dark:bg-[#101012] hover:border-emerald-500/40"
+                          }`}
+                        >
+                          <span className="block text-[10px] font-bold text-stone-500 dark:text-stone-400">
+                            {label}
+                          </span>
+                          <p className="mt-0.5 text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
+                            {item.revenue.toLocaleString("tr-TR")} ₺
+                          </p>
+                          <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+                            {item.totalBooked} randevu
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
-                {/* 👥 Personel / Koltuk Bazlı Ciro Takibi (Harun Usta, Ömer Çırak vb.) */}
-                <div className="rounded-2xl border border-stone-200 dark:border-[#dfc39e]/35 bg-white dark:bg-[#141416] p-4 sm:p-5 shadow-lg">
+                {/* 3. Randevu Sayıları & Durum Dağılımı ("Ne Kadar Randevu Aldık?") */}
+                <div className="rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] p-4 sm:p-5 shadow-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="flex items-center gap-2 text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
+                        <CalendarDays className="h-4 w-4 text-amber-700 dark:text-[#dfc39e]" />
+                        <span>
+                          Randevu İstatistikleri ({periodLabels[revenuePeriod]})
+                        </span>
+                      </h3>
+                      <p className="mt-0.5 text-[11px] font-medium text-stone-500 dark:text-stone-400">
+                        Toplam {sel.totalBooked} müşteri randevusu alındı (molalar hariç)
+                      </p>
+                    </div>
+                    <span className="inline-flex items-center rounded-full border border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/15 px-2.5 py-1 text-[11px] font-black text-emerald-800 dark:text-emerald-300">
+                      %{revenueAnalytics.completionRate} Tamamlanma
+                    </span>
+                  </div>
+
+                  {/* Durum Oran Çubuğu */}
+                  {sel.totalBooked > 0 && (
+                    <div className="mt-3 flex h-2.5 w-full overflow-hidden rounded-full bg-stone-100 dark:bg-white/5">
+                      {completedPct > 0 && (
+                        <div
+                          style={{ width: `${completedPct}%` }}
+                          className="bg-emerald-500 transition-all"
+                          title={`Tamamlanan: ${sel.completedCount}`}
+                        />
+                      )}
+                      {activePct > 0 && (
+                        <div
+                          style={{ width: `${activePct}%` }}
+                          className="bg-sky-500 transition-all"
+                          title={`Aktif: ${sel.activeCount}`}
+                        />
+                      )}
+                      {cancelledPct > 0 && (
+                        <div
+                          style={{ width: `${cancelledPct}%` }}
+                          className="bg-amber-400 transition-all"
+                          title={`İptal: ${sel.cancelledCount}`}
+                        />
+                      )}
+                      {noShowPct > 0 && (
+                        <div
+                          style={{ width: `${noShowPct}%` }}
+                          className="bg-rose-500 transition-all"
+                          title={`Gelmedi: ${sel.noShowCount}`}
+                        />
+                      )}
+                    </div>
+                  )}
+
+                  {/* 4 Durum Kutusu */}
+                  <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    <div className="rounded-xl border border-emerald-500/25 bg-emerald-50/60 dark:bg-emerald-500/10 p-3">
+                      <span className="flex items-center gap-1 text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Tamamlanan
+                      </span>
+                      <p className="mt-1 text-xl font-black text-stone-900 dark:text-[#fdf8f5]">
+                        {sel.completedCount}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-sky-500/25 bg-sky-50/60 dark:bg-sky-500/10 p-3">
+                      <span className="flex items-center gap-1 text-[11px] font-bold text-sky-800 dark:text-sky-300">
+                        <Clock className="h-3.5 w-3.5" />
+                        Aktif / Yaklaşan
+                      </span>
+                      <p className="mt-1 text-xl font-black text-stone-900 dark:text-[#fdf8f5]">
+                        {sel.activeCount}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-amber-500/25 bg-amber-50/60 dark:bg-amber-500/10 p-3">
+                      <span className="flex items-center gap-1 text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                        <XCircle className="h-3.5 w-3.5" />
+                        İptal Edilen
+                      </span>
+                      <p className="mt-1 text-xl font-black text-stone-900 dark:text-[#fdf8f5]">
+                        {sel.cancelledCount}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-rose-500/25 bg-rose-50/60 dark:bg-rose-500/10 p-3">
+                      <span className="flex items-center gap-1 text-[11px] font-bold text-rose-800 dark:text-rose-300">
+                        <Ban className="h-3.5 w-3.5" />
+                        Gelmedi
+                      </span>
+                      <p className="mt-1 text-xl font-black text-stone-900 dark:text-[#fdf8f5]">
+                        {sel.noShowCount}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Kanal & Ortalama Özet Şeridi */}
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-200/80 dark:border-white/10 bg-stone-50 dark:bg-[#101012] px-3 py-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span className="font-bold text-stone-700 dark:text-stone-300">
+                        Online:{" "}
+                        <strong className="font-black text-emerald-700 dark:text-emerald-400">
+                          {revenueAnalytics.onlineCount}
+                        </strong>
+                      </span>
+                      <span className="font-bold text-stone-700 dark:text-stone-300">
+                        Manuel / Telefon:{" "}
+                        <strong className="font-black text-amber-800 dark:text-[#dfc39e]">
+                          {revenueAnalytics.phoneCount}
+                        </strong>
+                      </span>
+                    </div>
+                    <span className="font-bold text-stone-600 dark:text-stone-400">
+                      Kayıtlı Müşteri:{" "}
+                      <strong className="font-black text-stone-900 dark:text-[#fdf8f5]">
+                        {customerCount}
+                      </strong>
+                    </span>
+                  </div>
+                </div>
+
+                {/* 4. Personel & Koltuk Bazlı Ciro ve Hakediş Takibi */}
+                <div className="rounded-2xl border border-stone-200 dark:border-[#dfc39e]/35 bg-white dark:bg-[#141416] p-4 sm:p-5 shadow-sm">
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-stone-200 dark:border-white/10 pb-3">
                     <div>
                       <h3 className="flex items-center gap-2 text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
                         <Users className="h-4 w-4 text-amber-700 dark:text-[#dfc39e]" />
-                        <span>Personel & Koltuk Ciro Takibi</span>
+                        <span>
+                          Personel Ciro & Hakediş ({periodLabels[revenuePeriod]})
+                        </span>
                       </h3>
                       <p className="mt-0.5 text-[11px] font-medium text-stone-600 dark:text-stone-400">
-                        Harun Usta, Ömer Çırak ve diğer personellerin günlük ve aylık net kazanç dağılımı
+                        Ustaların seçili dönemdeki cirosu, randevu sayısı ve prim hakediş dağılımı
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={() => setOtherSubTab("barbers")}
-                      className="inline-flex items-center gap-1.5 self-start sm:self-auto rounded-xl border border-amber-400 dark:border-[#dfc39e]/40 bg-amber-100 dark:bg-[#dfc39e]/15 px-3 py-1.5 text-[11px] font-black text-amber-900 dark:text-[#f3e8dc] transition hover:bg-amber-200 dark:hover:bg-[#dfc39e]/25"
+                      className="inline-flex items-center gap-1.5 self-start sm:self-auto rounded-xl border border-amber-400 dark:border-[#dfc39e]/40 bg-amber-100 dark:bg-[#dfc39e]/15 px-3 py-1.5 text-[11px] font-black text-amber-900 dark:text-[#f3e8dc] transition hover:bg-amber-200 dark:hover:bg-[#dfc39e]/25 cursor-pointer"
                     >
                       <UserPlus className="h-3.5 w-3.5" />
-                      <span>Personel / Koltuk Yönet</span>
+                      <span>Ustaları Yönet</span>
                     </button>
                   </div>
 
-                  {/* Hızlı Özet Şeridi */}
-                  <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <span className="text-[11px] font-bold text-stone-600 dark:text-stone-400">
-                      Bugün:
-                    </span>
-                    {staffRevenueStats.map((item) => (
-                      <span
-                        key={`today-${item.barber.id}`}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 dark:border-[#dfc39e]/30 bg-stone-50 dark:bg-[#221a14] px-2.5 py-1 text-xs font-black text-stone-900 dark:text-[#fdf8f5]"
-                      >
-                        <span className="text-amber-800 dark:text-[#dfc39e]">{item.barber.name}:</span>
-                        <span className="text-emerald-700 dark:text-emerald-400">{item.todayRevenue.toLocaleString("tr-TR")} TL</span>
-                      </span>
-                    ))}
-                    <span className="ml-2 text-[11px] font-bold text-stone-600 dark:text-stone-400">
-                      Bu Ay:
-                    </span>
-                    {staffRevenueStats.map((item) => (
-                      <span
-                        key={`month-${item.barber.id}`}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-[#1c1815] px-2.5 py-1 text-xs font-semibold text-stone-700 dark:text-stone-300"
-                      >
-                        <span>{item.barber.name}:</span>
-                        <span className="font-bold text-amber-800 dark:text-amber-300">{item.monthRevenue.toLocaleString("tr-TR")} TL</span>
-                      </span>
-                    ))}
-                  </div>
-
                   {/* Personel Detay Kartları */}
-                  <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                    {staffRevenueStats.map((item) => (
+                  <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {revenueAnalytics.staffBreakdown.map((item) => (
                       <div
                         key={item.barber.id}
                         className="rounded-xl border border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-[#101012] p-3.5"
                       >
-                        <div className="flex items-center justify-between border-b border-stone-200 dark:border-white/5 pb-2">
+                        <div className="flex items-start justify-between gap-2 border-b border-stone-200 dark:border-white/5 pb-2.5">
                           <div className="min-w-0">
-                            <span className="block truncate text-xs font-black text-stone-900 dark:text-[#fdf8f5]">
+                            <span className="block truncate text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
                               {item.barber.name}
                             </span>
-                            <span className="text-[10px] font-bold text-amber-800 dark:text-[#dfc39e]">
+                            <span className="text-[11px] font-bold text-amber-800 dark:text-[#dfc39e]">
                               {item.barber.chairName || item.barber.role}
                             </span>
                           </div>
-                          <span className="rounded-md border border-stone-200 dark:border-white/10 bg-white dark:bg-white/5 px-2 py-0.5 text-[10px] font-bold text-stone-700 dark:text-stone-300">
-                            {item.totalCount} Tamamlanan
+                          <span className="shrink-0 rounded-full border border-amber-400/40 bg-amber-100/80 dark:bg-[#dfc39e]/15 px-2 py-0.5 text-[10px] font-black text-amber-900 dark:text-[#dfc39e]">
+                            %{item.commissionRate} Prim
                           </span>
                         </div>
 
-                        <div className="mt-2.5 grid grid-cols-2 gap-2 text-center">
-                          <div className="rounded-lg border border-emerald-500/20 bg-emerald-50 dark:bg-emerald-500/5 p-2">
-                            <span className="block text-[10px] font-bold text-emerald-800 dark:text-emerald-400">
+                        {/* Seçili Dönem Ana Satırı */}
+                        <div className="mt-2.5 flex items-baseline justify-between gap-2">
+                          <div>
+                            <span className="block text-[10px] font-bold text-stone-500 dark:text-stone-400">
+                              {periodLabels[revenuePeriod]} Cirosu
+                            </span>
+                            <p className="text-lg font-black text-emerald-700 dark:text-emerald-400">
+                              {item.periodRevenue.toLocaleString("tr-TR")} ₺
+                            </p>
+                          </div>
+                          <div className="text-right">
+                            <span className="block text-xs font-black text-stone-800 dark:text-stone-200">
+                              {item.periodCompletedCount} tamamlanan
+                            </span>
+                            {item.periodActiveCount > 0 && (
+                              <span className="text-[10px] font-bold text-sky-700 dark:text-sky-400">
+                                +{item.periodActiveCount} aktif randevu
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Ciro Payı Çubuğu */}
+                        <div className="mt-2">
+                          <div className="flex items-center justify-between text-[10px] font-bold text-stone-500 dark:text-stone-400">
+                            <span>Salon Ciro Payı</span>
+                            <span>%{item.sharePercent}</span>
+                          </div>
+                          <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-stone-200 dark:bg-white/10">
+                            <div
+                              style={{ width: `${item.sharePercent}%` }}
+                              className="h-full rounded-full bg-emerald-500 transition-all"
+                            />
+                          </div>
+                        </div>
+
+                        {/* Prim / Hakediş Satırı */}
+                        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-stone-200/80 dark:border-white/5 bg-white dark:bg-black/30 px-2.5 py-1.5 text-[11px]">
+                          <span className="font-bold text-stone-600 dark:text-stone-400">
+                            Usta Hakedişi:{" "}
+                            <strong className="font-black text-amber-800 dark:text-[#dfc39e]">
+                              {item.periodCommission.toLocaleString("tr-TR")} ₺
+                            </strong>
+                          </span>
+                          {item.commissionRate < 100 && (
+                            <span className="font-bold text-stone-600 dark:text-stone-400">
+                              Salon:{" "}
+                              <strong className="font-black text-stone-900 dark:text-[#fdf8f5]">
+                                {item.periodShopShare.toLocaleString("tr-TR")} ₺
+                              </strong>
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Bugün / Bu Ay / Toplam Mini Özet */}
+                        <div className="mt-2.5 grid grid-cols-3 gap-1.5 text-center">
+                          <div className="rounded-lg border border-emerald-500/20 bg-emerald-50/70 dark:bg-emerald-500/5 px-1.5 py-1.5">
+                            <span className="block text-[9px] font-bold text-emerald-800 dark:text-emerald-400">
                               Bugün
                             </span>
-                            <p className="mt-0.5 text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
-                              {item.todayRevenue.toLocaleString("tr-TR")} TL
+                            <p className="text-xs font-black text-stone-900 dark:text-[#fdf8f5]">
+                              {item.todayRevenue.toLocaleString("tr-TR")} ₺
                             </p>
-                            <span className="text-[9px] font-medium text-stone-600 dark:text-stone-400">
-                              {item.todayCount} randevu
+                            <span className="text-[9px] text-stone-500 dark:text-stone-400">
+                              {item.todayCount} rnd
                             </span>
                           </div>
-                          <div className="rounded-lg border border-amber-500/20 bg-amber-50 dark:bg-amber-500/5 p-2">
-                            <span className="block text-[10px] font-bold text-amber-800 dark:text-amber-300">
+                          <div className="rounded-lg border border-amber-500/20 bg-amber-50/70 dark:bg-amber-500/5 px-1.5 py-1.5">
+                            <span className="block text-[9px] font-bold text-amber-800 dark:text-amber-300">
                               Bu Ay
                             </span>
-                            <p className="mt-0.5 text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
-                              {item.monthRevenue.toLocaleString("tr-TR")} TL
+                            <p className="text-xs font-black text-stone-900 dark:text-[#fdf8f5]">
+                              {item.monthRevenue.toLocaleString("tr-TR")} ₺
                             </p>
-                            <span className="text-[9px] font-medium text-stone-600 dark:text-stone-400">
-                              {item.monthCount} randevu
+                            <span className="text-[9px] text-stone-500 dark:text-stone-400">
+                              {item.monthCount} rnd
                             </span>
                           </div>
-                        </div>
-
-                        <div className="mt-2 flex items-center justify-between rounded-lg bg-stone-100 dark:bg-black/30 px-2.5 py-1 text-[11px]">
-                          <span className="font-medium text-stone-600 dark:text-stone-400">Toplam Ciro:</span>
-                          <span className="font-black text-amber-800 dark:text-[#dfc39e]">
-                            {item.totalRevenue.toLocaleString("tr-TR")} TL
-                          </span>
+                          <div className="rounded-lg border border-stone-200 dark:border-white/10 bg-white dark:bg-white/5 px-1.5 py-1.5">
+                            <span className="block text-[9px] font-bold text-stone-600 dark:text-stone-400">
+                              Toplam
+                            </span>
+                            <p className="text-xs font-black text-stone-900 dark:text-[#fdf8f5]">
+                              {item.totalRevenue.toLocaleString("tr-TR")} ₺
+                            </p>
+                            <span className="text-[9px] text-stone-500 dark:text-stone-400">
+                              {item.totalCount} rnd
+                            </span>
+                          </div>
                         </div>
                       </div>
                     ))}
+                  </div>
+                </div>
+
+                {/* 5. En Çok Tercih Edilen Hizmetler */}
+                {revenueAnalytics.topServices.length > 0 && (
+                  <div className="rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] p-4 sm:p-5 shadow-sm">
+                    <h3 className="flex items-center gap-2 text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
+                      <Scissors className="h-4 w-4 text-amber-700 dark:text-[#dfc39e]" />
+                      <span>
+                        En Çok Tercih Edilen Hizmetler ({periodLabels[revenuePeriod]})
+                      </span>
+                    </h3>
+                    <div className="mt-3 space-y-2.5">
+                      {revenueAnalytics.topServices.map((svc, idx) => {
+                        const pct = Math.round(
+                          (svc.count / topServiceMaxCount) * 100
+                        );
+                        return (
+                          <div key={svc.name} className="space-y-1">
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <span className="truncate font-bold text-stone-800 dark:text-[#fdf8f5]">
+                                {idx + 1}. {svc.name}
+                              </span>
+                              <span className="shrink-0 font-black text-stone-700 dark:text-stone-300">
+                                {svc.count} işlem{" "}
+                                <span className="text-emerald-700 dark:text-emerald-400">
+                                  ({svc.revenue.toLocaleString("tr-TR")} ₺)
+                                </span>
+                              </span>
+                            </div>
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-100 dark:bg-white/10">
+                              <div
+                                style={{ width: `${pct}%` }}
+                                className="h-full rounded-full bg-gradient-to-r from-[#c88a53] to-emerald-500"
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* 6. Koruma & Yedek İstatistikleri */}
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div className="rounded-2xl border border-amber-400/50 dark:border-[#dfc39e]/40 bg-amber-50/70 dark:bg-[#141416] p-3">
+                    <span className="block text-[11px] font-bold text-amber-900 dark:text-[#f3e8dc]">
+                      Kurtarılan Gelir
+                    </span>
+                    <p className="mt-1 text-base sm:text-lg font-black text-amber-800 dark:text-[#dfc39e]">
+                      {stats.savedRevenue.toLocaleString("tr-TR")} ₺
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-sky-500/30 bg-sky-50/70 dark:bg-[#141416] p-3">
+                    <span className="block text-[11px] font-bold text-sky-800 dark:text-sky-300">
+                      Yedek Doluluk
+                    </span>
+                    <p className="mt-1 text-base sm:text-lg font-black text-stone-900 dark:text-[#fdf8f5]">
+                      {stats.waitlistFilled} Koltuk
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-rose-500/30 bg-rose-50/70 dark:bg-[#141416] p-3">
+                    <span className="block text-[11px] font-bold text-rose-800 dark:text-rose-300">
+                      No-Show Kalkanı
+                    </span>
+                    <p className="mt-1 text-base sm:text-lg font-black text-stone-900 dark:text-[#fdf8f5]">
+                      {stats.preventedNoShows} Koruma
+                    </p>
                   </div>
                 </div>
 
@@ -5464,7 +5954,8 @@ export default function AdminDashboardPage() {
                   </div>
                 )}
               </div>
-            )}
+              );
+            })()}
 
             {/* 3B: USTALAR & KOLTUKLAR */}
             {otherSubTab === "barbers" && (
