@@ -26,6 +26,8 @@ import {
   fetchShopCustomers,
   upsertCustomerForShop,
   updateShopCustomer,
+  isGenericCustomerName,
+  normalizeCustomerNameKey,
   normalizeCustomerPhone,
 } from "@/lib/customers";
 import { formatPhoneDisplay, formatPhoneForWhatsApp } from "@/lib/whatsapp";
@@ -184,15 +186,26 @@ export default function CustomersCrmPanel({
     });
   }, [customers, filter, searchQuery]);
 
-  // Seçili müşterinin sadece aktif dükkandaki geçmiş randevuları
+  // Seçili müşterinin sadece aktif dükkandaki geçmiş randevuları (numara değişse bile isimden eşleşir)
   const selectedCustomerAppointments = useMemo(() => {
     if (!selectedCustomer) return [];
     const targetNorm = selectedCustomer.normalized_phone;
+    const targetNameKey = isGenericCustomerName(selectedCustomer.name)
+      ? ""
+      : normalizeCustomerNameKey(selectedCustomer.name);
     return appointments
       .filter((apt) => {
         if (apt.isBlockedSlot) return false;
         const aptNorm = normalizeCustomerPhone(apt.customerPhone);
-        return aptNorm === targetNorm;
+        if (aptNorm && aptNorm === targetNorm) return true;
+        if (
+          targetNameKey &&
+          !isGenericCustomerName(apt.customerName) &&
+          normalizeCustomerNameKey(apt.customerName) === targetNameKey
+        ) {
+          return true;
+        }
+        return false;
       })
       .sort((a, b) => {
         const dA = a.appointment_date || a.date || a.dayId || "";

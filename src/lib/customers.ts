@@ -57,6 +57,76 @@ export function isGenericCustomerName(name?: string | null): boolean {
 }
 
 /**
+ * Aynı isimdeki müşterileri (büyük/küçük harf ve fazla boşluk farkı olmadan)
+ * eşleştirmek için standart isim anahtarı üretir.
+ */
+export function normalizeCustomerNameKey(name?: string | null): string {
+  if (!name) return "";
+  return String(name)
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLocaleLowerCase("tr-TR");
+}
+
+/**
+ * Aynı isimde birden fazla kayıt varsa (eski mükerrer kayıtlar dahil)
+ * her isim için EN SON güncellenen / en son numara girilen tek kaydı tutar.
+ * Jenerik "Misafir" isimlerini tekilleştirmez (telefon numarasına göre ayrı tutar).
+ */
+export function dedupeCustomersByName(
+  records: CustomerRecord[]
+): CustomerRecord[] {
+  if (!Array.isArray(records) || records.length <= 1) return records || [];
+
+  // En güncel kayıt (en son yazılan numara) her zaman ilk sıraya gelsin
+  const sorted = [...records].sort((a, b) => {
+    const updDiff = (b.updated_at || "").localeCompare(a.updated_at || "");
+    if (updDiff !== 0) return updDiff;
+    const visitDiff = (b.last_visit_at || "").localeCompare(a.last_visit_at || "");
+    if (visitDiff !== 0) return visitDiff;
+    return (b.created_at || "").localeCompare(a.created_at || "");
+  });
+
+  const byKey = new Map<string, CustomerRecord>();
+
+  for (const rec of sorted) {
+    const isGeneric = isGenericCustomerName(rec.name);
+    const key = isGeneric
+      ? `phone:${rec.normalized_phone || rec.id}`
+      : `name:${normalizeCustomerNameKey(rec.name)}`;
+
+    const existing = byKey.get(key);
+    if (!existing) {
+      byKey.set(key, { ...rec });
+    } else {
+      // En son kaydın telefon numarası ve kimliği korunur;
+      // eski kayıttaki not/engel/ziyaret bilgisi eksikse kaybolmadan aktarılır
+      if (!existing.notes && rec.notes) {
+        existing.notes = rec.notes;
+      }
+      if ((rec.no_show_count || 0) > (existing.no_show_count || 0)) {
+        existing.no_show_count = rec.no_show_count;
+      }
+      if (rec.is_blocked) {
+        existing.is_blocked = true;
+      }
+      if (
+        rec.last_visit_at &&
+        (!existing.last_visit_at || rec.last_visit_at > existing.last_visit_at)
+      ) {
+        existing.last_visit_at = rec.last_visit_at;
+      }
+    }
+  }
+
+  return Array.from(byKey.values()).sort((a, b) => {
+    const visitDiff = (b.last_visit_at || "").localeCompare(a.last_visit_at || "");
+    if (visitDiff !== 0) return visitDiff;
+    return (b.updated_at || "").localeCompare(a.updated_at || "");
+  });
+}
+
+/**
  * Randevu tarihi + saatinden ISO timestamptz (Türkiye +03:00) üretir.
  */
 export function buildVisitTimestamp(dateIso?: string, timeStr?: string): string {
@@ -135,7 +205,122 @@ export async function upsertCustomerForShop(
       }
     }
 
-    const safeName = rawName || "Misafir Müşteri";
+    const safeName = rawName.replace(/\s+/g, " ") || "Misafir Müşteri";
+    const targetNameKey = normalizeCustomerNameKey(safeName);
+
+    // Aynı isimde iki müşteri oluşmaması için:
+    // İsim jenerik değilse mevcut dükkan müşterilerinde aynı isim veya aynı telefon var mı kontrol et.
+    // İsim aynı ama numara farklıysa, mevcut kaydın telefon numarasını en son yazılan numarayla üzerine yaz.
+    if (!isGenericCustomerName(safeName) && targetNameKey) {
+      const { data: shopCustomers, error: listErr } = await supabase
+        .from("customers")
+        .select(
+          "id, name, phone, normalized_phone, notes, no_show_count, is_blocked, last_visit_at, updated_at"
+        )
+        .eq("shop_id", shopId)
+        .order("updated_at", { ascending: false });
+
+      if (!listErr && Array.isArray(shopCustomers)) {
+        const phoneMatch = shopCustomers.find(
+          (c) => c.normalized_phone === normalizedPhone
+        );
+        const nameMatches = shopCustomers.filter(
+          (c) =>
+            !isGenericCustomerName(c.name) &&
+            normalizeCustomerNameKey(c.name) === targetNameKey
+        );
+        const primaryNameMatch = nameMatches[0];
+
+        // 1) İsim aynı, numara farklı (ve yeni numara başka kayıtta yok):
+        //    Mevcut müşteri kaydının telefon numarasını en son girilen numarayla üzerine yaz!
+        if (primaryNameMatch && !phoneMatch) {
+          const updateFields: Record<string, unknown> = {
+            name: safeName,
+            phone: displayPhone,
+            normalized_phone: normalizedPhone,
+            last_visit_at:
+              primaryNameMatch.last_visit_at &&
+              primaryNameMatch.last_visit_at > visitAt
+                ? primaryNameMatch.last_visit_at
+                : visitAt,
+            updated_at: nowIso,
+          };
+
+          if (typeof input.notes === "string") {
+            const trimmedNote = input.notes.trim();
+            if (trimmedNote.length > 0) {
+              updateFields.notes = trimmedNote;
+            }
+          }
+
+          const { error: updateErr } = await supabase
+            .from("customers")
+            .update(updateFields)
+            .eq("id", primaryNameMatch.id)
+            .eq("shop_id", shopId);
+
+          if (!updateErr) {
+            return true;
+          }
+          console.warn(
+            "[Customer Auto-Save Name-Merge Update Warning]:",
+            updateErr.message
+          );
+        }
+
+        // 2) Yeni telefon numarası zaten kayıtlıysa, o kaydı en güncel isim/not ile güncelle
+        if (phoneMatch) {
+          const mergedNote =
+            typeof input.notes === "string" && input.notes.trim().length > 0
+              ? input.notes.trim()
+              : phoneMatch.notes || primaryNameMatch?.notes || null;
+
+          const updateFields: Record<string, unknown> = {
+            name: safeName,
+            phone: displayPhone,
+            last_visit_at:
+              phoneMatch.last_visit_at && phoneMatch.last_visit_at > visitAt
+                ? phoneMatch.last_visit_at
+                : visitAt,
+            updated_at: nowIso,
+          };
+
+          if (mergedNote !== phoneMatch.notes) {
+            updateFields.notes = mergedNote;
+          }
+
+          if (
+            primaryNameMatch &&
+            primaryNameMatch.id !== phoneMatch.id &&
+            (primaryNameMatch.no_show_count || 0) > (phoneMatch.no_show_count || 0)
+          ) {
+            updateFields.no_show_count = primaryNameMatch.no_show_count;
+          }
+          if (
+            primaryNameMatch &&
+            primaryNameMatch.id !== phoneMatch.id &&
+            primaryNameMatch.is_blocked &&
+            !phoneMatch.is_blocked
+          ) {
+            updateFields.is_blocked = true;
+          }
+
+          const { error: updateErr } = await supabase
+            .from("customers")
+            .update(updateFields)
+            .eq("id", phoneMatch.id)
+            .eq("shop_id", shopId);
+
+          if (!updateErr) {
+            return true;
+          }
+          console.warn(
+            "[Customer Auto-Save Phone-Update Warning]:",
+            updateErr.message
+          );
+        }
+      }
+    }
 
     const payload: Record<string, unknown> = {
       shop_id: shopId,
@@ -224,10 +409,12 @@ export async function searchShopCustomers(
           .limit(limit);
 
         if (!error && Array.isArray(data)) {
-          // Ekstra istemci tarafı izolasyon garantisi
-          remoteResults = (data as CustomerRecord[]).filter(
-            (c) => normalizeShopId(c.shop_id) === normalizedShop
-          );
+          // Ekstra istemci tarafı izolasyon + aynı isimde tekilleştirme garantisi
+          remoteResults = dedupeCustomersByName(
+            (data as CustomerRecord[]).filter(
+              (c) => normalizeShopId(c.shop_id) === normalizedShop
+            )
+          ).slice(0, limit);
         } else if (error) {
           console.warn("[Customer Search Warning]:", error.message);
         }
@@ -318,7 +505,7 @@ function buildFallbackCustomersFromAppointments(
     }
   }
 
-  return Array.from(byPhone.values())
+  return dedupeCustomersByName(Array.from(byPhone.values()))
     .filter((c) => {
       if (!qLower && !qDigits) return true;
       const nameMatch =
@@ -362,8 +549,10 @@ export async function fetchShopCustomers(
         .order("updated_at", { ascending: false });
 
       if (!error && Array.isArray(data)) {
-        const isolated = (data as CustomerRecord[]).filter(
-          (c) => normalizeShopId(c.shop_id) === normalizedShop
+        const isolated = dedupeCustomersByName(
+          (data as CustomerRecord[]).filter(
+            (c) => normalizeShopId(c.shop_id) === normalizedShop
+          )
         );
         return { customers: isolated, source: "supabase" };
       }
@@ -405,7 +594,7 @@ export async function fetchShopCustomers(
 }
 
 /**
- * Sadece aktif dükkanın toplam kayıtlı müşteri sayısını hafif bir HEAD sorgusuyla döner.
+ * Sadece aktif dükkanın tekilleştirilmiş toplam kayıtlı müşteri sayısını döner.
  */
 export async function getShopCustomerCount(
   shopId: string
@@ -414,16 +603,25 @@ export async function getShopCustomerCount(
   if (!normalizedShop || !isSupabaseConfigured || !supabase) return null;
 
   try {
-    const { count, error } = await supabase
+    const { data, error } = await supabase
       .from("customers")
-      .select("id", { count: "exact", head: true })
+      .select("id, name, normalized_phone")
       .eq("shop_id", normalizedShop);
 
     if (error) {
       console.warn("[Customer Count Warning]:", error.message);
       return null;
     }
-    return typeof count === "number" ? count : 0;
+    if (!Array.isArray(data)) return 0;
+
+    const uniqueKeys = new Set<string>();
+    for (const row of data) {
+      const key = isGenericCustomerName(row.name)
+        ? `phone:${row.normalized_phone || row.id}`
+        : `name:${normalizeCustomerNameKey(row.name)}`;
+      uniqueKeys.add(key);
+    }
+    return uniqueKeys.size;
   } catch {
     return null;
   }
@@ -458,7 +656,7 @@ export async function updateShopCustomer(
   };
 
   if (typeof patch.name === "string") {
-    const cleanName = patch.name.trim();
+    const cleanName = patch.name.trim().replace(/\s+/g, " ");
     if (!cleanName) {
       return { ok: false, error: "Müşteri adı boş bırakılamaz." };
     }
@@ -491,6 +689,34 @@ export async function updateShopCustomer(
   }
 
   try {
+    // Aynı isimde başka bir müşteri kaydı varsa mükerrer isim oluşmasını engelle
+    if (
+      typeof updatePayload.name === "string" &&
+      !isGenericCustomerName(updatePayload.name)
+    ) {
+      const targetNameKey = normalizeCustomerNameKey(updatePayload.name);
+      const { data: existingRows } = await supabase
+        .from("customers")
+        .select("id, name")
+        .eq("shop_id", normalizedShop);
+
+      if (Array.isArray(existingRows)) {
+        const duplicateNameRow = existingRows.find(
+          (row) =>
+            row.id !== customerId &&
+            !isGenericCustomerName(row.name) &&
+            normalizeCustomerNameKey(row.name) === targetNameKey
+        );
+        if (duplicateNameRow) {
+          return {
+            ok: false,
+            error:
+              "Bu isimde zaten kayıtlı bir müşteri var. Numarayı güncellemek için mevcut kaydı düzenleyin.",
+          };
+        }
+      }
+    }
+
     const { data, error } = await supabase
       .from("customers")
       .update(updatePayload)
