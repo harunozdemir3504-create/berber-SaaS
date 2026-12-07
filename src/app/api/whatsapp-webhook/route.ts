@@ -5,6 +5,7 @@ import {
   getEvolutionConfig,
   normalizeEvolutionPhone,
   sendEvolutionMessage,
+  type EvolutionSendResult,
 } from "@/lib/evolution";
 import { getShopBookingUrl, SITE_URL } from "@/lib/siteConfig";
 import {
@@ -23,6 +24,12 @@ interface MemoryAutoReplyWindow {
   lockUntil?: number;
 }
 
+interface ResolvedSender {
+  replyTarget: string;
+  cooldownKey: string;
+  isLidFallback: boolean;
+}
+
 // Eşzamanlı/çift webhook teslimatlarına karşı in-memory hız kilidi (Kalıcı sayaç ve pencere Supabase'dedir)
 const globalForAutoReply = globalThis as unknown as {
   __waAutoReplyWindowMem?: Map<string, MemoryAutoReplyWindow>;
@@ -34,32 +41,36 @@ const memoryAutoReplyMap: Map<string, MemoryAutoReplyWindow> =
     MemoryAutoReplyWindow
   >());
 
-function normalizeTurkishForMatch(input: string): string {
+function logWebhookSkip(
+  reason: string,
+  details: Record<string, unknown> = {}
+): void {
+  console.log("[WhatsApp Webhook] skipped", { reason, ...details });
+}
+
+function normalizeTurkishLocale(input: string): string {
   return String(input || "")
-    .replace(/İ/g, "i")
-    .replace(/I/g, "i")
-    .replace(/ı/g, "i")
-    .replace(/Ş/g, "s")
-    .replace(/ş/g, "s")
-    .replace(/Ğ/g, "g")
-    .replace(/ğ/g, "g")
-    .replace(/Ü/g, "u")
-    .replace(/ü/g, "u")
-    .replace(/Ö/g, "o")
-    .replace(/ö/g, "o")
-    .replace(/Ç/g, "c")
-    .replace(/ç/g, "c")
-    .toLowerCase()
+    .toLocaleLowerCase("tr-TR")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+function normalizeTurkishForMatch(input: string): string {
+  return normalizeTurkishLocale(input)
+    .replace(/ı/g, "i")
+    .replace(/ş/g, "s")
+    .replace(/ğ/g, "g")
+    .replace(/ü/g, "u")
+    .replace(/ö/g, "o")
+    .replace(/ç/g, "c");
 }
 
 function compactWithoutSpaces(input: string): string {
   return normalizeTurkishForMatch(input).replace(/\s+/g, "");
 }
 
-function extractMessageText(messageObj: unknown): string {
-  if (!messageObj || typeof messageObj !== "object") return "";
+function extractMessageText(messageObj: unknown, depth = 0): string {
+  if (!messageObj || typeof messageObj !== "object" || depth > 8) return "";
   const msg = messageObj as Record<string, unknown>;
 
   if (typeof msg.conversation === "string" && msg.conversation.trim()) {
@@ -81,20 +92,255 @@ function extractMessageText(messageObj: unknown): string {
     return vid.caption.trim();
   }
 
-  // Ephemeral / ViewOnce sarmalayıcıları için özyinelemeli çıkarma
-  const ephemeral = msg.ephemeralMessage as Record<string, unknown> | undefined;
-  if (ephemeral?.message) {
-    const inner = extractMessageText(ephemeral.message);
-    if (inner) return inner;
+  const doc = msg.documentMessage as Record<string, unknown> | undefined;
+  if (typeof doc?.caption === "string" && doc.caption.trim()) {
+    return doc.caption.trim();
   }
 
-  const viewOnce = msg.viewOnceMessage as Record<string, unknown> | undefined;
-  if (viewOnce?.message) {
-    const inner = extractMessageText(viewOnce.message);
+  const btnResp = msg.buttonsResponseMessage as Record<string, unknown> | undefined;
+  if (btnResp) {
+    const btnText =
+      (typeof btnResp.selectedDisplayText === "string" && btnResp.selectedDisplayText.trim()) ||
+      (typeof btnResp.selectedButtonId === "string" && btnResp.selectedButtonId.trim()) ||
+      (typeof btnResp.text === "string" && btnResp.text.trim()) ||
+      (typeof btnResp.contentText === "string" && btnResp.contentText.trim()) ||
+      "";
+    if (btnText) return btnText;
+  }
+
+  const tplBtn = msg.templateButtonReplyMessage as Record<string, unknown> | undefined;
+  if (tplBtn) {
+    const tplText =
+      (typeof tplBtn.selectedDisplayText === "string" && tplBtn.selectedDisplayText.trim()) ||
+      (typeof tplBtn.selectedId === "string" && tplBtn.selectedId.trim()) ||
+      "";
+    if (tplText) return tplText;
+  }
+
+  const listResp = msg.listResponseMessage as Record<string, unknown> | undefined;
+  if (listResp) {
+    const singleSelect = listResp.singleSelectReply as Record<string, unknown> | undefined;
+    const listText =
+      (typeof listResp.title === "string" && listResp.title.trim()) ||
+      (typeof singleSelect?.selectedRowId === "string" && singleSelect.selectedRowId.trim()) ||
+      "";
+    if (listText) return listText;
+  }
+
+  // Ephemeral / ViewOnce vb. iç içe sarılı sarmalayıcılar için özyinelemeli çıkarma
+  const wrapperKeys = [
+    "ephemeralMessage",
+    "viewOnceMessage",
+    "viewOnceMessageV2",
+    "viewOnceMessageV2Extension",
+    "documentWithCaptionMessage",
+    "editedMessage",
+  ] as const;
+
+  for (const wrapperKey of wrapperKeys) {
+    const wrapped = msg[wrapperKey] as Record<string, unknown> | undefined;
+    if (wrapped?.message) {
+      const inner = extractMessageText(wrapped.message, depth + 1);
+      if (inner) return inner;
+    }
+  }
+
+  const protocolMsg = msg.protocolMessage as Record<string, unknown> | undefined;
+  if (protocolMsg?.editedMessage) {
+    const inner = extractMessageText(protocolMsg.editedMessage, depth + 1);
     if (inner) return inner;
   }
 
   return "";
+}
+
+function tryNormalizePhoneCandidate(candidate: unknown): string | null {
+  if (typeof candidate !== "string") return null;
+  const trimmed = candidate.trim();
+  if (!trimmed || trimmed.toLowerCase().endsWith("@lid")) return null;
+  const digitsPart = trimmed.split("@")[0] || "";
+  return normalizeEvolutionPhone(digitsPart);
+}
+
+function resolveSenderTarget(
+  remoteJid: string,
+  keyObj: Record<string, unknown>,
+  firstMsg: Record<string, unknown>,
+  rawData: unknown
+): ResolvedSender | null {
+  const lowerJid = remoteJid.toLowerCase();
+
+  if (lowerJid.endsWith("@lid")) {
+    const rawDataObj =
+      rawData && typeof rawData === "object" && !Array.isArray(rawData)
+        ? (rawData as Record<string, unknown>)
+        : undefined;
+
+    const altCandidates = [
+      keyObj.remoteJidAlt,
+      firstMsg.senderPn,
+      rawDataObj?.senderPn,
+      keyObj.senderPn,
+    ];
+
+    for (const candidate of altCandidates) {
+      const normalized = tryNormalizePhoneCandidate(candidate);
+      if (normalized) {
+        return {
+          replyTarget: normalized,
+          cooldownKey: normalized,
+          isLidFallback: false,
+        };
+      }
+    }
+
+    // key.remoteJidAlt ve data.senderPn yoksa numara normalizasyonuna takılmadan doğrudan key.remoteJid kullan
+    const lidIdentifier = remoteJid.split("@")[0]?.trim() || "";
+    if (!lidIdentifier) {
+      return null;
+    }
+
+    return {
+      replyTarget: remoteJid,
+      cooldownKey: lowerJid,
+      isLidFallback: true,
+    };
+  }
+
+  const normalized = tryNormalizePhoneCandidate(remoteJid);
+  if (!normalized) {
+    return null;
+  }
+
+  return {
+    replyTarget: normalized,
+    cooldownKey: normalized,
+    isLidFallback: false,
+  };
+}
+
+async function sendEvolutionMessageToRawJid(
+  instanceName: string,
+  remoteJid: string,
+  text: string
+): Promise<EvolutionSendResult> {
+  const cleanInstance = (instanceName || "").trim();
+  const cleanJid = (remoteJid || "").trim();
+  const trimmedText = String(text || "").trim();
+
+  if (!cleanInstance) {
+    return { ok: false, skipped: true, reason: "missing_instance_name" };
+  }
+  if (!cleanJid) {
+    return {
+      ok: false,
+      instanceName: cleanInstance,
+      skipped: true,
+      reason: "lid_unresolved",
+    };
+  }
+  if (!trimmedText) {
+    return {
+      ok: false,
+      instanceName: cleanInstance,
+      toPhone: cleanJid,
+      skipped: true,
+      reason: "empty_text",
+    };
+  }
+
+  const { baseUrl, apiKey, configured } = getEvolutionConfig();
+  if (!configured) {
+    return {
+      ok: false,
+      instanceName: cleanInstance,
+      toPhone: cleanJid,
+      skipped: true,
+      reason: "evolution_not_configured",
+    };
+  }
+
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  if (apiKey) {
+    headers.apikey = apiKey;
+  }
+
+  const sendOnce = async (body: Record<string, unknown>): Promise<Response> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    try {
+      return await fetch(
+        `${baseUrl}/message/sendText/${encodeURIComponent(cleanInstance)}`,
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body),
+          signal: controller.signal,
+          cache: "no-store",
+        }
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  try {
+    let res = await sendOnce({ number: cleanJid, text: trimmedText });
+
+    if (res.status === 400) {
+      const errBody = await res.text().catch(() => "");
+      if (errBody.includes("textMessage")) {
+        res = await sendOnce({
+          number: cleanJid,
+          textMessage: { text: trimmedText },
+        });
+      } else {
+        return {
+          ok: false,
+          instanceName: cleanInstance,
+          toPhone: cleanJid,
+          status: 400,
+          reason: "lid_unresolved",
+          error: errBody.slice(0, 200) || "HTTP 400",
+        };
+      }
+    }
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      return {
+        ok: false,
+        instanceName: cleanInstance,
+        toPhone: cleanJid,
+        status: res.status,
+        reason: "lid_unresolved",
+        error: errText.slice(0, 200) || `HTTP ${res.status}`,
+      };
+    }
+
+    return {
+      ok: true,
+      instanceName: cleanInstance,
+      toPhone: cleanJid,
+      status: res.status,
+    };
+  } catch (error) {
+    const isAbort = error instanceof Error && error.name === "AbortError";
+    const msg = isAbort
+      ? "Timeout (6000ms)"
+      : error instanceof Error
+        ? error.message
+        : "Unknown Evolution error";
+    return {
+      ok: false,
+      instanceName: cleanInstance,
+      toPhone: cleanJid,
+      reason: "lid_unresolved",
+      error: msg,
+    };
+  }
 }
 
 function verifyOptionalWebhookSecret(request: Request): boolean {
@@ -151,6 +397,7 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     if (!verifyOptionalWebhookSecret(request)) {
+      logWebhookSkip("invalid_webhook_secret");
       return NextResponse.json(
         { ok: false, ignored: true, reason: "invalid_webhook_secret" },
         { status: 401 }
@@ -163,6 +410,7 @@ export async function POST(request: Request) {
     > | null;
 
     if (!payload || typeof payload !== "object") {
+      logWebhookSkip("empty_payload");
       return NextResponse.json({ ok: true, ignored: true, reason: "empty_payload" });
     }
 
@@ -170,6 +418,7 @@ export async function POST(request: Request) {
     const rawEvent = String(payload.event || "").trim();
     const normalizedEvent = rawEvent.toLowerCase().replace(/_/g, ".");
     if (normalizedEvent !== "messages.upsert") {
+      logWebhookSkip("unsupported_event", { event: rawEvent });
       return NextResponse.json({
         ok: true,
         ignored: true,
@@ -187,6 +436,7 @@ export async function POST(request: Request) {
     ).trim();
 
     if (!rawInstance) {
+      logWebhookSkip("missing_instance");
       return NextResponse.json({
         ok: true,
         ignored: true,
@@ -205,27 +455,40 @@ export async function POST(request: Request) {
       : [];
 
     if (items.length === 0) {
+      logWebhookSkip("no_messages", { instance: rawInstance });
       return NextResponse.json({ ok: true, ignored: true, reason: "no_messages" });
     }
 
     const firstMsg = items[0];
     const keyObj = (firstMsg.key || {}) as Record<string, unknown>;
 
-    // ZORUNLU KORUMA 1: Kendi gönderdiğimiz mesajları kesinlikle yoksay (sonsuz döngü koruması)
+    // ZORUNLU KORUMA 1: Kendi gönderdiğimiz mesajları en başta sessizce atla (sonsuz döngü koruması)
     if (keyObj.fromMe === true) {
       return NextResponse.json({ ok: true, ignored: true, reason: "from_me" });
     }
 
-    // ZORUNLU KORUMA 2: Grup (@g.us), durum yayını (status@broadcast) ve kanalları yoksay
+    // ZORUNLU KORUMA 2: Grup (@g.us) mesajlarını en başta sessizce atla
     const remoteJid = String(keyObj.remoteJid || "").trim();
     const lowerJid = remoteJid.toLowerCase();
+    if (lowerJid.endsWith("@g.us")) {
+      return NextResponse.json({
+        ok: true,
+        ignored: true,
+        reason: "group_message",
+      });
+    }
+
+    // Durum yayını (status@broadcast), kanallar veya boş remoteJid
     if (
       !remoteJid ||
-      lowerJid.endsWith("@g.us") ||
       lowerJid === "status@broadcast" ||
       lowerJid.includes("@broadcast") ||
       lowerJid.includes("@newsletter")
     ) {
+      logWebhookSkip("broadcast_or_newsletter", {
+        instance: rawInstance,
+        remoteJid,
+      });
       return NextResponse.json({
         ok: true,
         ignored: true,
@@ -233,29 +496,44 @@ export async function POST(request: Request) {
       });
     }
 
-    // Mesaj metnini güvenli çek
+    // Mesaj metnini güvenli çek (conversation, extendedTextMessage, imageMessage, buttonsResponseMessage, ephemeral/viewOnce iç içe)
     const incomingText = extractMessageText(firstMsg.message);
     if (!incomingText) {
+      const messageKeys =
+        firstMsg.message && typeof firstMsg.message === "object"
+          ? Object.keys(firstMsg.message as Record<string, unknown>)
+          : [];
+      logWebhookSkip("empty_text", {
+        instance: rawInstance,
+        remoteJid,
+        messageKeys,
+      });
       return NextResponse.json({ ok: true, ignored: true, reason: "empty_text" });
     }
 
-    // Gönderen telefon numarasını çıkar (@s.whatsapp.net veya @lid için remoteJidAlt fallback)
-    const rawPhoneSource =
-      lowerJid.endsWith("@lid") && typeof keyObj.remoteJidAlt === "string"
-        ? keyObj.remoteJidAlt
-        : remoteJid;
-    const senderDigits = rawPhoneSource.split("@")[0] || "";
-    const senderPhone = normalizeEvolutionPhone(senderDigits);
-
-    if (!senderPhone) {
+    // Gönderen hedefini çöz (@lid için önce key.remoteJidAlt / data.senderPn, yoksa doğrudan key.remoteJid fallback)
+    const sender = resolveSenderTarget(remoteJid, keyObj, firstMsg, rawData);
+    if (!sender) {
+      const skipReason = lowerJid.endsWith("@lid")
+        ? "lid_unresolved"
+        : "invalid_sender_phone";
+      logWebhookSkip(skipReason, {
+        instance: rawInstance,
+        remoteJid,
+        remoteJidAlt: keyObj.remoteJidAlt ?? null,
+      });
       return NextResponse.json({
         ok: true,
         ignored: true,
-        reason: "invalid_sender_phone",
+        reason: skipReason,
       });
     }
 
     if (!isSupabaseConfigured || !supabase || !getEvolutionConfig().configured) {
+      logWebhookSkip("service_not_configured", {
+        instance: rawInstance,
+        target: sender.replyTarget,
+      });
       return NextResponse.json({
         ok: true,
         ignored: true,
@@ -271,7 +549,10 @@ export async function POST(request: Request) {
       .maybeSingle();
 
     if (stateErr) {
-      console.warn("[WhatsApp Webhook] app_state okuma hatası:", stateErr.message);
+      logWebhookSkip("db_error", {
+        instance: rawInstance,
+        error: stateErr.message,
+      });
       return NextResponse.json({ ok: true, ignored: true, reason: "db_error" });
     }
 
@@ -283,6 +564,7 @@ export async function POST(request: Request) {
 
     const shop = shops.find((s) => matchesShopInstance(s, rawInstance));
     if (!shop) {
+      logWebhookSkip("shop_not_found_for_instance", { instance: rawInstance });
       return NextResponse.json({
         ok: true,
         ignored: true,
@@ -294,6 +576,10 @@ export async function POST(request: Request) {
 
     // ZORUNLU KORUMA 3: Dükkanın oto-cevap ayarı kapalıysa hemen 200 OK dön
     if (settings?.autoReplyEnabled !== true) {
+      logWebhookSkip("auto_reply_disabled", {
+        instance: rawInstance,
+        shopSlug: shop.slug,
+      });
       return NextResponse.json({
         ok: true,
         ignored: true,
@@ -301,41 +587,60 @@ export async function POST(request: Request) {
       });
     }
 
-    // 5. Anahtar kelime eşleştirme (Türkçe karakter ve büyük/küçük harf duyarsız)
+    // 5. Anahtar kelime eşleştirme (.toLocaleLowerCase("tr-TR").trim() + Türkçe karakter duyarsız eşleştirme)
     const rawKeywords = String(settings.autoReplyKeywords || "");
     const keywordList = rawKeywords
       .split(",")
-      .map((k) => k.trim())
+      .map((k) => k.toLocaleLowerCase("tr-TR").trim())
       .filter((k) => k.length > 0);
 
     if (keywordList.length === 0) {
+      logWebhookSkip("no_keyword", {
+        detail: "no_keywords_configured",
+        instance: rawInstance,
+        shopSlug: shop.slug,
+      });
       return NextResponse.json({
         ok: true,
         ignored: true,
-        reason: "no_keywords_configured",
+        reason: "no_keyword",
       });
     }
 
-    const normText = normalizeTurkishForMatch(incomingText);
-    const compactText = compactWithoutSpaces(incomingText);
+    const localeText = normalizeTurkishLocale(incomingText);
+    const normText = normalizeTurkishForMatch(localeText);
+    const compactText = compactWithoutSpaces(localeText);
 
     const matchedKeyword = keywordList.find((kw) => {
-      const normKw = normalizeTurkishForMatch(kw);
-      const compactKw = compactWithoutSpaces(kw);
-      if (!normKw) return false;
-      return normText.includes(normKw) || (compactKw.length >= 3 && compactText.includes(compactKw));
+      const localeKw = normalizeTurkishLocale(kw);
+      const normKw = normalizeTurkishForMatch(localeKw);
+      const compactKw = compactWithoutSpaces(localeKw);
+      if (!localeKw) return false;
+      return (
+        localeText.includes(localeKw) ||
+        normText.includes(normKw) ||
+        (compactKw.length >= 3 && compactText.includes(compactKw))
+      );
     });
 
     if (!matchedKeyword) {
+      logWebhookSkip("no_keyword", {
+        detail: "keyword_not_matched",
+        instance: rawInstance,
+        shopSlug: shop.slug,
+        target: sender.replyTarget,
+        textPreview: localeText.slice(0, 80),
+      });
       return NextResponse.json({
         ok: true,
         ignored: true,
-        reason: "keyword_not_matched",
+        reason: "no_keyword",
       });
     }
 
     // 6. Kalıcı Bekleme Süresi (Cooldown) ve Pencere İçi Maksimum Yanıt Kontrolü
     const shopId = shop.slug.trim().toLowerCase();
+    const cooldownPhoneKey = sender.cooldownKey;
     const cooldownHours =
       Number.isFinite(Number(settings.autoReplyCooldownHours)) &&
       Number(settings.autoReplyCooldownHours) > 0
@@ -348,14 +653,20 @@ export async function POST(request: Request) {
         : DEFAULT_AUTO_REPLY_MAX_COUNT;
     const cooldownMs = cooldownHours * 60 * 60 * 1000;
     const nowMs = Date.now();
-    const memKey = `${shopId}:${senderPhone}`;
+    const memKey = `${shopId}:${cooldownPhoneKey}`;
 
     const prevMemState = memoryAutoReplyMap.get(memKey);
     if (prevMemState?.lockUntil && nowMs < prevMemState.lockUntil) {
+      logWebhookSkip("cooldown", {
+        detail: "concurrent_reply_in_progress",
+        shopSlug: shop.slug,
+        target: sender.replyTarget,
+      });
       return NextResponse.json({
         ok: true,
         ignored: true,
-        reason: "concurrent_reply_in_progress",
+        reason: "cooldown",
+        detail: "concurrent_reply_in_progress",
       });
     }
 
@@ -364,10 +675,18 @@ export async function POST(request: Request) {
       nowMs - prevMemState.windowStartedAt < cooldownMs &&
       prevMemState.count >= maxReplyCount
     ) {
+      logWebhookSkip("cooldown", {
+        detail: "cooldown_limit_reached_memory",
+        shopSlug: shop.slug,
+        target: sender.replyTarget,
+        replyCount: prevMemState.count,
+        maxReplyCount,
+      });
       return NextResponse.json({
         ok: true,
         ignored: true,
-        reason: "cooldown_limit_reached_memory",
+        reason: "cooldown",
+        detail: "cooldown_limit_reached_memory",
         replyCount: prevMemState.count,
         maxReplyCount,
       });
@@ -382,7 +701,7 @@ export async function POST(request: Request) {
         .from("whatsapp_auto_reply_logs")
         .select("last_replied_at, reply_count, window_started_at")
         .eq("shop_id", shopId)
-        .eq("normalized_phone", senderPhone)
+        .eq("normalized_phone", cooldownPhoneKey)
         .maybeSingle();
 
       if (logErr) {
@@ -392,7 +711,7 @@ export async function POST(request: Request) {
           .from("whatsapp_auto_reply_logs")
           .select("last_replied_at")
           .eq("shop_id", shopId)
-          .eq("normalized_phone", senderPhone)
+          .eq("normalized_phone", cooldownPhoneKey)
           .maybeSingle();
 
         if (!legacyErr && legacyRow?.last_replied_at) {
@@ -437,10 +756,18 @@ export async function POST(request: Request) {
         windowStartedAt: currentWindowStartMs,
         count: currentCount,
       });
+      logWebhookSkip("cooldown", {
+        detail: "cooldown_limit_reached_db",
+        shopSlug: shop.slug,
+        target: sender.replyTarget,
+        replyCount: currentCount,
+        maxReplyCount,
+      });
       return NextResponse.json({
         ok: true,
         ignored: true,
-        reason: "cooldown_limit_reached_db",
+        reason: "cooldown",
+        detail: "cooldown_limit_reached_db",
         replyCount: currentCount,
         maxReplyCount,
       });
@@ -479,11 +806,17 @@ export async function POST(request: Request) {
     const instanceToUse =
       (shop.whatsappInstanceName || shop.shopSettings?.whatsappInstanceName || rawInstance).trim();
 
-    const sendRes = await sendEvolutionMessage(
-      instanceToUse,
-      senderPhone,
-      renderedReply
-    );
+    const sendRes = sender.isLidFallback
+      ? await sendEvolutionMessageToRawJid(
+          instanceToUse,
+          sender.replyTarget,
+          renderedReply
+        )
+      : await sendEvolutionMessage(
+          instanceToUse,
+          sender.replyTarget,
+          renderedReply
+        );
 
     if (sendRes.ok) {
       // Kilit süresini kaldır, güncel sayaç ve pencereyi bellekte tut
@@ -502,7 +835,7 @@ export async function POST(request: Request) {
             .upsert(
               {
                 shop_id: shopId,
-                normalized_phone: senderPhone,
+                normalized_phone: cooldownPhoneKey,
                 matched_keyword: matchedKeyword,
                 last_replied_at: nowIso,
                 reply_count: nextCount,
@@ -516,7 +849,7 @@ export async function POST(request: Request) {
             await supabase.from("whatsapp_auto_reply_logs").upsert(
               {
                 shop_id: shopId,
-                normalized_phone: senderPhone,
+                normalized_phone: cooldownPhoneKey,
                 matched_keyword: matchedKeyword,
                 last_replied_at: nowIso,
               },
@@ -527,7 +860,7 @@ export async function POST(request: Request) {
           await supabase.from("whatsapp_auto_reply_logs").upsert(
             {
               shop_id: shopId,
-              normalized_phone: senderPhone,
+              normalized_phone: cooldownPhoneKey,
               matched_keyword: matchedKeyword,
               last_replied_at: nowIso,
             },
@@ -538,6 +871,14 @@ export async function POST(request: Request) {
         console.warn("[WhatsApp Webhook] Cooldown yazma uyarısı:", logWriteErr);
       }
     } else {
+      logWebhookSkip(sender.isLidFallback ? "lid_unresolved" : "send_failed", {
+        instance: instanceToUse,
+        shopSlug: shop.slug,
+        target: sender.replyTarget,
+        lidFallback: sender.isLidFallback,
+        sendResult: sendRes,
+      });
+
       // Gönderilemediyse bellek durumunu önceki haline döndür
       if (prevMemState) {
         memoryAutoReplyMap.set(memKey, {
@@ -554,6 +895,7 @@ export async function POST(request: Request) {
       replied: sendRes.ok,
       shopSlug: shop.slug,
       matchedKeyword,
+      lidFallback: sender.isLidFallback,
       replyCount: sendRes.ok ? nextCount : currentCount,
       maxReplyCount,
       sendResult: sendRes,
