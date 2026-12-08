@@ -232,25 +232,98 @@ export default function VipLandingPage({
 
   return (
     <div className="relative min-h-screen bg-[#09090B] text-[#FAFAFA] antialiased selection:bg-[#D4AF37] selection:text-[#09090B] overflow-x-clip">
-      {/* Geçişli Çok Yavaş Animasyonlu Turkuaz & Altın Arka Plan Ambiyansı */}
+      {/* Lüks Şampanya Altın & İnce Akışkan Dalga Arka Planı */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
       >
-        {/* Yumuşak Turkuaz / Teal Geçişli Ana Zemin Katmanı */}
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_80%_55%_at_18%_15%,rgba(20,184,166,0.14),transparent_65%),radial-gradient(ellipse_75%_55%_at_82%_75%,rgba(6,182,212,0.13),transparent_65%)]" />
+        {/* Yumuşak Obsidyen + Şampanya Altın Üst Işık Halesi */}
+        <div className="animate-luxury-sheen absolute -top-44 left-1/2 h-[460px] w-[860px] -translate-x-1/2 rounded-full bg-[radial-gradient(ellipse_at_center,rgba(212,175,55,0.13)_0%,rgba(234,179,8,0.05)_45%,transparent_75%)] blur-[90px]" />
+        <div className="absolute bottom-[-18%] right-[-10%] h-[420px] w-[540px] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(212,175,55,0.07)_0%,transparent_70%)] blur-[110px]" />
 
-        {/* 1. Çok Yavaş Hareketli Turkuaz Işık Küresi (Sol Üst -> Orta) */}
-        <div className="animate-turquoise-slow absolute -top-28 -left-24 h-[520px] w-[520px] sm:h-[640px] sm:w-[640px] rounded-full bg-gradient-to-tr from-[#0D9488]/25 via-[#14B8A6]/20 to-[#06B6D4]/15 blur-[130px]" />
+        {/* Üst-Orta İnce Akan Altın İpek Dalgalar (Kesintisiz Sonsuz Akış) */}
+        <div className="absolute top-[10%] left-0 w-[200%] opacity-60 animate-silk-wave-1">
+          <svg
+            viewBox="0 0 2400 220"
+            fill="none"
+            preserveAspectRatio="none"
+            className="h-[180px] sm:h-[220px] w-full"
+          >
+            <defs>
+              <linearGradient id="goldWave1" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#D4AF37" stopOpacity="0.06" />
+                <stop offset="25%" stopColor="#F3E8DC" stopOpacity="0.28" />
+                <stop offset="50%" stopColor="#D4AF37" stopOpacity="0.35" />
+                <stop offset="75%" stopColor="#F3E8DC" stopOpacity="0.28" />
+                <stop offset="100%" stopColor="#D4AF37" stopOpacity="0.06" />
+              </linearGradient>
+            </defs>
+            <path
+              d="M0 110 Q 300 40, 600 110 T 1200 110 Q 1500 40, 1800 110 T 2400 110"
+              stroke="url(#goldWave1)"
+              strokeWidth="1.25"
+            />
+            <path
+              d="M0 135 Q 300 72, 600 135 T 1200 135 Q 1500 72, 1800 135 T 2400 135"
+              stroke="url(#goldWave1)"
+              strokeWidth="0.75"
+              strokeOpacity="0.55"
+            />
+          </svg>
+        </div>
 
-        {/* 2. Çok Yavaş Hareketli Camgöbeği / Turkuaz Işık Küresi (Sağ Orta) */}
-        <div className="animate-turquoise-slow-reverse absolute top-[35%] -right-28 h-[480px] w-[480px] sm:h-[600px] sm:w-[600px] rounded-full bg-gradient-to-bl from-[#06B6D4]/22 via-[#2DD4BF]/18 to-[#0F766E]/15 blur-[140px]" />
+        {/* Orta Bölüm Ters Yönlü İnce Şampanya Dalga */}
+        <div className="absolute top-[46%] left-0 w-[200%] opacity-45 animate-silk-wave-2">
+          <svg
+            viewBox="0 0 2400 220"
+            fill="none"
+            preserveAspectRatio="none"
+            className="h-[160px] sm:h-[200px] w-full"
+          >
+            <defs>
+              <linearGradient id="goldWave2" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#EAB308" stopOpacity="0.05" />
+                <stop offset="30%" stopColor="#D4AF37" stopOpacity="0.26" />
+                <stop offset="65%" stopColor="#F3E8DC" stopOpacity="0.22" />
+                <stop offset="100%" stopColor="#EAB308" stopOpacity="0.05" />
+              </linearGradient>
+            </defs>
+            <path
+              d="M0 110 Q 300 175, 600 110 T 1200 110 Q 1500 175, 1800 110 T 2400 110"
+              stroke="url(#goldWave2)"
+              strokeWidth="1.1"
+            />
+            <path
+              d="M0 90 Q 300 150, 600 90 T 1200 90 Q 1500 150, 1800 90 T 2400 90"
+              stroke="url(#goldWave2)"
+              strokeWidth="0.7"
+              strokeOpacity="0.5"
+            />
+          </svg>
+        </div>
 
-        {/* 3. Alt Sol Yumuşak Turkuaz Derinlik */}
-        <div className="animate-turquoise-slow absolute -bottom-32 left-[22%] h-[420px] w-[560px] rounded-full bg-gradient-to-r from-[#14B8A6]/18 via-[#06B6D4]/14 to-transparent blur-[140px]" />
-
-        {/* 4. İnce Premium Altın Üst Vurgu */}
-        <div className="absolute -top-40 left-1/2 h-[360px] w-[680px] -translate-x-1/2 rounded-full bg-[#D4AF37]/[0.07] blur-[130px]" />
+        {/* Alt Bölüm Çok Yavaş İnce Dalga */}
+        <div className="absolute bottom-[6%] left-0 w-[200%] opacity-40 animate-silk-wave-3">
+          <svg
+            viewBox="0 0 2400 200"
+            fill="none"
+            preserveAspectRatio="none"
+            className="h-[140px] sm:h-[180px] w-full"
+          >
+            <defs>
+              <linearGradient id="goldWave3" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#D4AF37" stopOpacity="0.04" />
+                <stop offset="50%" stopColor="#D4AF37" stopOpacity="0.24" />
+                <stop offset="100%" stopColor="#D4AF37" stopOpacity="0.04" />
+              </linearGradient>
+            </defs>
+            <path
+              d="M0 100 Q 300 45, 600 100 T 1200 100 Q 1500 45, 1800 100 T 2400 100"
+              stroke="url(#goldWave3)"
+              strokeWidth="1"
+            />
+          </svg>
+        </div>
       </div>
 
       <div className="relative z-10 flex min-h-screen flex-col">
