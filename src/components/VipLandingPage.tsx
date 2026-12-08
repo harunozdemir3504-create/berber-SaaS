@@ -232,13 +232,25 @@ export default function VipLandingPage({
 
   return (
     <div className="relative min-h-screen bg-[#09090B] text-[#FAFAFA] antialiased selection:bg-[#D4AF37] selection:text-[#09090B] overflow-x-clip">
-      {/* Subtle Ambient Gold Background Glow (Static, GPU-friendly, zero lag) */}
+      {/* Geçişli Çok Yavaş Animasyonlu Turkuaz & Altın Arka Plan Ambiyansı */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
       >
-        <div className="absolute -top-40 left-1/2 h-[420px] w-[760px] -translate-x-1/2 rounded-full bg-[#D4AF37]/[0.07] blur-[130px]" />
-        <div className="absolute top-[45%] -right-40 h-[360px] w-[360px] rounded-full bg-[#22C55E]/[0.04] blur-[120px]" />
+        {/* Yumuşak Turkuaz / Teal Geçişli Ana Zemin Katmanı */}
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_80%_55%_at_18%_15%,rgba(20,184,166,0.14),transparent_65%),radial-gradient(ellipse_75%_55%_at_82%_75%,rgba(6,182,212,0.13),transparent_65%)]" />
+
+        {/* 1. Çok Yavaş Hareketli Turkuaz Işık Küresi (Sol Üst -> Orta) */}
+        <div className="animate-turquoise-slow absolute -top-28 -left-24 h-[520px] w-[520px] sm:h-[640px] sm:w-[640px] rounded-full bg-gradient-to-tr from-[#0D9488]/25 via-[#14B8A6]/20 to-[#06B6D4]/15 blur-[130px]" />
+
+        {/* 2. Çok Yavaş Hareketli Camgöbeği / Turkuaz Işık Küresi (Sağ Orta) */}
+        <div className="animate-turquoise-slow-reverse absolute top-[35%] -right-28 h-[480px] w-[480px] sm:h-[600px] sm:w-[600px] rounded-full bg-gradient-to-bl from-[#06B6D4]/22 via-[#2DD4BF]/18 to-[#0F766E]/15 blur-[140px]" />
+
+        {/* 3. Alt Sol Yumuşak Turkuaz Derinlik */}
+        <div className="animate-turquoise-slow absolute -bottom-32 left-[22%] h-[420px] w-[560px] rounded-full bg-gradient-to-r from-[#14B8A6]/18 via-[#06B6D4]/14 to-transparent blur-[140px]" />
+
+        {/* 4. İnce Premium Altın Üst Vurgu */}
+        <div className="absolute -top-40 left-1/2 h-[360px] w-[680px] -translate-x-1/2 rounded-full bg-[#D4AF37]/[0.07] blur-[130px]" />
       </div>
 
       <div className="relative z-10 flex min-h-screen flex-col">
