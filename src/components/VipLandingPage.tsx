@@ -5,6 +5,7 @@ import {
   ArrowRight,
   BellRing,
   Bot,
+  Building2,
   CalendarCheck2,
   CalendarX2,
   Check,
@@ -36,7 +37,7 @@ const GENERAL_WHATSAPP_URL = buildWhatsAppLink(
 );
 
 const STANDARD_PACKAGE_WHATSAPP_URL = buildWhatsAppLink(
-  "Merhaba, 400 TL Standart Paket hakkında bilgi almak istiyorum."
+  "Merhaba, 400 TL Standart Randevu Paketi hakkında bilgi almak istiyorum."
 );
 
 const VIP_PACKAGE_WHATSAPP_URL = buildWhatsAppLink(
@@ -70,71 +71,68 @@ const NAV_LINKS = [
   { href: "#sss", label: "SSS" },
 ];
 
-const PAIN_POINTS = [
+const VALUE_CARDS = [
   {
     icon: PhoneOff,
-    problem: "Tıraş ortasında çalan telefonlar",
-    solutionTitle: "7/24 Online Kendi Randevusunu Seçer",
-    solutionDesc:
-      "Eliniz makastayken telefon açmak zorunda kalmayın. Müşterileriniz dükkanınıza özel linkten gece bile müsait saati görüp saniyeler içinde randevu alır.",
+    title: "Telefon & Mesaj Trafiğine Son",
+    description:
+      "Müşterileriniz müsait saatleri 7/24 görüp kendi randevusunu oluşturur, işiniz bölünmez. Çalışma saatleri dışında bile yeni randevular otomatik olarak takviminize işlenir.",
   },
   {
     icon: CalendarX2,
-    problem: "Randevusunu unutup gelmeyen müşteriler",
-    solutionTitle: "Otomatik Hatırlatma & Tek Tıkla İptal",
-    solutionDesc:
-      "WhatsApp üzerinden otomatik hatırlatma mesajı gider. Müşteri gelemeyecekse tek tıkla iptal eder, boşalan saat anında yeni müşteriye açılır.",
+    title: "Unutulan Randevulara Son",
+    description:
+      "Otomatik WhatsApp onay ve hatırlatma mesajlarıyla gelmeyen müşteri (no-show) oranınız düşer. Müşteri gelemeyecekse tek tıkla iptal eder, boşalan saat anında yeni randevuya açılır.",
   },
   {
     icon: NotebookPen,
-    problem: "Kağıt defter ve karışan saatler",
-    solutionTitle: "Tüm Personel ve Kazanç Tek Ekranda",
-    solutionDesc:
-      "Çakışan saatler ve karalanan defter sayfaları biter. Tüm ustaların takvimi, hizmet süreleri ve günlük cirosu telefonunuzda düzenli durur.",
+    title: "Defter Karmaşasına Son",
+    description:
+      "Tüm personeller, hizmet süreleri, çalışma saatleri ve müşteri kayıtları cebinizdeki tek panelde toplanır. Çakışan saatler ve karalanan defter sayfaları tamamen tarih olur.",
   },
 ];
 
 const FEATURES = [
   {
     icon: Globe,
-    title: "İşletmenize Özel Online Randevu Sayfası",
+    title: "İşletmenize Özel Online Randevu Linki",
     description:
-      "Uygulama indirme veya üyelik derdi olmadan Instagram biyografinizden ve Google Haritalar'dan tek tıkla randevu alınır. Müşteriniz 10 saniyede ustasını ve saatini seçer.",
+      "Uygulama indirmeden Instagram biyografinizden, Google Haritalar'dan veya web sitenizden 10 saniyede randevu alınır. Müşterileriniz şifre veya üyelik olmadan müsait saati kolayca seçer.",
     badge: null,
   },
   {
     icon: BellRing,
     title: "Otomatik WhatsApp Onay & Hatırlatma",
     description:
-      "Randevu alındığında tarih, gün ve saat bilgisi müşteriye WhatsApp'tan otomatik gider. Gelmeyecekse tek tıkla iptal edebilir; koltuklarınız habersiz boş kalmaz.",
+      "Randevu alındığında tarih, gün, saat ve iptal linki müşteriye WhatsApp üzerinden otomatik gider. Randevu yaklaştığında sistem kendi hatırlatır; unutmaları ve boş saatleri bitirir.",
     badge: "VIP Otomasyon",
   },
   {
     icon: Bot,
     title: "WhatsApp Akıllı Otomatik Yanıt",
     description:
-      'Müşterileriniz WhatsApp\'tan "randevu", "fiyat" veya "konum" yazdığında sistem otomatik olarak randevu linkinizi gönderir. Siz tıraş yaparken asistanınız 7/24 cevap verir.',
+      'Müşterileriniz WhatsApp\'tan "randevu", "fiyat" veya "konum" yazdığında sistem beklemeden randevu linkinizi otomatik gönderir. Siz müşterinizle ilgilenirken asistanınız 7/24 yanıt verir.',
     badge: "VIP Otomasyon",
   },
   {
     icon: UserPlus,
-    title: "Hızlı Randevu & Müşteri Kayıt Sistemi",
+    title: "Hızlı Randevu & Müşteri Kayıt Defteri",
     description:
-      "Dükkana telefonla veya yürüyerek gelen müşterileri saniyeler içinde takvime ekleyin. Tek harf yazarak kayıtlı müşteriyi anında bulun ve geçmişini görün.",
+      "Telefonla arayan veya doğrudan işletmenize gelen müşterileri saniyeler içinde takvime ekleyin. Tek harf yazarak kayıtlı müşteriyi anında bulun ve geçmiş randevularını görüntüleyin.",
     badge: null,
   },
   {
     icon: Users,
     title: "Çoklu Personel & Hizmet Yönetimi",
     description:
-      "Her ustanın çalışma saatini, izin gününü, saç, sakal ve bakım sürelerini ayrı ayrı yönetin. Sistem işlem sürelerine göre saatleri otomatik ayarlar, çakışmayı önler.",
+      "Her personelin çalışma saatini, izin gününü, hizmet süresini ve fiyatını ayrı ayrı yönetin. Sistem işlem sürelerine göre saatleri otomatik bloklar ve çakışmaları kesin olarak engeller.",
     badge: null,
   },
   {
     icon: Smartphone,
     title: "7/24 Mobil Yönetim Paneli",
     description:
-      "Ekstra cihaz, tablet veya bilgisayar masrafı gerekmez. Kendi telefonunuzdan tüm dükkanın doluluğunu, randevularını ve günlük kazancını anlık takip edin.",
+      "Ekstra bilgisayar, tablet veya kurulum cihazı gerektirmez; kendi telefonunuzdan tüm işletmenizi anlık yönetin. Doluluk oranınızı, günlük takviminizi ve kazancınızı her yerden takip edin.",
     badge: null,
   },
 ];
@@ -142,15 +140,15 @@ const FEATURES = [
 const STANDARD_INCLUDED = [
   "İşletmenize özel online randevu sayfası",
   "Sınırsız randevu oluşturma ve takvim yönetimi",
-  "Çoklu personel, hizmet ve çalışma saati ayarları",
+  "Çoklu personel, hizmet süresi ve çalışma saati ayarları",
   "Müşteri kayıt defteri ve hızlı arama",
   "Telefon ve bilgisayardan 7/24 yönetim paneli",
   "Ücretsiz kurulum ve teknik destek",
 ];
 
 const STANDARD_EXCLUDED = [
-  "Otomatik WhatsApp onay ve hatırlatma mesajları (Dahil değil)",
-  "WhatsApp akıllı otomatik yanıt sistemi (Dahil değil)",
+  "Otomatik WhatsApp onay ve hatırlatma mesajları",
+  "WhatsApp akıllı otomatik yanıt sistemi",
 ];
 
 const VIP_INCLUDED = [
@@ -162,7 +160,7 @@ const VIP_INCLUDED = [
   },
   {
     text: "Otomatik WhatsApp Randevu Hatırlatma",
-    detail: "Unutmaları ve boş koltukları bitirir",
+    detail: "Unutmaları ve boş saatleri bitirir",
     bold: true,
   },
   {
@@ -171,11 +169,11 @@ const VIP_INCLUDED = [
     bold: true,
   },
   {
-    text: "Kendi WhatsApp numaranızla kolay QR kod bağlantısı",
+    text: "Kendi işletme WhatsApp numaranızla 10 saniyede QR kod bağlantısı",
     bold: false,
   },
   {
-    text: "Öncelikli WhatsApp teknik destek ve birebir kurulum",
+    text: "Öncelikli teknik destek ve birebir kurulum",
     bold: false,
   },
 ];
@@ -183,21 +181,21 @@ const VIP_INCLUDED = [
 const ONBOARDING_STEPS = [
   {
     number: "01",
-    title: "İletişime Geçin & Demoyu Görün",
+    title: "Demoyu İnceleyin & İletişime Geçin",
     description:
-      "WhatsApp'tan yazın veya canlı demoyu inceleyin. İşletmenizin ihtiyaçlarına en uygun paketi birlikte belirleyelim.",
+      "Canlı demoyu inceleyin veya WhatsApp'tan bize yazın. İşletmenizin çalışma düzenine en uygun paketi birlikte seçelim.",
   },
   {
     number: "02",
-    title: "Hizmet ve Personellerinizi Ekleyelim",
+    title: "Hizmet ve Personellerinizi Aynı Gün Kuralım",
     description:
-      "Fiyat listenizi, çalışma saatlerinizi ve ustalarınızı bize iletin; aynı gün içinde tüm kurulumu biz tamamlayalım.",
+      "Hizmet listenizi, sürelerinizi, çalışma saatlerinizi ve personellerinizi iletin; aynı gün kurulumu tamamlayıp teslim edelim.",
   },
   {
     number: "03",
-    title: "Linkinizi Paylaşın, Randevular Aksın",
+    title: "Linkinizi Paylaşın, Randevular 7/24 Aksın",
     description:
-      "İşletmenize özel randevu linkini Instagram, Google Haritalar ve WhatsApp'ta paylaşın; telefon trafiği olmadan koltuklarınız dolsun.",
+      "İşletmenize özel randevu linkini Instagram, Google Haritalar ve WhatsApp'ta paylaşın; telefon trafiği olmadan takviminiz dolsun.",
   },
 ];
 
@@ -205,22 +203,27 @@ const FAQ_ITEMS = [
   {
     question: "Kurulum ne kadar sürer, teknik bilgi gerekir mi?",
     answer:
-      "Hayır, hiçbir teknik bilgi gerekmez. Dükkan adınızı, hizmet listenizi, ustalarınızı ve çalışma saatlerinizi WhatsApp'tan iletmeniz yeterli. Aynı gün içinde tüm sistemi sizin adınıza kurup kullanıma hazır şekilde teslim ediyoruz.",
+      "Hayır, hiçbir teknik bilgi gerekmez. Hizmet listenizi, çalışma saatlerinizi ve personellerinizi bize iletmeniz yeterli; aynı gün içinde tüm kurulumu biz yapıp kullanıma hazır şekilde teslim ediyoruz.",
   },
   {
-    question: "Müşterilerimin uygulama indirmesi gerekiyor mu?",
+    question: "Hangi işletmeler kullanabilir?",
     answer:
-      "Hayır. Müşterileriniz App Store veya Google Play'den uygulama indirmeden, şifre veya üyelikle uğraşmadan doğrudan telefon tarayıcısından 10 saniyede randevusunu alır.",
+      "Berberler, klinikler, dövme stüdyoları, kuaförler, güzellik merkezleri ve randevu ile çalışan tüm benzer işletmelere dakikalar içinde uyarlanır.",
   },
   {
-    question: "WhatsApp entegrasyonu için yeni numara mı almam lazım?",
+    question: "Müşterilerimin uygulama indirmesi gerekir mi?",
     answer:
-      "Hayır, yeni hat almanıza gerek yoktur. Mevcut dükkan WhatsApp numaranızı WhatsApp Web mantığıyla QR kod okutarak 10 saniyede sisteme bağlıyoruz; mesajlar doğrudan kendi numaranızdan gider.",
+      "Hayır. Müşterileriniz App Store veya Google Play'den uygulama indirmeden, şifre veya üyelikle uğraşmadan doğrudan telefon tarayıcısından 10 saniyede randevu alırlar.",
+  },
+  {
+    question: "WhatsApp entegrasyonu için yeni numara almam şart mı?",
+    answer:
+      "Hayır, yeni numara almanıza gerek yoktur. Mevcut işletme WhatsApp numaranızı QR kod ile saniyeler içinde sisteme bağlıyoruz; tüm onay ve hatırlatma mesajları kendi numaranızdan gider.",
   },
   {
     question: "Taahhüt veya cayma bedeli var mı?",
     answer:
-      "Hayır. Hiçbir yıllık sözleşme, taahhüt veya gizli cayma bedeli yoktur. Aylık olarak ödersiniz, memnun kalmazsanız istediğiniz zaman tek mesajla iptal edebilirsiniz.",
+      "Hayır. Yıllık sözleşme, taahhüt veya cayma bedeli yoktur. Aylık ödersiniz, istediğiniz zaman ek ücret olmadan iptal edebilirsiniz.",
   },
 ];
 
@@ -241,7 +244,7 @@ export default function VipLandingPage({
         <div className="animate-luxury-sheen absolute -top-44 left-1/2 h-[460px] w-[860px] -translate-x-1/2 rounded-full bg-[radial-gradient(ellipse_at_center,rgba(212,175,55,0.13)_0%,rgba(234,179,8,0.05)_45%,transparent_75%)] blur-[90px]" />
         <div className="absolute bottom-[-18%] right-[-10%] h-[420px] w-[540px] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(212,175,55,0.07)_0%,transparent_70%)] blur-[110px]" />
 
-        {/* Üst-Orta İnce Akan Altın İpek Dalgalar (Kesintisiz Sonsuz Akış) */}
+        {/* Üst-Orta İnce Akan Altın İpek Dalgalar */}
         <div className="absolute top-[10%] left-0 w-[200%] opacity-60 animate-silk-wave-1">
           <svg
             viewBox="0 0 2400 220"
@@ -345,11 +348,10 @@ export default function VipLandingPage({
               />
               <div className="leading-tight">
                 <span className="block text-sm sm:text-base font-bold tracking-tight text-[#FAFAFA]">
-                  VIP Randevu{" "}
-                  <span className="text-[#D4AF37]">Sistemi</span>
+                  VIP Randevu <span className="text-[#D4AF37]">Sistemi</span>
                 </span>
                 <span className="hidden text-[11px] text-[#A1A1AA] sm:block">
-                  Berber &amp; Erkek Kuaförü Yazılımı
+                  Online Randevu &amp; WhatsApp Otomasyonu
                 </span>
               </div>
             </a>
@@ -440,26 +442,26 @@ export default function VipLandingPage({
 
         <main className="flex-1 pt-16 sm:pt-[70px]">
           {/* ================================================================= */}
-          {/* 2. HERO BÖLÜMÜ (İLK EKRAN - EN KRİTİK ALAN)                       */}
+          {/* 2. HERO BÖLÜMÜ (İLK EKRAN - SİSTEM NE OLDUĞUNU ANINDA BELLİ ETSİN)*/}
           {/* ================================================================= */}
           <section className="relative pt-10 pb-16 sm:pt-16 sm:pb-24 lg:pt-20 lg:pb-28">
             <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
               <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12 lg:gap-10">
-                {/* Sol Kolon: Mesaj, CTA ve Güven Maddeleri */}
+                {/* Sol Kolon: Başlık, Sektör Şeridi, CTA ve Güven Maddeleri */}
                 <div className="lg:col-span-7 text-left">
                   {/* Üst Rozet */}
                   <div className="inline-flex items-center gap-2 rounded-full border border-[#D4AF37]/30 bg-[#D4AF37]/[0.08] px-3.5 py-1.5 text-xs sm:text-sm font-medium text-[#EAB308]">
                     <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#D4AF37]" />
                     <span>
-                      Berberler ve Erkek Kuaförleri İçin Yeni Nesil Sistem
+                      7/24 Online Randevu &amp; WhatsApp Otomasyon Sistemi
                     </span>
                   </div>
 
                   {/* Ana Başlık */}
-                  <h1 className="mt-6 text-3xl sm:text-5xl lg:text-[52px] font-extrabold tracking-tight leading-[1.12] text-[#FAFAFA]">
-                    Telefon Trafiğine Son Verin,{" "}
+                  <h1 className="mt-6 text-3xl sm:text-5xl lg:text-[54px] font-extrabold tracking-tight leading-[1.1] text-[#FAFAFA]">
+                    İşletmeniz İçin Yeni Nesil{" "}
                     <span className="bg-gradient-to-r from-[#EAB308] via-[#D4AF37] to-[#FDE047] bg-clip-text text-transparent">
-                      Randevularınız 7/24 Otomatik Aksın.
+                      Online Randevu Sistemi.
                     </span>
                   </h1>
 
@@ -467,13 +469,25 @@ export default function VipLandingPage({
                   <p className="mt-5 max-w-2xl text-base sm:text-lg leading-relaxed text-[#A1A1AA]">
                     Müşterileriniz işletmenize özel linkten saniyeler içinde
                     randevu alsın; onay, iptal ve hatırlatma mesajları WhatsApp
-                    üzerinden otomatik gitsin. Gelmeyen müşterileri ve boş
-                    koltukları bitirin.
+                    üzerinden otomatik gitsin. Telefon trafiğini ve unutulan
+                    randevuları bitirin.
                   </p>
+
+                  {/* Sektör Örnek Şeridi (Tek satır, sade ve şık rozet/metin) */}
+                  <div className="mt-5 inline-flex items-start sm:items-center gap-2.5 rounded-xl border border-white/[0.08] bg-[#121216]/85 px-3.5 py-2.5 text-xs sm:text-sm text-[#D4D4D8] backdrop-blur-md">
+                    <Building2 className="h-4 w-4 shrink-0 text-[#D4AF37] mt-0.5 sm:mt-0" />
+                    <p className="leading-snug">
+                      <span className="font-semibold text-[#FAFAFA]">
+                        Berber, Klinik, Dövme Stüdyosu
+                      </span>{" "}
+                      ve randevu ile çalışan tüm benzer işletmeler için tek
+                      panelden kusursuz düzen.
+                    </p>
+                  </div>
 
                   {/* 2 Net CTA Butonu */}
                   <div className="mt-8 flex flex-col sm:flex-row items-stretch sm:items-center gap-3.5">
-                    {/* Birincil: Altın/Sarı — Canlı Demoyu İncele */}
+                    {/* Birincil: Altın — Canlı Demoyu İncele */}
                     <button
                       type="button"
                       onClick={onOpenLiveDemo}
@@ -499,7 +513,7 @@ export default function VipLandingPage({
                   <div className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-2.5 text-xs sm:text-sm text-[#A1A1AA]">
                     <span className="inline-flex items-center gap-2">
                       <ShieldCheck className="h-4 w-4 text-[#D4AF37] shrink-0" />
-                      <span>Kurulum Desteği Dahil</span>
+                      <span>Aynı Gün Kurulum</span>
                     </span>
                     <span className="inline-flex items-center gap-2">
                       <Check className="h-4 w-4 text-[#D4AF37] shrink-0" />
@@ -512,39 +526,37 @@ export default function VipLandingPage({
                   </div>
                 </div>
 
-                {/* Sağ Kolon: Gerçekçi Telefon + WhatsApp Otomasyon Mockup Kartı */}
+                {/* Sağ Kolon: Online Randevu Ekranı + Otomatik WhatsApp Hatırlatma Önizlemesi */}
                 <div className="lg:col-span-5">
                   <div className="relative mx-auto max-w-[420px]">
-                    {/* Hafif Altın Arka Işık */}
                     <div
                       aria-hidden="true"
                       className="absolute -inset-3 rounded-[32px] bg-gradient-to-tr from-[#D4AF37]/15 via-transparent to-[#22C55E]/10 blur-2xl"
                     />
 
-                    {/* Telefon Çerçevesi */}
-                    <div className="relative rounded-[30px] border border-white/[0.1] bg-[#121216]/95 p-4 sm:p-5 shadow-2xl backdrop-blur-xl">
+                    <div className="relative rounded-[28px] border border-white/[0.1] bg-[#121216]/95 p-4 sm:p-5 shadow-2xl backdrop-blur-xl">
                       {/* Üst Durum Çubuğu */}
                       <div className="flex items-center justify-between pb-3.5 border-b border-white/[0.08]">
-                        <div className="flex items-center gap-2">
-                          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-xs font-bold text-[#EAB308]">
-                            SH
+                        <div className="flex items-center gap-2.5">
+                          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-xs font-bold text-[#EAB308]">
+                            SN
                           </span>
                           <div>
                             <p className="text-xs font-semibold text-[#FAFAFA]">
-                              Salon Harun Erkek Kuaförü
+                              Studio Nova — Online Randevu
                             </p>
                             <p className="text-[11px] text-[#A1A1AA]">
-                              viprandevusistemi.com.tr/s/salon-harun
+                              viprandevusistemi.com.tr/s/isletmeniz
                             </p>
                           </div>
                         </div>
                         <span className="inline-flex items-center gap-1 rounded-full bg-[#22C55E]/15 border border-[#22C55E]/30 px-2 py-0.5 text-[10px] font-semibold text-[#22C55E]">
                           <span className="h-1.5 w-1.5 rounded-full bg-[#22C55E]" />
-                          7/24 Açık
+                          7/24 Aktif
                         </span>
                       </div>
 
-                      {/* Randevu Önizleme Kartı */}
+                      {/* Online Randevu Kartı */}
                       <div className="mt-4 rounded-2xl border border-white/[0.08] bg-[#18181B] p-3.5">
                         <div className="flex items-center justify-between">
                           <span className="text-[11px] font-medium uppercase tracking-wider text-[#A1A1AA]">
@@ -560,12 +572,12 @@ export default function VipLandingPage({
                             Burak Kaya
                           </p>
                           <p className="text-xs font-semibold text-[#D4AF37]">
-                            450 TL • 45 dk
+                            45 dk • Standart Seans
                           </p>
                         </div>
 
                         <p className="mt-1 text-xs text-[#A1A1AA]">
-                          Saç &amp; Sakal Tasarımı • Harun Usta
+                          Hizmet: Kişisel Bakım / Danışmanlık • Uzman: Emre Bey
                         </p>
 
                         <div className="mt-3 flex items-center justify-between rounded-xl bg-[#09090B]/80 border border-white/[0.06] px-3 py-2 text-xs">
@@ -574,12 +586,12 @@ export default function VipLandingPage({
                             Perşembe, 14:30
                           </span>
                           <span className="text-[11px] text-[#A1A1AA]">
-                            Instagram Linki
+                            Özel Linkten Alındı
                           </span>
                         </div>
                       </div>
 
-                      {/* Gelen Otomatik WhatsApp Bildirimi Önizlemesi */}
+                      {/* Otomatik WhatsApp Hatırlatma & İptal Linki Önizlemesi */}
                       <div className="mt-3.5 rounded-2xl border border-[#22C55E]/30 bg-[#0F1F15]/90 p-3.5">
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
@@ -587,11 +599,11 @@ export default function VipLandingPage({
                               <WhatsAppIcon className="h-3.5 w-3.5" />
                             </span>
                             <span className="text-xs font-semibold text-[#FAFAFA]">
-                              Otomatik WhatsApp Mesajı
+                              Otomatik WhatsApp Hatırlatma
                             </span>
                           </div>
                           <span className="text-[10px] font-medium text-[#22C55E]">
-                            Şimdi iletildi ✓✓
+                            İletildi ✓✓
                           </span>
                         </div>
 
@@ -603,11 +615,11 @@ export default function VipLandingPage({
                             <strong className="text-[#FAFAFA]">
                               Perşembe 14:30
                             </strong>{" "}
-                            randevunuz onaylandı.
+                            randevunuz onaylandı ve hatırlatma planlandı.
                           </p>
                           <p className="mt-1.5 text-[#A1A1AA]">
-                            Randevunuza 2 saat kala hatırlatma göndereceğiz.
-                            Gelemeyecekseniz tek tıkla iptal edebilirsiniz:
+                            Hizmet: Standart Seans • Gelemeyecekseniz tek tıkla
+                            iptal edebilirsiniz:
                           </p>
                           <p className="mt-1 text-[11px] font-medium text-[#22C55E] underline decoration-[#22C55E]/50">
                             viprandevusistemi.com.tr/iptal/k8x3m9
@@ -617,9 +629,9 @@ export default function VipLandingPage({
 
                       {/* Alt Özet Çubuğu */}
                       <div className="mt-3.5 flex items-center justify-between px-1 text-[11px] text-[#A1A1AA]">
-                        <span>Bugünkü Doluluk: %92</span>
+                        <span>Günlük Takvim Doluluğu: %92</span>
                         <span className="text-[#22C55E] font-medium">
-                          Otomasyon Aktif
+                          WhatsApp Otomasyonu Aktif
                         </span>
                       </div>
                     </div>
@@ -630,7 +642,7 @@ export default function VipLandingPage({
           </section>
 
           {/* ================================================================= */}
-          {/* 3. NEDEN BU SİSTEM? (SORUN -> ÇÖZÜM BÖLÜMÜ)                       */}
+          {/* 3. RANDEVU SİSTEMİ SİZE NE KAZANDIRIR? (3 NET KART)               */}
           {/* ================================================================= */}
           <section className="border-t border-white/[0.08] py-16 sm:py-24">
             <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -639,50 +651,32 @@ export default function VipLandingPage({
                   Neden Bu Sistem?
                 </p>
                 <h2 className="mt-3 text-2xl sm:text-4xl font-bold tracking-tight text-[#FAFAFA]">
-                  Dükkandaki 3 Büyük Soruna Net Çözüm
+                  Randevu Sistemi Size Ne Kazandırır?
                 </h2>
                 <p className="mt-3 text-sm sm:text-base text-[#A1A1AA]">
-                  Her gün vaktinizi ve cironuzu alan karmaşayı ortadan kaldırın,
-                  sadece işinize odaklanın.
+                  İşletmenizin zamanını alan telefon trafiğini, unutulan
+                  randevuları ve kağıt defter karmaşasını tek seferde çözün.
                 </p>
               </div>
 
               <div className="mt-12 grid grid-cols-1 gap-6 md:grid-cols-3">
-                {PAIN_POINTS.map((item, idx) => {
+                {VALUE_CARDS.map((item, idx) => {
                   const Icon = item.icon;
                   return (
                     <div
                       key={idx}
-                      className="flex flex-col rounded-2xl border border-white/[0.08] bg-[#121216] p-6 sm:p-7 transition-colors hover:border-[#D4AF37]/35"
+                      className="flex flex-col rounded-2xl border border-white/[0.08] bg-[#121216]/90 p-6 sm:p-7 backdrop-blur-sm transition-colors hover:border-[#D4AF37]/35"
                     >
-                      <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/[0.08] bg-[#18181B] text-[#D4AF37]">
+                      <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#D4AF37]/25 bg-[#D4AF37]/[0.08] text-[#D4AF37]">
                         <Icon className="h-5 w-5" />
                       </div>
 
-                      {/* Sorun */}
-                      <div className="mt-5">
-                        <span className="inline-block text-[11px] font-semibold uppercase tracking-wider text-rose-400/90">
-                          Sorun
-                        </span>
-                        <p className="mt-1 text-base font-semibold text-[#FAFAFA]">
-                          &ldquo;{item.problem}&rdquo;
-                        </p>
-                      </div>
-
-                      <div className="my-4 h-px w-full bg-white/[0.06]" />
-
-                      {/* Çözüm */}
-                      <div className="flex-1">
-                        <span className="inline-block text-[11px] font-semibold uppercase tracking-wider text-[#22C55E]">
-                          Çözüm
-                        </span>
-                        <h3 className="mt-1 text-base font-bold text-[#FAFAFA]">
-                          {item.solutionTitle}
-                        </h3>
-                        <p className="mt-2 text-sm leading-relaxed text-[#A1A1AA]">
-                          {item.solutionDesc}
-                        </p>
-                      </div>
+                      <h3 className="mt-5 text-lg font-bold text-[#FAFAFA]">
+                        {item.title}
+                      </h3>
+                      <p className="mt-2.5 text-sm leading-relaxed text-[#A1A1AA]">
+                        {item.description}
+                      </p>
                     </div>
                   );
                 })}
@@ -705,29 +699,29 @@ export default function VipLandingPage({
                     <span>WhatsApp Otomasyonu</span>
                   </div>
                   <h2 className="mt-4 text-2xl sm:text-4xl font-bold tracking-tight text-[#FAFAFA]">
-                    Siz Tıraş Yaparken WhatsApp Asistanınız Müşterileri
+                    Siz İşinize Odaklanırken WhatsApp Asistanınız Müşterileri
                     Karşılasın
                   </h2>
                   <p className="mt-4 text-sm sm:text-base leading-relaxed text-[#A1A1AA]">
                     Yeni hat almanıza veya pahalı SMS kontör paketleri ödemenize
-                    gerek yok. Kendi dükkan WhatsApp numaranızı QR kodla 10
+                    gerek yok. Mevcut işletme WhatsApp numaranızı QR kodla 10
                     saniyede bağlayın; onay, hatırlatma ve akıllı yanıtlar
-                    otomatik çalışsın.
+                    kesintisiz çalışsın.
                   </p>
 
                   <ul className="mt-6 space-y-3.5">
                     {[
                       {
                         title: "Anında Onay & Tek Tıkla İptal Linki",
-                        desc: "Müşteri randevu aldığı saniye gün, saat ve iptal bağlantısı WhatsApp'tan gider.",
+                        desc: "Müşteri randevu aldığı saniye gün, saat ve tek tıkla iptal bağlantısı WhatsApp'tan gider.",
                       },
                       {
                         title: "Randevu Öncesi Otomatik Hatırlatma",
-                        desc: "Unutup gelmeyen müşterileri bitirir; iptal olursa koltuk hemen boşa çıkar.",
+                        desc: "Unutup gelmeyen müşterileri azaltır; iptal olursa boşalan saat anında yeni randevuya açılır.",
                       },
                       {
                         title: '"Randevu, Fiyat, Konum" Akıllı Yanıtı',
-                        desc: "Müşteri WhatsApp'tan yazdığında randevu sayfanızın linki otomatik iletilir.",
+                        desc: "Müşteri WhatsApp'tan yazdığında randevu sayfanızın linki beklemeden otomatik iletilir.",
                       },
                     ].map((item, i) => (
                       <li key={i} className="flex items-start gap-3">
@@ -749,7 +743,7 @@ export default function VipLandingPage({
 
                 {/* Sağ: WhatsApp Akıllı Yanıt Sohbet Önizlemesi */}
                 <div className="lg:col-span-6">
-                  <div className="rounded-2xl border border-white/[0.08] bg-[#18181B] p-5 sm:p-6">
+                  <div className="rounded-2xl border border-white/[0.08] bg-[#18181B]/95 p-5 sm:p-6">
                     <div className="flex items-center justify-between border-b border-white/[0.08] pb-4">
                       <div className="flex items-center gap-3">
                         <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#22C55E]/15 border border-[#22C55E]/30 text-[#22C55E]">
@@ -757,10 +751,10 @@ export default function VipLandingPage({
                         </div>
                         <div>
                           <p className="text-sm font-bold text-[#FAFAFA]">
-                            Kendi Dükkan Numaranızla Çalışır
+                            Kendi İşletme Numaranızla Çalışır
                           </p>
                           <p className="text-xs text-[#A1A1AA]">
-                            QR Kod Bağlantısı • SMS Ücreti Yok
+                            10 Saniyede QR Kod Bağlantısı • SMS Ücreti Yok
                           </p>
                         </div>
                       </div>
@@ -774,8 +768,8 @@ export default function VipLandingPage({
                       <div className="flex justify-start">
                         <div className="max-w-[82%] rounded-2xl rounded-tl-sm border border-white/[0.06] bg-[#121216] px-4 py-2.5 text-xs sm:text-sm text-[#FAFAFA]">
                           <p>
-                            Selam usta, bugün akşama doğru randevu boşluğu var
-                            mı? Fiyatlar ne kadar?
+                            Merhaba, yarın için uygun randevu saati var mı?
+                            Fiyat ve konum bilgisi alabilir miyim?
                           </p>
                           <span className="mt-1 block text-right text-[10px] text-[#A1A1AA]">
                             13:42
@@ -791,12 +785,12 @@ export default function VipLandingPage({
                             <span>Otomatik Yanıt • 1 Saniyede</span>
                           </div>
                           <p className="leading-relaxed text-[#E4E4E7]">
-                            Merhaba! Güncel boş saatlerimizi ve fiyat
-                            listemizi aşağıdaki linkten görebilir, 10 saniyede
-                            randevunuzu oluşturabilirsiniz:
+                            Merhaba! Güncel boş saatlerimizi, hizmet
+                            listemizi ve konumumuzu aşağıdaki linkten görebilir,
+                            10 saniyede randevunuzu oluşturabilirsiniz:
                           </p>
                           <p className="mt-1.5 font-semibold text-[#22C55E] underline decoration-[#22C55E]/50">
-                            https://viprandevusistemi.com.tr/s/salonunuz
+                            https://viprandevusistemi.com.tr/s/isletmeniz
                           </p>
                           <span className="mt-1 block text-right text-[10px] text-[#22C55E]/80">
                             13:42 ✓✓
@@ -811,7 +805,7 @@ export default function VipLandingPage({
           </section>
 
           {/* ================================================================= */}
-          {/* 4B. DETAYLI ÖZELLİKLER BÖLÜMÜ                                     */}
+          {/* 4B. SİSTEMİN TÜM ÖZELLİKLERİ (6 KART)                             */}
           {/* ================================================================= */}
           <section
             id="ozellikler"
@@ -823,11 +817,12 @@ export default function VipLandingPage({
                   Özellikler
                 </p>
                 <h2 className="mt-3 text-2xl sm:text-4xl font-bold tracking-tight text-[#FAFAFA]">
-                  Bir Berber Salonunun İhtiyacı Olan Her Şey
+                  Sistemin Tüm Özellikleri
                 </h2>
                 <p className="mt-3 text-sm sm:text-base text-[#A1A1AA]">
-                  Karmaşık ekranlar yok. Esnafın günlük iş akışına göre
-                  sadeleştirilmiş, hızlı ve güvenilir araçlar.
+                  Karmaşık kurulumlar yok. Randevu ile çalışan işletmelerin
+                  günlük akışına göre sadeleştirilmiş, hızlı ve güvenilir
+                  araçlar.
                 </p>
               </div>
 
@@ -837,7 +832,7 @@ export default function VipLandingPage({
                   return (
                     <div
                       key={idx}
-                      className="group rounded-2xl border border-white/[0.08] bg-[#121216] p-6 transition-all duration-200 hover:border-[#D4AF37]/40 hover:bg-[#15151A]"
+                      className="group rounded-2xl border border-white/[0.08] bg-[#121216]/90 p-6 backdrop-blur-sm transition-all duration-200 hover:border-[#D4AF37]/40 hover:bg-[#15151A]"
                     >
                       <div className="flex items-center justify-between gap-3">
                         <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#D4AF37]/25 bg-[#D4AF37]/[0.08] text-[#D4AF37]">
@@ -864,7 +859,7 @@ export default function VipLandingPage({
           </section>
 
           {/* ================================================================= */}
-          {/* 5. FİYATLANDIRMA BÖLÜMÜ (ŞEFFAF VE KARŞILAŞTIRMALI 2 PAKET)       */}
+          {/* 5. FİYATLANDIRMA BÖLÜMÜ (NET VE KARŞILAŞTIRMALI 2 PAKET)          */}
           {/* ================================================================= */}
           <section
             id="fiyatlandirma"
@@ -879,8 +874,9 @@ export default function VipLandingPage({
                   İhtiyacınıza Göre Net 2 Paket
                 </h2>
                 <p className="mt-3 text-sm sm:text-base text-[#A1A1AA]">
-                  Gizli ücret yok, SMS paketi sürprizi yok, kurulum desteği
-                  dahil. İstediğiniz zaman taahhütsüz iptal edebilirsiniz.
+                  Ücretsiz kurulum dahil, gizli ücret veya SMS sürprizi yok.
+                  Taahhütsüz aylık kullanım ile istediğiniz zaman iptal
+                  edebilirsiniz.
                 </p>
               </div>
 
@@ -892,7 +888,8 @@ export default function VipLandingPage({
                       Standart Paket
                     </h3>
                     <p className="mt-1.5 text-sm text-[#A1A1AA]">
-                      Online randevu düzenine geçmek isteyen işletmeler için
+                      WhatsApp entegrasyonu olmadan, hızlı ve düzenli online
+                      randevu sistemi
                     </p>
 
                     <div className="mt-6 flex items-baseline gap-1.5 border-b border-white/[0.08] pb-6">
@@ -953,7 +950,8 @@ export default function VipLandingPage({
                       VIP Otomasyon Paketi
                     </h3>
                     <p className="mt-1.5 text-sm text-[#A1A1AA]">
-                      WhatsApp otomasyonu ile sıfır uğraş, maksimum doluluk
+                      Otomatik WhatsApp entegrasyonu ile sıfır uğraş, maksimum
+                      doluluk
                     </p>
 
                     <div className="mt-6 flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-white/[0.1] pb-6">
@@ -1030,7 +1028,7 @@ export default function VipLandingPage({
                 </h2>
                 <p className="mt-3 text-sm sm:text-base text-[#A1A1AA]">
                   Teknik işlerle uğraşmanıza gerek yok. Aynı gün içinde
-                  dükkanınızı dijital randevu sistemine geçiriyoruz.
+                  işletmenizi online randevu düzenine geçiriyoruz.
                 </p>
               </div>
 
@@ -1038,7 +1036,7 @@ export default function VipLandingPage({
                 {ONBOARDING_STEPS.map((step) => (
                   <div
                     key={step.number}
-                    className="relative rounded-2xl border border-white/[0.08] bg-[#121216] p-6 sm:p-7"
+                    className="relative rounded-2xl border border-white/[0.08] bg-[#121216]/90 p-6 sm:p-7 backdrop-blur-sm"
                   >
                     <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#D4AF37]/35 bg-[#D4AF37]/10 text-sm font-extrabold text-[#EAB308]">
                       {step.number}
@@ -1129,15 +1127,15 @@ export default function VipLandingPage({
                 <div className="relative z-10 mx-auto max-w-2xl">
                   <div className="inline-flex items-center gap-2 rounded-full border border-[#D4AF37]/30 bg-[#D4AF37]/10 px-3.5 py-1 text-xs font-semibold text-[#EAB308]">
                     <Clock className="h-3.5 w-3.5" />
-                    <span>Aynı Gün Kurulum &amp; Destek</span>
+                    <span>Aynı Gün Kurulum &amp; Birebir Destek</span>
                   </div>
 
                   <h2 className="mt-4 text-2xl sm:text-4xl font-extrabold tracking-tight text-[#FAFAFA]">
-                    Dükkanınızı Dijitale Taşımaya Hazır mısınız?
+                    Randevu Düzeninizi Dijitale Taşımaya Hazır mısınız?
                   </h2>
                   <p className="mt-3 text-sm sm:text-base text-[#A1A1AA]">
                     Canlı demoyu hemen inceleyin veya WhatsApp&apos;tan yazın,
-                    işletmeniz için 10 dakikada özel kurulumunuzu başlatalım.
+                    işletmeniz için aynı gün özel kurulumunuzu başlatalım.
                   </p>
 
                   <div className="mt-8 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3.5">
