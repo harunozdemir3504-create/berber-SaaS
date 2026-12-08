@@ -1,0 +1,25 @@
+name: Otomatik Sunucu Guncelleme
+
+on:
+  push:
+    branches:
+      - main
+      - master
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: VDS Sunucuyu Guncelle
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: 148.113.251.154
+          username: ubuntu
+          key: ${{ secrets.VPS_SSH_KEY }}
+          script: |
+            set -e
+            cd ~/viprandevu
+            git pull
+            npm install
+            npm run build
+            pm2 restart viprandevu
