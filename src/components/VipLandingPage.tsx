@@ -245,7 +245,7 @@ export default function VipLandingPage({
         <div className="absolute bottom-[-18%] right-[-10%] h-[420px] w-[540px] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(212,175,55,0.07)_0%,transparent_70%)] blur-[110px]" />
 
         {/* Üst-Orta İnce Akan Altın İpek Dalgalar */}
-        <div className="absolute top-[10%] left-0 w-[200%] opacity-60 animate-silk-wave-1">
+        <div className="absolute top-[10%] left-0 w-[200%] opacity-40 sm:opacity-60 animate-silk-wave-1">
           <svg
             viewBox="0 0 2400 220"
             fill="none"
@@ -333,21 +333,21 @@ export default function VipLandingPage({
         {/* ================================================================= */}
         {/* 1. ÜST MENÜ (STICKY NAVBAR)                                       */}
         {/* ================================================================= */}
-        <header className="fixed top-0 inset-x-0 z-50 border-b border-white/[0.08] bg-[#09090B]/85 backdrop-blur-xl">
-          <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6 lg:px-8">
+        <header className="fixed top-0 inset-x-0 z-50 border-b border-white/[0.08] bg-[#09090B]/90 backdrop-blur-xl">
+          <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 sm:gap-3 px-3.5 py-2.5 sm:px-6 sm:py-3.5 lg:px-8">
             {/* Sol: Marka Logosu */}
             <a
               href="#"
-              className="group flex items-center gap-2.5 shrink-0 focus:outline-none"
+              className="group flex items-center gap-2 sm:gap-2.5 min-w-0 focus:outline-none"
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/icon-192.png?v=2"
                 alt="VIP Randevu Sistemi"
-                className="h-9 w-9 rounded-xl border border-[#D4AF37]/40 object-cover transition-transform duration-200 group-hover:scale-105"
+                className="h-8 w-8 sm:h-9 sm:w-9 shrink-0 rounded-xl border border-[#D4AF37]/40 object-cover transition-transform duration-200 group-hover:scale-105"
               />
-              <div className="leading-tight">
-                <span className="block text-sm sm:text-base font-bold tracking-tight text-[#FAFAFA]">
+              <div className="leading-tight min-w-0">
+                <span className="block truncate text-[13px] sm:text-base font-bold tracking-tight text-[#FAFAFA]">
                   VIP Randevu <span className="text-[#D4AF37]">Sistemi</span>
                 </span>
                 <span className="hidden text-[11px] text-[#A1A1AA] sm:block">
@@ -440,25 +440,25 @@ export default function VipLandingPage({
           )}
         </header>
 
-        <main className="flex-1 pt-16 sm:pt-[70px]">
+        <main className="flex-1 pt-[54px] sm:pt-[70px]">
           {/* ================================================================= */}
           {/* 2. HERO BÖLÜMÜ (İLK EKRAN - SİSTEM NE OLDUĞUNU ANINDA BELLİ ETSİN)*/}
           {/* ================================================================= */}
-          <section className="relative pt-10 pb-16 sm:pt-16 sm:pb-24 lg:pt-20 lg:pb-28">
+          <section className="relative pt-7 pb-12 sm:pt-16 sm:pb-24 lg:pt-20 lg:pb-28">
             <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-              <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12 lg:gap-10">
+              <div className="grid grid-cols-1 items-center gap-8 sm:gap-12 lg:grid-cols-12 lg:gap-10">
                 {/* Sol Kolon: Başlık, Sektör Şeridi, CTA ve Güven Maddeleri */}
                 <div className="lg:col-span-7 text-left">
                   {/* Üst Rozet */}
-                  <div className="inline-flex items-center gap-2 rounded-full border border-[#D4AF37]/30 bg-[#D4AF37]/[0.08] px-3.5 py-1.5 text-xs sm:text-sm font-medium text-[#EAB308]">
+                  <div className="inline-flex max-w-full items-center gap-1.5 sm:gap-2 rounded-full border border-[#D4AF37]/30 bg-[#D4AF37]/[0.08] px-3 py-1.5 sm:px-3.5 text-[11px] sm:text-sm font-medium text-[#EAB308]">
                     <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#D4AF37]" />
-                    <span>
+                    <span className="leading-tight">
                       7/24 Online Randevu &amp; WhatsApp Otomasyon Sistemi
                     </span>
                   </div>
 
                   {/* Ana Başlık */}
-                  <h1 className="mt-6 text-3xl sm:text-5xl lg:text-[54px] font-extrabold tracking-tight leading-[1.1] text-[#FAFAFA]">
+                  <h1 className="mt-4 sm:mt-6 text-[28px] sm:text-5xl lg:text-[54px] font-extrabold tracking-tight leading-[1.14] sm:leading-[1.1] text-[#FAFAFA]">
                     İşletmeniz İçin Yeni Nesil{" "}
                     <span className="bg-gradient-to-r from-[#EAB308] via-[#D4AF37] to-[#FDE047] bg-clip-text text-transparent">
                       Online Randevu Sistemi.
@@ -466,7 +466,7 @@ export default function VipLandingPage({
                   </h1>
 
                   {/* Alt Açıklama */}
-                  <p className="mt-5 max-w-2xl text-base sm:text-lg leading-relaxed text-[#A1A1AA]">
+                  <p className="mt-3.5 sm:mt-5 max-w-2xl text-[15px] sm:text-lg leading-relaxed text-[#A1A1AA]">
                     Müşterileriniz işletmenize özel linkten saniyeler içinde
                     randevu alsın; onay, iptal ve hatırlatma mesajları WhatsApp
                     üzerinden otomatik gitsin. Telefon trafiğini ve unutulan
@@ -474,7 +474,7 @@ export default function VipLandingPage({
                   </p>
 
                   {/* Sektör Örnek Şeridi (Tek satır, sade ve şık rozet/metin) */}
-                  <div className="mt-5 inline-flex items-start sm:items-center gap-2.5 rounded-xl border border-white/[0.08] bg-[#121216]/85 px-3.5 py-2.5 text-xs sm:text-sm text-[#D4D4D8] backdrop-blur-md">
+                  <div className="mt-4 sm:mt-5 flex sm:inline-flex items-start sm:items-center gap-2.5 rounded-xl border border-white/[0.08] bg-[#121216]/85 px-3.5 py-2.5 text-xs sm:text-sm text-[#D4D4D8] backdrop-blur-md">
                     <Building2 className="h-4 w-4 shrink-0 text-[#D4AF37] mt-0.5 sm:mt-0" />
                     <p className="leading-snug">
                       <span className="font-semibold text-[#FAFAFA]">
@@ -486,7 +486,7 @@ export default function VipLandingPage({
                   </div>
 
                   {/* 2 Net CTA Butonu */}
-                  <div className="mt-8 flex flex-col sm:flex-row items-stretch sm:items-center gap-3.5">
+                  <div className="mt-6 sm:mt-8 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 sm:gap-3.5">
                     {/* Birincil: Altın — Canlı Demoyu İncele */}
                     <button
                       type="button"
@@ -509,19 +509,19 @@ export default function VipLandingPage({
                     </a>
                   </div>
 
-                  {/* 3 Güven Maddesi */}
-                  <div className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-2.5 text-xs sm:text-sm text-[#A1A1AA]">
-                    <span className="inline-flex items-center gap-2">
+                  {/* 3 Güven Maddesi (Mobilde simetrik 3'lü şerit) */}
+                  <div className="mt-5 sm:mt-7 grid grid-cols-3 gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-x-6 sm:gap-y-2.5 text-[11px] sm:text-sm text-[#A1A1AA]">
+                    <span className="flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1 sm:gap-2 rounded-xl sm:rounded-none border border-white/[0.06] sm:border-0 bg-[#121216]/70 sm:bg-transparent px-2 py-2 sm:p-0 text-center sm:text-left">
                       <ShieldCheck className="h-4 w-4 text-[#D4AF37] shrink-0" />
-                      <span>Aynı Gün Kurulum</span>
+                      <span className="leading-tight">Aynı Gün Kurulum</span>
                     </span>
-                    <span className="inline-flex items-center gap-2">
+                    <span className="flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1 sm:gap-2 rounded-xl sm:rounded-none border border-white/[0.06] sm:border-0 bg-[#121216]/70 sm:bg-transparent px-2 py-2 sm:p-0 text-center sm:text-left">
                       <Check className="h-4 w-4 text-[#D4AF37] shrink-0" />
-                      <span>Taahhüt Yok</span>
+                      <span className="leading-tight">Taahhüt Yok</span>
                     </span>
-                    <span className="inline-flex items-center gap-2">
+                    <span className="flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1 sm:gap-2 rounded-xl sm:rounded-none border border-white/[0.06] sm:border-0 bg-[#121216]/70 sm:bg-transparent px-2 py-2 sm:p-0 text-center sm:text-left">
                       <Smartphone className="h-4 w-4 text-[#D4AF37] shrink-0" />
-                      <span>Mobil &amp; Bilgisayar Uyumlu</span>
+                      <span className="leading-tight">Mobil &amp; PC Uyumlu</span>
                     </span>
                   </div>
                 </div>
@@ -534,23 +534,23 @@ export default function VipLandingPage({
                       className="absolute -inset-3 rounded-[32px] bg-gradient-to-tr from-[#D4AF37]/15 via-transparent to-[#22C55E]/10 blur-2xl"
                     />
 
-                    <div className="relative rounded-[28px] border border-white/[0.1] bg-[#121216]/95 p-4 sm:p-5 shadow-2xl backdrop-blur-xl">
+                    <div className="relative rounded-[24px] sm:rounded-[28px] border border-white/[0.1] bg-[#121216]/95 p-3.5 sm:p-5 shadow-2xl backdrop-blur-xl">
                       {/* Üst Durum Çubuğu */}
-                      <div className="flex items-center justify-between pb-3.5 border-b border-white/[0.08]">
-                        <div className="flex items-center gap-2.5">
-                          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-xs font-bold text-[#EAB308]">
+                      <div className="flex items-center justify-between gap-2 pb-3 sm:pb-3.5 border-b border-white/[0.08]">
+                        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-xs font-bold text-[#EAB308]">
                             SN
                           </span>
-                          <div>
-                            <p className="text-xs font-semibold text-[#FAFAFA]">
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-semibold text-[#FAFAFA]">
                               Studio Nova — Online Randevu
                             </p>
-                            <p className="text-[11px] text-[#A1A1AA]">
+                            <p className="truncate text-[11px] text-[#A1A1AA]">
                               viprandevusistemi.com.tr/s/isletmeniz
                             </p>
                           </div>
                         </div>
-                        <span className="inline-flex items-center gap-1 rounded-full bg-[#22C55E]/15 border border-[#22C55E]/30 px-2 py-0.5 text-[10px] font-semibold text-[#22C55E]">
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#22C55E]/15 border border-[#22C55E]/30 px-2 py-0.5 text-[10px] font-semibold text-[#22C55E]">
                           <span className="h-1.5 w-1.5 rounded-full bg-[#22C55E]" />
                           7/24 Aktif
                         </span>
@@ -644,37 +644,37 @@ export default function VipLandingPage({
           {/* ================================================================= */}
           {/* 3. RANDEVU SİSTEMİ SİZE NE KAZANDIRIR? (3 NET KART)               */}
           {/* ================================================================= */}
-          <section className="border-t border-white/[0.08] py-16 sm:py-24">
+          <section className="border-t border-white/[0.08] py-12 sm:py-20 lg:py-24">
             <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
               <div className="mx-auto max-w-2xl text-center">
                 <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#D4AF37]">
                   Neden Bu Sistem?
                 </p>
-                <h2 className="mt-3 text-2xl sm:text-4xl font-bold tracking-tight text-[#FAFAFA]">
+                <h2 className="mt-2.5 sm:mt-3 text-2xl sm:text-4xl font-bold tracking-tight text-[#FAFAFA]">
                   Randevu Sistemi Size Ne Kazandırır?
                 </h2>
-                <p className="mt-3 text-sm sm:text-base text-[#A1A1AA]">
+                <p className="mt-2.5 sm:mt-3 text-sm sm:text-base text-[#A1A1AA]">
                   İşletmenizin zamanını alan telefon trafiğini, unutulan
                   randevuları ve kağıt defter karmaşasını tek seferde çözün.
                 </p>
               </div>
 
-              <div className="mt-12 grid grid-cols-1 gap-6 md:grid-cols-3">
+              <div className="mt-8 sm:mt-12 grid grid-cols-1 gap-4 sm:gap-6 md:grid-cols-3">
                 {VALUE_CARDS.map((item, idx) => {
                   const Icon = item.icon;
                   return (
                     <div
                       key={idx}
-                      className="flex flex-col rounded-2xl border border-white/[0.08] bg-[#121216]/90 p-6 sm:p-7 backdrop-blur-sm transition-colors hover:border-[#D4AF37]/35"
+                      className="flex flex-col rounded-2xl border border-white/[0.08] bg-[#121216]/90 p-5 sm:p-7 backdrop-blur-sm transition-colors hover:border-[#D4AF37]/35"
                     >
-                      <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#D4AF37]/25 bg-[#D4AF37]/[0.08] text-[#D4AF37]">
+                      <div className="flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-xl border border-[#D4AF37]/25 bg-[#D4AF37]/[0.08] text-[#D4AF37]">
                         <Icon className="h-5 w-5" />
                       </div>
 
-                      <h3 className="mt-5 text-lg font-bold text-[#FAFAFA]">
+                      <h3 className="mt-4 sm:mt-5 text-base sm:text-lg font-bold text-[#FAFAFA]">
                         {item.title}
                       </h3>
-                      <p className="mt-2.5 text-sm leading-relaxed text-[#A1A1AA]">
+                      <p className="mt-2 text-sm leading-relaxed text-[#A1A1AA]">
                         {item.description}
                       </p>
                     </div>
@@ -689,7 +689,7 @@ export default function VipLandingPage({
           {/* ================================================================= */}
           <section
             id="whatsapp-otomasyon"
-            className="scroll-mt-24 border-t border-white/[0.08] bg-[#121216]/60 py-16 sm:py-24"
+            className="scroll-mt-20 sm:scroll-mt-24 border-t border-white/[0.08] bg-[#121216]/60 py-12 sm:py-20 lg:py-24"
           >
             <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
               <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
@@ -809,33 +809,33 @@ export default function VipLandingPage({
           {/* ================================================================= */}
           <section
             id="ozellikler"
-            className="scroll-mt-24 border-t border-white/[0.08] py-16 sm:py-24"
+            className="scroll-mt-20 sm:scroll-mt-24 border-t border-white/[0.08] py-12 sm:py-20 lg:py-24"
           >
             <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
               <div className="mx-auto max-w-2xl text-center">
                 <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#D4AF37]">
                   Özellikler
                 </p>
-                <h2 className="mt-3 text-2xl sm:text-4xl font-bold tracking-tight text-[#FAFAFA]">
+                <h2 className="mt-2.5 sm:mt-3 text-2xl sm:text-4xl font-bold tracking-tight text-[#FAFAFA]">
                   Sistemin Tüm Özellikleri
                 </h2>
-                <p className="mt-3 text-sm sm:text-base text-[#A1A1AA]">
+                <p className="mt-2.5 sm:mt-3 text-sm sm:text-base text-[#A1A1AA]">
                   Karmaşık kurulumlar yok. Randevu ile çalışan işletmelerin
                   günlük akışına göre sadeleştirilmiş, hızlı ve güvenilir
                   araçlar.
                 </p>
               </div>
 
-              <div className="mt-12 grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+              <div className="mt-8 sm:mt-12 grid grid-cols-1 gap-4 sm:gap-5 md:grid-cols-2 lg:grid-cols-3">
                 {FEATURES.map((feat, idx) => {
                   const Icon = feat.icon;
                   return (
                     <div
                       key={idx}
-                      className="group rounded-2xl border border-white/[0.08] bg-[#121216]/90 p-6 backdrop-blur-sm transition-all duration-200 hover:border-[#D4AF37]/40 hover:bg-[#15151A]"
+                      className="group rounded-2xl border border-white/[0.08] bg-[#121216]/90 p-5 sm:p-6 backdrop-blur-sm transition-all duration-200 hover:border-[#D4AF37]/40 hover:bg-[#15151A]"
                     >
                       <div className="flex items-center justify-between gap-3">
-                        <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#D4AF37]/25 bg-[#D4AF37]/[0.08] text-[#D4AF37]">
+                        <div className="flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-xl border border-[#D4AF37]/25 bg-[#D4AF37]/[0.08] text-[#D4AF37]">
                           <Icon className="h-5 w-5" />
                         </div>
                         {feat.badge && (
@@ -845,7 +845,7 @@ export default function VipLandingPage({
                         )}
                       </div>
 
-                      <h3 className="mt-5 text-base sm:text-lg font-bold text-[#FAFAFA]">
+                      <h3 className="mt-4 sm:mt-5 text-base sm:text-lg font-bold text-[#FAFAFA]">
                         {feat.title}
                       </h3>
                       <p className="mt-2 text-sm leading-relaxed text-[#A1A1AA]">
@@ -863,26 +863,26 @@ export default function VipLandingPage({
           {/* ================================================================= */}
           <section
             id="fiyatlandirma"
-            className="scroll-mt-24 border-t border-white/[0.08] bg-[#121216]/50 py-16 sm:py-24"
+            className="scroll-mt-20 sm:scroll-mt-24 border-t border-white/[0.08] bg-[#121216]/50 py-12 sm:py-20 lg:py-24"
           >
             <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
               <div className="mx-auto max-w-2xl text-center">
                 <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#D4AF37]">
                   Şeffaf Fiyatlandırma
                 </p>
-                <h2 className="mt-3 text-2xl sm:text-4xl font-bold tracking-tight text-[#FAFAFA]">
+                <h2 className="mt-2.5 sm:mt-3 text-2xl sm:text-4xl font-bold tracking-tight text-[#FAFAFA]">
                   İhtiyacınıza Göre Net 2 Paket
                 </h2>
-                <p className="mt-3 text-sm sm:text-base text-[#A1A1AA]">
+                <p className="mt-2.5 sm:mt-3 text-sm sm:text-base text-[#A1A1AA]">
                   Ücretsiz kurulum dahil, gizli ücret veya SMS sürprizi yok.
                   Taahhütsüz aylık kullanım ile istediğiniz zaman iptal
                   edebilirsiniz.
                 </p>
               </div>
 
-              <div className="mt-12 grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-stretch">
-                {/* PAKET 1: STANDART PAKET */}
-                <div className="flex flex-col rounded-2xl border border-white/[0.08] bg-[#121216] p-6 sm:p-8">
+              <div className="mt-10 sm:mt-12 grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-stretch">
+                {/* PAKET 1: STANDART PAKET (Mobilde VIP altında, masaüstünde solda) */}
+                <div className="order-2 lg:order-1 flex flex-col rounded-2xl border border-white/[0.08] bg-[#121216] p-5 sm:p-8">
                   <div>
                     <h3 className="text-xl font-bold text-[#FAFAFA]">
                       Standart Paket
@@ -939,9 +939,9 @@ export default function VipLandingPage({
                 </div>
 
                 {/* PAKET 2: VIP OTOMASYON PAKETİ (ÖNE ÇIKAN - ALTIN ÇERÇEVE) */}
-                <div className="relative flex flex-col rounded-2xl border-2 border-[#D4AF37] bg-[#18181B] p-6 sm:p-8 shadow-[0_0_50px_-12px_rgba(212,175,55,0.28)]">
+                <div className="order-1 lg:order-2 relative flex flex-col rounded-2xl border-2 border-[#D4AF37] bg-[#18181B] p-5 sm:p-8 shadow-[0_0_50px_-12px_rgba(212,175,55,0.28)]">
                   {/* Üst Rozet */}
-                  <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-gradient-to-r from-[#D4AF37] to-[#EAB308] px-4 py-1 text-xs font-extrabold tracking-wide text-[#09090B] shadow-md">
+                  <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-gradient-to-r from-[#D4AF37] to-[#EAB308] px-3.5 sm:px-4 py-1 text-[11px] sm:text-xs font-extrabold tracking-wide text-[#09090B] shadow-md">
                     En Çok Tercih Edilen • Lansman Fiyatı
                   </div>
 
@@ -1167,7 +1167,7 @@ export default function VipLandingPage({
         {/* ================================================================= */}
         {/* FOOTER                                                            */}
         {/* ================================================================= */}
-        <footer className="border-t border-white/[0.08] bg-[#09090B] py-10 pb-24">
+        <footer className="border-t border-white/[0.08] bg-[#09090B] py-10 pb-28 sm:pb-24">
           <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-6 px-4 sm:flex-row sm:px-6 lg:px-8">
             <div className="flex items-center gap-2.5">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1208,18 +1208,41 @@ export default function VipLandingPage({
         </footer>
 
         {/* ================================================================= */}
-        {/* SABİT FLOATING WHATSAPP BUTONU (SAĞ ALT)                          */}
+        {/* MOBİL SABİT ALT AKSİYON ÇUBUĞU (BAŞPARMAK DOSTU)                  */}
+        {/* ================================================================= */}
+        <div className="fixed bottom-3 inset-x-3 z-50 sm:hidden">
+          <div className="flex items-center gap-2 rounded-2xl border border-white/[0.12] bg-[#09090B]/92 p-2 shadow-[0_14px_40px_rgba(0,0,0,0.65)] backdrop-blur-xl">
+            <button
+              type="button"
+              onClick={onOpenLiveDemo}
+              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D4AF37]/40 bg-[#121216] px-3 py-3 text-xs font-bold text-[#EAB308] active:scale-[0.98] cursor-pointer"
+            >
+              <span>Canlı Demo</span>
+            </button>
+            <a
+              href={GENERAL_WHATSAPP_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex-[1.35] inline-flex items-center justify-center gap-2 rounded-xl bg-[#22C55E] px-3.5 py-3 text-xs font-bold text-[#052E16] shadow-[0_6px_20px_rgba(34,197,94,0.3)] active:scale-[0.98]"
+            >
+              <WhatsAppIcon className="h-4 w-4 shrink-0" />
+              <span>WhatsApp&apos;tan Bilgi Al</span>
+            </a>
+          </div>
+        </div>
+
+        {/* ================================================================= */}
+        {/* MASAÜSTÜ SABİT FLOATING WHATSAPP BUTONU (SAĞ ALT)                 */}
         {/* ================================================================= */}
         <a
           href={GENERAL_WHATSAPP_URL}
           target="_blank"
           rel="noopener noreferrer"
           aria-label="WhatsApp'tan Bilgi Al"
-          className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-50 inline-flex items-center gap-2.5 rounded-full bg-[#22C55E] px-4 py-3 sm:px-5 sm:py-3.5 text-xs sm:text-sm font-bold text-[#052E16] shadow-[0_10px_30px_rgba(34,197,94,0.35)] transition-all hover:bg-[#16A34A] hover:text-white active:scale-95"
+          className="hidden sm:inline-flex fixed bottom-6 right-6 z-50 items-center gap-2.5 rounded-full bg-[#22C55E] px-5 py-3.5 text-sm font-bold text-[#052E16] shadow-[0_10px_30px_rgba(34,197,94,0.35)] transition-all hover:bg-[#16A34A] hover:text-white active:scale-95"
         >
           <WhatsAppIcon className="h-5 w-5 shrink-0" />
-          <span className="hidden sm:inline">WhatsApp&apos;tan Bilgi Al</span>
-          <span className="sm:hidden">WhatsApp</span>
+          <span>WhatsApp&apos;tan Bilgi Al</span>
         </a>
       </div>
     </div>
