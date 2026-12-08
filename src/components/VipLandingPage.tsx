@@ -1,36 +1,47 @@
 "use client";
 
 import React, { useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
 import {
-  Sparkles,
-  Check,
-  X,
-  CalendarDays,
-  ShieldAlert,
-  Zap,
-  Armchair,
-  Smartphone,
-  MessageSquare,
-  ChevronDown,
-  Eye,
   ArrowRight,
-  ArrowLeft,
+  BellRing,
+  Bot,
+  CalendarCheck2,
+  CalendarX2,
+  Check,
+  ChevronDown,
   Clock,
-  CreditCard,
-  TrendingUp,
+  ExternalLink,
+  Globe,
+  Menu,
+  NotebookPen,
+  PhoneOff,
+  QrCode,
   ShieldCheck,
-  Home,
-  CheckCircle2,
+  Smartphone,
+  Sparkles,
+  UserPlus,
+  Users,
+  X,
 } from "lucide-react";
 
 import type { TenantShop } from "@/data/mockData";
 
-const FOUNDER_WHATSAPP_URL =
-  "https://wa.me/905355813039?text=Merhaba,%20VIP%20Randevu%20Sistemini%20d%C3%BCkkan%C4%B1m%20i%C3%A7in%20inceledim,%20%C3%BCcretsiz%20deneme%20kurulumu%20istiyorum.";
+const WHATSAPP_NUMBER = "905355813039";
 
-type LandingView = "home" | "features" | "pricing";
-type ScenarioKey = "calendar" | "blacklist" | "radar" | "chairs";
+const buildWhatsAppLink = (message: string) =>
+  `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
+
+const GENERAL_WHATSAPP_URL = buildWhatsAppLink(
+  "Merhaba, VIP Randevu Sistemi hakkında bilgi ve canlı demo almak istiyorum."
+);
+
+const STANDARD_PACKAGE_WHATSAPP_URL = buildWhatsAppLink(
+  "Merhaba, 400 TL Standart Paket hakkında bilgi almak istiyorum."
+);
+
+const VIP_PACKAGE_WHATSAPP_URL = buildWhatsAppLink(
+  "Merhaba, 750 TL VIP WhatsApp Otomasyon Paketi hakkında bilgi almak istiyorum."
+);
 
 interface VipLandingPageProps {
   onOpenLiveDemo: () => void;
@@ -39,1497 +50,1093 @@ interface VipLandingPageProps {
   onOpenShop?: (slug: string) => void;
 }
 
-// ===================================================================
-// KESİN RENK PALETİ VE KART STİLLERİ (Uzay Siyahı + Parlak Altın + Neon Zümrüt)
-// ===================================================================
-const CARD_BASE_CLASS =
-  "bg-[#0d0e14]/90 border border-white/[0.08] hover:border-[#F59E0B]/50 hover:shadow-[0_0_35px_-5px_rgba(245,158,11,0.25)] transition-all duration-300 backdrop-blur-xl";
+function WhatsAppIcon({ className = "h-4 w-4" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.49 0 .16 5.33.16 11.9c0 2.1.55 4.15 1.59 5.95L0 24l6.33-1.66a11.86 11.86 0 0 0 5.73 1.46h.01c6.57 0 11.9-5.33 11.9-11.9 0-3.18-1.24-6.17-3.45-8.42ZM12.07 21.8h-.01a9.87 9.87 0 0 1-5.04-1.38l-.36-.21-3.76.99 1-3.66-.24-.38a9.86 9.86 0 0 1-1.52-5.26c0-5.45 4.44-9.89 9.91-9.89 2.65 0 5.13 1.03 7 2.9a9.83 9.83 0 0 1 2.9 7c0 5.46-4.44 9.89-9.88 9.89Zm5.42-7.41c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.16-.17.2-.35.22-.64.08-.3-.15-1.26-.46-2.4-1.48-.89-.79-1.48-1.77-1.66-2.07-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.03-.52-.07-.15-.67-1.61-.91-2.21-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.08-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.21 3.08c.15.2 2.1 3.21 5.09 4.5.71.31 1.27.49 1.7.63.71.23 1.36.2 1.88.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.13-.27-.2-.57-.35Z" />
+    </svg>
+  );
+}
 
-const GOLD_GRADIENT_TEXT =
-  "bg-gradient-to-r from-[#FFFFFF] via-[#FBBF24] to-[#F59E0B] bg-clip-text text-transparent";
-
-const GOLD_METALLIC_TEXT =
-  "bg-gradient-to-r from-[#FDE68A] via-[#FBBF24] to-[#F59E0B] bg-clip-text text-transparent";
-
-const COMPARISON_OLD_WAY = [
-  "Elim köpüklüyken telefon çalıyor, iş bölünür",
-  "Müşteri randevusunu unuttu, koltuk 1 saat boş kaldı",
-  "Hangi usta bugün kaç tıraş yaptı, kim ne kadar ciro getirdi belli değil",
-  "Diğer yazılımlar her mesaj için pahalı SMS kontör paketi satıyor",
+const NAV_LINKS = [
+  { href: "#ozellikler", label: "Özellikler" },
+  { href: "#whatsapp-otomasyon", label: "WhatsApp Otomasyonu" },
+  { href: "#fiyatlandirma", label: "Fiyatlandırma" },
+  { href: "#sss", label: "SSS" },
 ];
 
-const COMPARISON_VIP_WAY = [
-  "Müşteri gece 02:00'de bile linkten 10 saniyede kendi randevusunu alır",
-  "Kara liste & IBAN Kapora kilidi ile gelmeyen müşteriye kesin son",
-  "İptal olan saati 'Erken Gelebilir' yedek müşteri radarıyla 1 dakikada doldurma",
-  "Sınırsız ve tamamen ücretsiz profesyonel WhatsApp randevu fişi sistemi",
+const PAIN_POINTS = [
+  {
+    icon: PhoneOff,
+    problem: "Tıraş ortasında çalan telefonlar",
+    solutionTitle: "7/24 Online Kendi Randevusunu Seçer",
+    solutionDesc:
+      "Eliniz makastayken telefon açmak zorunda kalmayın. Müşterileriniz dükkanınıza özel linkten gece bile müsait saati görüp saniyeler içinde randevu alır.",
+  },
+  {
+    icon: CalendarX2,
+    problem: "Randevusunu unutup gelmeyen müşteriler",
+    solutionTitle: "Otomatik Hatırlatma & Tek Tıkla İptal",
+    solutionDesc:
+      "WhatsApp üzerinden otomatik hatırlatma mesajı gider. Müşteri gelemeyecekse tek tıkla iptal eder, boşalan saat anında yeni müşteriye açılır.",
+  },
+  {
+    icon: NotebookPen,
+    problem: "Kağıt defter ve karışan saatler",
+    solutionTitle: "Tüm Personel ve Kazanç Tek Ekranda",
+    solutionDesc:
+      "Çakışan saatler ve karalanan defter sayfaları biter. Tüm ustaların takvimi, hizmet süreleri ve günlük cirosu telefonunuzda düzenli durur.",
+  },
 ];
 
-const SUPER_FEATURES = [
+const FEATURES = [
   {
-    emoji: "📅",
-    icon: CalendarDays,
-    title: "Sürükle-Bırak Akıllı Zaman Çizelgesi",
+    icon: Globe,
+    title: "İşletmenize Özel Online Randevu Sayfası",
     description:
-      "30, 60 ve 90 dakikalık (VIP Damat paketi vb.) işlemleri otomatik bloklayan, tek parmakla saat kaydırılabilen akıllı takvim.",
-    accentBorder: "hover:border-[#F59E0B]/50",
-    iconClass: "border-[#F59E0B]/30 bg-[#F59E0B]/10 text-[#FBBF24]",
+      "Uygulama indirme veya üyelik derdi olmadan Instagram biyografinizden ve Google Haritalar'dan tek tıkla randevu alınır. Müşteriniz 10 saniyede ustasını ve saatini seçer.",
+    badge: null,
   },
   {
-    emoji: "🚨",
-    icon: ShieldAlert,
-    title: "Kara Liste & Otomatik Kapora (IBAN) Kilidi",
+    icon: BellRing,
+    title: "Otomatik WhatsApp Onay & Hatırlatma",
     description:
-      "Randevusuna sadık olmayan müşteriyi tek tıkla kara listeye alın; sonraki randevusunda sistem otomatik IBAN kaporası şartı koysun.",
-    accentBorder: "hover:border-rose-500/50",
-    iconClass: "border-rose-500/30 bg-rose-500/10 text-rose-400",
+      "Randevu alındığında tarih, gün ve saat bilgisi müşteriye WhatsApp'tan otomatik gider. Gelmeyecekse tek tıkla iptal edebilir; koltuklarınız habersiz boş kalmaz.",
+    badge: "VIP Otomasyon",
   },
   {
-    emoji: "⚡",
-    icon: Zap,
-    title: '"Erken Gelebilir" Yedek Müşteri Radarı',
+    icon: Bot,
+    title: "WhatsApp Akıllı Otomatik Yanıt",
     description:
-      'İptal olan bir saati, o gün erken gelebileceğini belirten müşterilere tek tuşla WhatsApp mesajı atarak 1 dakikada doldurun.',
-    accentBorder: "hover:border-[#10B981]/50",
-    iconClass: "border-[#10B981]/30 bg-[#10B981]/10 text-[#10B981]",
+      'Müşterileriniz WhatsApp\'tan "randevu", "fiyat" veya "konum" yazdığında sistem otomatik olarak randevu linkinizi gönderir. Siz tıraş yaparken asistanınız 7/24 cevap verir.',
+    badge: "VIP Otomasyon",
   },
   {
-    emoji: "💺",
-    icon: Armchair,
-    title: "Çoklu Koltuk & Usta Yönetimi",
+    icon: UserPlus,
+    title: "Hızlı Randevu & Müşteri Kayıt Sistemi",
     description:
-      "Dükkandaki her ustaya özel koltuk, kendi randevu takvimi, kişiye özel fiyat listesi ve anlık günlük/aylık ciro hesabı.",
-    accentBorder: "hover:border-[#F59E0B]/50",
-    iconClass: "border-[#F59E0B]/30 bg-[#F59E0B]/10 text-[#FBBF24]",
+      "Dükkana telefonla veya yürüyerek gelen müşterileri saniyeler içinde takvime ekleyin. Tek harf yazarak kayıtlı müşteriyi anında bulun ve geçmişini görün.",
+    badge: null,
   },
   {
-    emoji: "📲",
+    icon: Users,
+    title: "Çoklu Personel & Hizmet Yönetimi",
+    description:
+      "Her ustanın çalışma saatini, izin gününü, saç, sakal ve bakım sürelerini ayrı ayrı yönetin. Sistem işlem sürelerine göre saatleri otomatik ayarlar, çakışmayı önler.",
+    badge: null,
+  },
+  {
     icon: Smartphone,
-    title: "Uygulama İndirme Derdi Yok (QR + Mobil)",
+    title: "7/24 Mobil Yönetim Paneli",
     description:
-      "Müşteri uygulama mağazasında vakit kaybetmez; Instagram linkinizden veya aynadaki QR koddan 10 saniyede randevusunu alır.",
-    accentBorder: "hover:border-[#10B981]/50",
-    iconClass: "border-[#10B981]/30 bg-[#10B981]/10 text-[#10B981]",
-  },
-  {
-    emoji: "💬",
-    icon: MessageSquare,
-    title: "Hazır WhatsApp Randevu Fişi",
-    description:
-      "Randevu alındığı an onay kodlu, saatli ve fiyatlı profesyonel randevu fişi tek tıkla WhatsApp üzerinden iletilir.",
-    accentBorder: "hover:border-[#F59E0B]/50",
-    iconClass: "border-[#F59E0B]/30 bg-[#F59E0B]/10 text-[#FBBF24]",
+      "Ekstra cihaz, tablet veya bilgisayar masrafı gerekmez. Kendi telefonunuzdan tüm dükkanın doluluğunu, randevularını ve günlük kazancını anlık takip edin.",
+    badge: null,
   },
 ];
 
-const HOW_IT_WORKS_STEPS = [
+const STANDARD_INCLUDED = [
+  "İşletmenize özel online randevu sayfası",
+  "Sınırsız randevu oluşturma ve takvim yönetimi",
+  "Çoklu personel, hizmet ve çalışma saati ayarları",
+  "Müşteri kayıt defteri ve hızlı arama",
+  "Telefon ve bilgisayardan 7/24 yönetim paneli",
+  "Ücretsiz kurulum ve teknik destek",
+];
+
+const STANDARD_EXCLUDED = [
+  "Otomatik WhatsApp onay ve hatırlatma mesajları (Dahil değil)",
+  "WhatsApp akıllı otomatik yanıt sistemi (Dahil değil)",
+];
+
+const VIP_INCLUDED = [
+  { text: "Standart Paketteki tüm özellikler dahil", bold: true },
   {
-    step: "1. Adım",
-    badge: "5 Dakikada Kurulum",
-    title: "Dükkanınızı Tanımlayalım",
-    description:
-      "Bize WhatsApp'tan ulaşın; dükkan adınızı, ustalarınızı ve fiyat listenizi 5 dakikada sizin adınıza sisteme tanımlayalım.",
+    text: "Otomatik WhatsApp Randevu Onay Mesajı",
+    detail: "Gün, saat ve tek tıkla iptal linkiyle",
+    bold: true,
   },
   {
-    step: "2. Adım",
-    badge: "Instagram & QR Kod",
-    title: "Özel Linkinizi Paylaşın",
-    description:
-      "Size özel müşteri randevu linkinizi Instagram biyografinize ekleyin, aynanıza asılacak QR kod afişinizi teslim edelim.",
+    text: "Otomatik WhatsApp Randevu Hatırlatma",
+    detail: "Unutmaları ve boş koltukları bitirir",
+    bold: true,
   },
   {
-    step: "3. Adım",
-    badge: "Tam Kontrol",
-    title: "Tek Tıkla Yönetin",
+    text: "WhatsApp Akıllı Otomatik Yanıt",
+    detail: "Müşteri yazdığında randevu linkini otomatik atar",
+    bold: true,
+  },
+  {
+    text: "Kendi WhatsApp numaranızla kolay QR kod bağlantısı",
+    bold: false,
+  },
+  {
+    text: "Öncelikli WhatsApp teknik destek ve birebir kurulum",
+    bold: false,
+  },
+];
+
+const ONBOARDING_STEPS = [
+  {
+    number: "01",
+    title: "İletişime Geçin & Demoyu Görün",
     description:
-      "Müşterileriniz randevu aldıkça telefonunuzdan tek dokunuşla yönetin, akşam koltuk bazlı kasanızı net kuruşu kuruşuna görün!",
+      "WhatsApp'tan yazın veya canlı demoyu inceleyin. İşletmenizin ihtiyaçlarına en uygun paketi birlikte belirleyelim.",
+  },
+  {
+    number: "02",
+    title: "Hizmet ve Personellerinizi Ekleyelim",
+    description:
+      "Fiyat listenizi, çalışma saatlerinizi ve ustalarınızı bize iletin; aynı gün içinde tüm kurulumu biz tamamlayalım.",
+  },
+  {
+    number: "03",
+    title: "Linkinizi Paylaşın, Randevular Aksın",
+    description:
+      "İşletmenize özel randevu linkini Instagram, Google Haritalar ve WhatsApp'ta paylaşın; telefon trafiği olmadan koltuklarınız dolsun.",
   },
 ];
 
 const FAQ_ITEMS = [
   {
-    question: "Müşterilerim uygulama indirmek zorunda mı?",
+    question: "Kurulum ne kadar sürer, teknik bilgi gerekir mi?",
     answer:
-      "Hayır! Müşterileriniz App Store veya Google Play'den hiçbir uygulama indirmeden, şifre veya üyelikle uğraşmadan doğrudan Instagram biyografinizdeki linkten, WhatsApp'tan veya dükkanınızdaki QR koddan 10 saniye içinde randevusunu alır.",
+      "Hayır, hiçbir teknik bilgi gerekmez. Dükkan adınızı, hizmet listenizi, ustalarınızı ve çalışma saatlerinizi WhatsApp'tan iletmeniz yeterli. Aynı gün içinde tüm sistemi sizin adınıza kurup kullanıma hazır şekilde teslim ediyoruz.",
   },
   {
-    question: "SMS ücreti ödeyecek miyim?",
+    question: "Müşterilerimin uygulama indirmesi gerekiyor mu?",
     answer:
-      "Kesinlikle hayır! Sistemimiz akıllı WhatsApp Randevu Fişi teknolojisiyle çalışır. Pahalı SMS paketleri satın almanıza gerek kalmadan sınırsız randevu onayı, hatırlatma ve yedek liste mesajlarını tamamen ücretsiz gönderirsiniz.",
+      "Hayır. Müşterileriniz App Store veya Google Play'den uygulama indirmeden, şifre veya üyelikle uğraşmadan doğrudan telefon tarayıcısından 10 saniyede randevusunu alır.",
   },
   {
-    question: "Fiyatlarımı ve saatlerimi kendim değiştirebilir miyim?",
+    question: "WhatsApp entegrasyonu için yeni numara mı almam lazım?",
     answer:
-      "Evet! Size özel berber yönetim panelinizden hizmet fiyatlarınızı, işlem sürelerinizi, açılış-kapanış saatlerinizi, ustalarınızı, koltuk özel fiyatlarınızı ve molalarınızı istediğiniz an tek dokunuşla güncelleyebilirsiniz.",
+      "Hayır, yeni hat almanıza gerek yoktur. Mevcut dükkan WhatsApp numaranızı WhatsApp Web mantığıyla QR kod okutarak 10 saniyede sisteme bağlıyoruz; mesajlar doğrudan kendi numaranızdan gider.",
   },
   {
-    question: "Kurulum ne kadar sürer?",
+    question: "Taahhüt veya cayma bedeli var mı?",
     answer:
-      "Sadece 10 dakika! Bize WhatsApp'tan ulaştığınızda dükkan adınızı, ustalarınızı ve hizmet listenizi anahtar teslim olarak biz tanımlıyoruz. Size sadece özel linkinizi paylaşmak ve randevuları kabul etmek kalıyor.",
-  },
-];
-
-const SCENARIO_TABS: {
-  id: ScenarioKey;
-  emoji: string;
-  label: string;
-  question: string;
-}[] = [
-  {
-    id: "calendar",
-    emoji: "📅",
-    label: "Sürükle-Bırak Takvim",
-    question: "60 dakikalık işlemde saatler nasıl otomatik bloklanır?",
-  },
-  {
-    id: "blacklist",
-    emoji: "🚨",
-    label: "Kara Liste & IBAN Kilidi",
-    question: "Müşteri randevusuna gelmezse sistem ne yapar?",
-  },
-  {
-    id: "radar",
-    emoji: "⚡",
-    label: "Erken Gelebilir Radarı",
-    question: "Bir müşteri iptal ederse boşalan koltuk nasıl dolar?",
-  },
-  {
-    id: "chairs",
-    emoji: "💺",
-    label: "Çoklu Koltuk & Ciro",
-    question: "Her ustanın kendi koltuğu ve cirosu nasıl takip edilir?",
-  },
-];
-
-const CHAIR_DEMO_DATA = [
-  {
-    id: "all",
-    name: "Tüm Salon",
-    chair: "3 Aktif Koltuk",
-    todayRevenue: "9.450 ₺",
-    monthRevenue: "186.200 ₺",
-    cuts: 18,
-    fillRate: "%94",
-  },
-  {
-    id: "k1",
-    name: "Harun Usta",
-    chair: "VIP Koltuk #1",
-    todayRevenue: "4.650 ₺",
-    monthRevenue: "92.400 ₺",
-    cuts: 8,
-    fillRate: "%100",
-  },
-  {
-    id: "k2",
-    name: "Mert Usta",
-    chair: "VIP Koltuk #2",
-    todayRevenue: "3.100 ₺",
-    monthRevenue: "61.800 ₺",
-    cuts: 6,
-    fillRate: "%90",
-  },
-  {
-    id: "k3",
-    name: "Ömer Kalfa",
-    chair: "Koltuk #3",
-    todayRevenue: "1.700 ₺",
-    monthRevenue: "32.000 ₺",
-    cuts: 4,
-    fillRate: "%88",
+      "Hayır. Hiçbir yıllık sözleşme, taahhüt veya gizli cayma bedeli yoktur. Aylık olarak ödersiniz, memnun kalmazsanız istediğiniz zaman tek mesajla iptal edebilirsiniz.",
   },
 ];
 
 export default function VipLandingPage({
   onOpenLiveDemo,
-  shops = [],
-  onOpenShop,
 }: VipLandingPageProps) {
-  const [activeView, setActiveView] = useState<LandingView>("home");
-  const [activeScenario, setActiveScenario] = useState<ScenarioKey>("calendar");
-  const [selectedChairId, setSelectedChairId] = useState<string>("all");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
 
-  const switchView = (nextView: LandingView) => {
-    setActiveView(nextView);
-    if (typeof window !== "undefined") {
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    }
-  };
-
-  const activeChairStat =
-    CHAIR_DEMO_DATA.find((c) => c.id === selectedChairId) ||
-    CHAIR_DEMO_DATA[0];
-
   return (
-    <div className="relative min-h-screen bg-[#050508] text-[#FFFFFF] selection:bg-[#F59E0B] selection:text-[#050508] overflow-x-hidden">
-      {/* =================================================================== */}
-      {/* 2 ADET HAREKETLİ CANLI NEON IŞIK KÜRESİ VE DERİN UZAY ZEMİNİ         */}
-      {/* =================================================================== */}
-      <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
-        {/* 1. Neon Işık Küresi: Saf Parlak Altın (#F59E0B) */}
-        <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-[680px] h-[480px] bg-[#F59E0B]/20 blur-[140px] rounded-full animate-pulse-glow" />
-
-        {/* 2. Neon Işık Küresi: Canlı Neon Zümrüt (#10B981) */}
-        <div className="absolute top-1/3 -right-32 w-[540px] h-[540px] bg-[#10B981]/15 blur-[140px] rounded-full animate-pulse-glow" />
-
-        {/* Alt Ekstra Yumuşak Altın Yansıma */}
-        <div className="absolute bottom-0 -left-28 w-[500px] h-[420px] bg-[#F59E0B]/15 blur-[140px] rounded-full animate-pulse-glow" />
-
-        {/* Hassas Tech Izgara Deseni */}
-        <div className="absolute inset-0 bg-[linear-gradient(to_right,#ffffff05_1px,transparent_1px),linear-gradient(to_bottom,#ffffff05_1px,transparent_1px)] bg-[size:44px_44px] [mask-image:radial-gradient(ellipse_80%_60%_at_50%_0%,#000_70%,transparent_110%)]" />
+    <div className="relative min-h-screen bg-[#09090B] text-[#FAFAFA] antialiased selection:bg-[#D4AF37] selection:text-[#09090B] overflow-x-clip">
+      {/* Subtle Ambient Gold Background Glow (Static, GPU-friendly, zero lag) */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
+      >
+        <div className="absolute -top-40 left-1/2 h-[420px] w-[760px] -translate-x-1/2 rounded-full bg-[#D4AF37]/[0.07] blur-[130px]" />
+        <div className="absolute top-[45%] -right-40 h-[360px] w-[360px] rounded-full bg-[#22C55E]/[0.04] blur-[120px]" />
       </div>
 
-      {/* SAYFA İÇERİĞİ */}
       <div className="relative z-10 flex min-h-screen flex-col">
-        {/* =================================================================== */}
-        {/* 1. ÜST BAR (STICKY VIP NAVBAR — BERBER GİRİŞİ TAMAMEN KALDIRILDI)   */}
-        {/* =================================================================== */}
-        <header className="sticky top-0 z-50 border-b border-white/[0.08] bg-[#050508]/85 backdrop-blur-2xl">
-          <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-3 sm:px-6 sm:py-3.5">
-            {/* Sol: Ana Logo ve VIP RANDEVU SİSTEMİ */}
-            <button
-              type="button"
-              onClick={() => switchView("home")}
-              className="group flex items-center gap-2.5 shrink-0 text-left cursor-pointer"
+        {/* ================================================================= */}
+        {/* 1. ÜST MENÜ (STICKY NAVBAR)                                       */}
+        {/* ================================================================= */}
+        <header className="fixed top-0 inset-x-0 z-50 border-b border-white/[0.08] bg-[#09090B]/85 backdrop-blur-xl">
+          <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6 lg:px-8">
+            {/* Sol: Marka Logosu */}
+            <a
+              href="#"
+              className="group flex items-center gap-2.5 shrink-0 focus:outline-none"
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/icon-192.png?v=2"
                 alt="VIP Randevu Sistemi"
-                className="h-9 w-9 sm:h-10 sm:w-10 rounded-xl border border-[#F59E0B]/40 object-cover shadow-md shadow-[#F59E0B]/15 transition-transform duration-300 group-hover:scale-105"
+                className="h-9 w-9 rounded-xl border border-[#D4AF37]/40 object-cover transition-transform duration-200 group-hover:scale-105"
               />
-              <div>
-                <span
-                  className={`block text-xs sm:text-base font-black tracking-wider ${GOLD_GRADIENT_TEXT}`}
-                >
-                  VIP RANDEVU SİSTEMİ
+              <div className="leading-tight">
+                <span className="block text-sm sm:text-base font-bold tracking-tight text-[#FAFAFA]">
+                  VIP Randevu{" "}
+                  <span className="text-[#D4AF37]">Sistemi</span>
                 </span>
-                <p className="hidden text-[10px] font-medium text-[#94A3B8] sm:block">
-                  Yeni Nesil Berber &amp; Kuaför Yönetim Platformu
-                </p>
+                <span className="hidden text-[11px] text-[#A1A1AA] sm:block">
+                  Berber &amp; Erkek Kuaförü Yazılımı
+                </span>
               </div>
-            </button>
+            </a>
 
-            {/* Orta: Çoklu Sayfa Sekme Navigasyonu (Masaüstü) */}
+            {/* Orta: Navigasyon Bağlantıları (Masaüstü) */}
             <nav
               aria-label="Ana Menü"
-              className="hidden md:flex items-center gap-1.5 rounded-2xl border border-white/[0.08] bg-[#0d0e14]/80 p-1 backdrop-blur-xl"
+              className="hidden lg:flex items-center gap-7"
             >
-              <button
-                type="button"
-                onClick={() => switchView("home")}
-                className={`rounded-xl px-4 py-2 text-xs lg:text-sm font-black transition-all cursor-pointer ${
-                  activeView === "home"
-                    ? "bg-[#F59E0B]/15 text-[#FBBF24] border border-[#F59E0B]/40 shadow-[0_0_20px_rgba(245,158,11,0.2)]"
-                    : "text-[#94A3B8] hover:text-[#FFFFFF] border border-transparent"
-                }`}
-              >
-                🏠 Ana Vitrin
-              </button>
-              <button
-                type="button"
-                onClick={() => switchView("features")}
-                className={`rounded-xl px-4 py-2 text-xs lg:text-sm font-black transition-all cursor-pointer ${
-                  activeView === "features"
-                    ? "bg-[#F59E0B]/15 text-[#FBBF24] border border-[#F59E0B]/40 shadow-[0_0_20px_rgba(245,158,11,0.2)]"
-                    : "text-[#94A3B8] hover:text-[#FFFFFF] border border-transparent"
-                }`}
-              >
-                ⚡ Canlı Özellikler
-              </button>
-              <button
-                type="button"
-                onClick={() => switchView("pricing")}
-                className={`rounded-xl px-4 py-2 text-xs lg:text-sm font-black transition-all cursor-pointer ${
-                  activeView === "pricing"
-                    ? "bg-[#F59E0B]/15 text-[#FBBF24] border border-[#F59E0B]/40 shadow-[0_0_20px_rgba(245,158,11,0.2)]"
-                    : "text-[#94A3B8] hover:text-[#FFFFFF] border border-transparent"
-                }`}
-              >
-                💎 VIP Paket &amp; SSS
-              </button>
+              {NAV_LINKS.map((link) => (
+                <a
+                  key={link.href}
+                  href={link.href}
+                  className="text-sm font-medium text-[#A1A1AA] transition-colors hover:text-[#FAFAFA]"
+                >
+                  {link.label}
+                </a>
+              ))}
             </nav>
 
-            {/* Sağ: SADECE 👀 Canlı Demo & 🚀 7 Gün Ücretsiz Dene (WhatsApp) */}
-            <div className="flex items-center gap-2 sm:gap-3">
+            {/* Sağ: Aksiyon Butonları */}
+            <div className="flex items-center gap-2 sm:gap-2.5">
               <button
                 type="button"
                 onClick={onOpenLiveDemo}
-                className="relative overflow-hidden group inline-flex items-center gap-1.5 rounded-xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 hover:bg-[#F59E0B]/20 hover:border-[#F59E0B]/70 px-3 py-2 sm:px-3.5 sm:py-2.5 text-[11px] sm:text-xs font-black text-[#FBBF24] transition-all duration-300 hover:scale-105 active:scale-95 cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/[0.12] bg-[#121216] px-3 py-2 sm:px-4 sm:py-2.5 text-xs sm:text-sm font-semibold text-[#FAFAFA] transition-colors hover:border-[#D4AF37]/50 hover:bg-[#18181B] cursor-pointer"
               >
-                {/* Shimmer Efekti */}
-                <span className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-[#FBBF24]/20 to-transparent animate-shimmer pointer-events-none" />
-                <Eye className="h-3.5 w-3.5 text-[#F59E0B] shrink-0" />
-                <span className="relative z-10">👀 Canlı Demo</span>
+                <span>Canlı Demo</span>
               </button>
 
               <a
-                href={FOUNDER_WHATSAPP_URL}
+                href={GENERAL_WHATSAPP_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="relative overflow-hidden group inline-flex items-center gap-1.5 rounded-xl border border-emerald-300/60 bg-gradient-to-r from-emerald-500 via-emerald-400 to-teal-400 px-3 py-2 sm:px-4 sm:py-2.5 text-[11px] sm:text-xs font-black text-[#04130c] shadow-lg shadow-emerald-500/25 transition-all duration-300 hover:brightness-110 hover:scale-105 active:scale-95"
+                className="hidden sm:inline-flex items-center justify-center gap-2 rounded-xl bg-[#22C55E] px-4 py-2.5 text-sm font-semibold text-[#052E16] transition-colors hover:bg-[#16A34A] hover:text-white"
               >
-                {/* Shimmer Efekti */}
-                <span className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/40 to-transparent animate-shimmer pointer-events-none" />
-                <span className="relative z-10 sm:hidden">🚀 Ücretsiz Dene</span>
-                <span className="relative z-10 hidden sm:inline">
-                  🚀 7 Gün Ücretsiz Dene
-                </span>
+                <WhatsAppIcon className="h-4 w-4 shrink-0" />
+                <span>WhatsApp&apos;tan Bilgi Al</span>
               </a>
+
+              {/* Mobil Menü Butonu */}
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen((prev) => !prev)}
+                aria-label={mobileMenuOpen ? "Menüyü Kapat" : "Menüyü Aç"}
+                aria-expanded={mobileMenuOpen}
+                className="inline-flex lg:hidden h-9 w-9 items-center justify-center rounded-xl border border-white/[0.1] bg-[#121216] text-[#FAFAFA] transition-colors hover:border-[#D4AF37]/40 cursor-pointer"
+              >
+                {mobileMenuOpen ? (
+                  <X className="h-4 w-4" />
+                ) : (
+                  <Menu className="h-4 w-4" />
+                )}
+              </button>
             </div>
           </div>
 
-          {/* Mobil Çoklu Sayfa Sekme Şeridi */}
-          <div className="grid grid-cols-3 gap-1 border-t border-white/[0.08] bg-[#050508]/95 px-2 py-1.5 md:hidden">
-            <button
-              type="button"
-              onClick={() => switchView("home")}
-              className={`rounded-lg py-1.5 text-[11px] font-black transition cursor-pointer ${
-                activeView === "home"
-                  ? "bg-[#F59E0B]/15 text-[#FBBF24] border border-[#F59E0B]/40"
-                  : "text-[#94A3B8] border border-transparent"
-              }`}
-            >
-              🏠 Ana Vitrin
-            </button>
-            <button
-              type="button"
-              onClick={() => switchView("features")}
-              className={`rounded-lg py-1.5 text-[11px] font-black transition cursor-pointer ${
-                activeView === "features"
-                  ? "bg-[#F59E0B]/15 text-[#FBBF24] border border-[#F59E0B]/40"
-                  : "text-[#94A3B8] border border-transparent"
-              }`}
-            >
-              ⚡ Canlı Özellikler
-            </button>
-            <button
-              type="button"
-              onClick={() => switchView("pricing")}
-              className={`rounded-lg py-1.5 text-[11px] font-black transition cursor-pointer ${
-                activeView === "pricing"
-                  ? "bg-[#F59E0B]/15 text-[#FBBF24] border border-[#F59E0B]/40"
-                  : "text-[#94A3B8] border border-transparent"
-              }`}
-            >
-              💎 VIP Paket &amp; SSS
-            </button>
-          </div>
+          {/* Mobil Açılır Menü */}
+          {mobileMenuOpen && (
+            <div className="border-t border-white/[0.08] bg-[#09090B]/95 px-4 py-4 lg:hidden">
+              <nav className="flex flex-col gap-1">
+                {NAV_LINKS.map((link) => (
+                  <a
+                    key={link.href}
+                    href={link.href}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="rounded-xl px-3 py-2.5 text-sm font-medium text-[#A1A1AA] transition-colors hover:bg-[#18181B] hover:text-[#FAFAFA]"
+                  >
+                    {link.label}
+                  </a>
+                ))}
+              </nav>
+              <div className="mt-3 pt-3 border-t border-white/[0.08]">
+                <a
+                  href={GENERAL_WHATSAPP_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#22C55E] px-4 py-3 text-sm font-semibold text-[#052E16] transition-colors hover:bg-[#16A34A] hover:text-white"
+                >
+                  <WhatsAppIcon className="h-4 w-4 shrink-0" />
+                  <span>WhatsApp&apos;tan Bilgi Al</span>
+                </a>
+              </div>
+            </div>
+          )}
         </header>
 
-        {/* =================================================================== */}
-        {/* AKIŞKAN ÇOKLU SAYFA GEÇİŞ ALANI (SMOOTH MULTI-VIEW TRANSITION)       */}
-        {/* =================================================================== */}
-        <main className="flex-1">
-          <AnimatePresence mode="wait">
-            {/* --------------------------------------------------------------- */}
-            {/* 1. GÖRÜNÜM: 🏠 ANA VİTRİN (İLK SAYFA)                           */}
-            {/* --------------------------------------------------------------- */}
-            {activeView === "home" && (
-              <motion.div
-                key="view-home"
-                initial={{ opacity: 0, y: 16 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
-                className="transition-all duration-500 ease-out"
-              >
-                {/* HERO SECTION */}
-                <section className="relative pt-8 pb-12 sm:pt-14 sm:pb-16 lg:pt-16 lg:pb-20 px-4 sm:px-6">
-                  <div className="mx-auto max-w-6xl text-center">
-                    {/* Üst Vurgu Rozeti */}
-                    <motion.div
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.35 }}
-                      className="inline-flex items-center gap-2 rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/10 backdrop-blur-xl px-4 py-1.5 text-xs sm:text-sm font-black text-[#FBBF24] shadow-[0_0_25px_rgba(245,158,11,0.15)]"
-                    >
-                      <Sparkles className="h-4 w-4 text-[#F59E0B] shrink-0" />
-                      <span>
-                        Türkiye&apos;nin En Gelişmiş Yeni Nesil Salon Yönetim
-                        Sistemi
-                      </span>
-                    </motion.div>
-
-                    {/* Vurucu Ana Başlık */}
-                    <motion.h1
-                      initial={{ opacity: 0, y: 14 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.4, delay: 0.06 }}
-                      className="mt-6 text-2xl sm:text-4xl md:text-5xl lg:text-[54px] font-black tracking-tight leading-[1.15] text-[#FFFFFF]"
-                    >
-                      Tıraşınızı Bölüp Telefona Bakma Devri Bitti.{" "}
-                      <span className={GOLD_GRADIENT_TEXT}>
-                        Koltuklarınız Hep Dolu, Kasanız Hep Kontrol Altında
-                        Olsun!
-                      </span>
-                    </motion.h1>
-
-                    {/* Açıklayıcı Alt Başlık */}
-                    <motion.p
-                      initial={{ opacity: 0, y: 14 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.4, delay: 0.12 }}
-                      className="mx-auto mt-5 max-w-3xl text-sm sm:text-lg md:text-xl font-medium leading-relaxed text-[#94A3B8]"
-                    >
-                      Müşterileriniz uygulama indirmeden, şifreyle uğraşmadan
-                      Instagram veya WhatsApp linkinizden 10 saniyede
-                      randevusunu alsın.{" "}
-                      <strong className={`font-extrabold text-[#FFFFFF]`}>
-                        SMS masrafı yok, karışıklık yok, boş kalan koltuk yok!
-                      </strong>
-                    </motion.p>
-
-                    {/* 2 Ana Aksiyon Butonu (Shimmer + Hover Scale) */}
-                    <motion.div
-                      initial={{ opacity: 0, y: 14 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.4, delay: 0.18 }}
-                      className="mt-8 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3.5 sm:gap-4 max-w-2xl mx-auto"
-                    >
-                      {/* Ana Yeşil WhatsApp Butonu */}
-                      <a
-                        href={FOUNDER_WHATSAPP_URL}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="relative overflow-hidden group flex-1 inline-flex items-center justify-center gap-2.5 rounded-2xl border border-emerald-300/60 bg-gradient-to-r from-emerald-500 via-emerald-400 to-teal-400 px-6 py-4 text-sm sm:text-base font-black text-[#04130c] shadow-xl shadow-emerald-500/25 transition-all duration-300 hover:scale-105 active:scale-95"
-                      >
-                        <span className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/40 to-transparent animate-shimmer pointer-events-none" />
-                        <span className="relative z-10">
-                          🚀 7 Gün Ücretsiz Deneyin (WhatsApp)
-                        </span>
-                        <ArrowRight className="relative z-10 h-5 w-5 shrink-0 transition-transform group-hover:translate-x-1" />
-                      </a>
-
-                      {/* Canlı Örnek Dükkanı Test Et Butonu */}
-                      <button
-                        type="button"
-                        onClick={onOpenLiveDemo}
-                        className="relative overflow-hidden group inline-flex items-center justify-center gap-2.5 rounded-2xl border border-[#F59E0B]/50 bg-[#F59E0B]/10 backdrop-blur-xl hover:border-[#F59E0B] hover:bg-[#F59E0B]/20 px-6 py-4 text-sm sm:text-base font-black text-[#FBBF24] shadow-lg shadow-[#F59E0B]/10 transition-all duration-300 hover:scale-105 active:scale-95 cursor-pointer"
-                      >
-                        <span className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-[#FBBF24]/25 to-transparent animate-shimmer pointer-events-none" />
-                        <Eye className="relative z-10 h-5 w-5 text-[#F59E0B] shrink-0" />
-                        <span className="relative z-10">
-                          👀 Canlı Örnek Dükkanı Test Et
-                        </span>
-                      </button>
-                    </motion.div>
-
-                    {/* Güven Rozetleri */}
-                    <div className="mt-7 flex flex-wrap items-center justify-center gap-2.5 sm:gap-3.5 text-xs sm:text-sm font-bold">
-                      <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-[#0d0e14]/90 px-3.5 py-2 text-[#10B981] shadow-sm">
-                        <span>✅ Sıfır SMS Maliyeti</span>
-                      </span>
-                      <span className="inline-flex items-center gap-1.5 rounded-xl border border-[#F59E0B]/30 bg-[#0d0e14]/90 px-3.5 py-2 text-[#FBBF24] shadow-sm">
-                        <span>✅ iPhone &amp; Android Tam Uyumlu</span>
-                      </span>
-                      <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-[#0d0e14]/90 px-3.5 py-2 text-[#10B981] shadow-sm">
-                        <span>✅ 10 Dakikada Anahtar Teslim Kurulum</span>
-                      </span>
-                    </div>
-
-                    {/* ============================================================= */}
-                    {/* HAREKETLİ CANLI TELEFON & BİLDİRİM VİTRİNİ (GÖRSEL ŞOV)       */}
-                    {/* ============================================================= */}
-                    <motion.div
-                      initial={{ opacity: 0, y: 24 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.5, delay: 0.25 }}
-                      className="mt-12 sm:mt-16 flex justify-center"
-                    >
-                      <div className="relative w-full max-w-[420px] sm:max-w-[460px] animate-float">
-                        {/* Arkadaki Çift Renkli Canlı Neon Parlama (Glow Orb) */}
-                        <div className="absolute -inset-4 bg-gradient-to-tr from-[#F59E0B]/30 via-[#10B981]/25 to-transparent blur-3xl -z-10 rounded-full opacity-80 animate-pulse-glow" />
-
-                        {/* Telefon Dış Titanyum Çerçevesi */}
-                        <div className="rounded-[44px] p-2.5 sm:p-3 bg-gradient-to-b from-white/20 via-white/5 to-white/10 border border-white/20 shadow-[0_25px_80px_-15px_rgba(245,158,11,0.35)] backdrop-blur-2xl">
-                          {/* Telefon İç Ekranı */}
-                          <div className="rounded-[36px] bg-[#090a0f] border border-white/[0.08] p-4 sm:p-5 relative overflow-hidden text-left">
-                            {/* Üst Dynamic Island / Çentik & Saat */}
-                            <div className="flex items-center justify-between mb-3 text-[11px] font-semibold text-[#94A3B8] px-1">
-                              <span>14:24</span>
-                              <div className="h-4 w-24 bg-black rounded-full flex items-center justify-center gap-1.5 border border-white/10">
-                                <span className="h-1.5 w-1.5 rounded-full bg-[#10B981] animate-ping" />
-                                <span className="h-2 w-2 rounded-full bg-[#10B981]" />
-                                <span className="h-1.5 w-1.5 rounded-full bg-white/30" />
-                              </div>
-                              <div className="flex items-center gap-1.5 text-[10px]">
-                                <span>5G</span>
-                                <span>%100</span>
-                              </div>
-                            </div>
-
-                            {/* Ekran Başlığı: Berber Komuta Paneli */}
-                            <div className="flex items-center justify-between pb-3 border-b border-white/[0.08] mb-3">
-                              <div className="flex items-center gap-2">
-                                <span className="h-2.5 w-2.5 rounded-full bg-[#10B981] animate-pulse" />
-                                <span className="text-xs font-black tracking-wider text-[#FFFFFF] uppercase">
-                                  VIP SALON KOMUTA PANELİ
-                                </span>
-                              </div>
-                              <span className="text-[10px] font-black text-[#10B981] bg-[#10B981]/15 border border-[#10B981]/30 px-2 py-0.5 rounded-full">
-                                ● CANLI AKIŞ
-                              </span>
-                            </div>
-
-                            {/* Üst 2 Metrik Kartı: Kasa + Doluluk */}
-                            <div className="grid grid-cols-2 gap-2.5 mb-3.5">
-                              {/* Kasa Kartı */}
-                              <div className="rounded-2xl bg-gradient-to-br from-[#10B981]/15 to-white/[0.02] border border-[#10B981]/35 p-3">
-                                <div className="flex items-center justify-between">
-                                  <span className="text-[11px] font-bold text-[#94A3B8]">
-                                    💰 Bugün Kasa
-                                  </span>
-                                  <span className="text-[9px] font-black text-[#10B981] bg-[#10B981]/20 px-1.5 py-0.5 rounded">
-                                    ▲ CANLI
-                                  </span>
-                                </div>
-                                <div className="mt-1 text-base sm:text-lg font-black text-[#10B981]">
-                                  4.850 ₺
-                                </div>
-                                <p className="text-[9px] font-medium text-[#94A3B8] mt-0.5">
-                                  Canlı Artıyor (+650 ₺)
-                                </p>
-                              </div>
-
-                              {/* Doluluk Kartı */}
-                              <div className="rounded-2xl bg-gradient-to-br from-[#F59E0B]/15 to-white/[0.02] border border-[#F59E0B]/35 p-3">
-                                <div className="flex items-center justify-between">
-                                  <span className="text-[11px] font-bold text-[#94A3B8]">
-                                    ✂️ Doluluk
-                                  </span>
-                                  <span className="text-[9px] font-black text-[#FBBF24] bg-[#F59E0B]/20 px-1.5 py-0.5 rounded">
-                                    %92
-                                  </span>
-                                </div>
-                                <div className="mt-1 text-base sm:text-lg font-black text-[#FBBF24]">
-                                  %92
-                                </div>
-                                <p className="text-[9px] font-medium text-[#94A3B8] mt-0.5">
-                                  22 / 24 Koltuk Dolu
-                                </p>
-                              </div>
-                            </div>
-
-                            {/* 3 Canlı Kendi Kendine Kayarak Gelen Bildirim Balonları */}
-                            <div className="space-y-2.5">
-                              {/* 1. Bildirim: Yeni Randevu */}
-                              <div className="rounded-2xl bg-[#0d0e14] border border-[#10B981]/40 p-3 shadow-lg shadow-[#10B981]/10 hover:border-[#10B981] transition-all">
-                                <div className="flex items-center justify-between text-xs">
-                                  <div className="flex items-center gap-1.5">
-                                    <span className="h-2 w-2 rounded-full bg-[#10B981]" />
-                                    <span className="font-black text-[#FFFFFF]">
-                                      🟢 Yeni Randevu
-                                    </span>
-                                  </div>
-                                  <span className="text-[10px] font-black text-[#10B981] bg-[#10B981]/20 px-2 py-0.5 rounded-full">
-                                    ONAYLANDI ✓
-                                  </span>
-                                </div>
-                                <p className="mt-1 text-xs font-bold text-[#FFFFFF]">
-                                  Burak K. • 15:30 Saç &amp; Sakal (Onaylandı)
-                                </p>
-                                <div className="mt-1 flex items-center justify-between text-[10px] text-[#94A3B8]">
-                                  <span>💬 WhatsApp Fişi Otomatik İletildi</span>
-                                  <span className="font-bold text-[#10B981]">
-                                    550 ₺
-                                  </span>
-                                </div>
-                              </div>
-
-                              {/* 2. Bildirim: Yedek Liste Radarı */}
-                              <div className="rounded-2xl bg-[#0d0e14] border border-[#F59E0B]/40 p-3 shadow-lg shadow-[#F59E0B]/10 hover:border-[#F59E0B] transition-all">
-                                <div className="flex items-center justify-between text-xs">
-                                  <div className="flex items-center gap-1.5">
-                                    <span className="h-2 w-2 rounded-full bg-[#F59E0B]" />
-                                    <span className="font-black text-[#FFFFFF]">
-                                      ⚡ Yedek Liste Radarı
-                                    </span>
-                                  </div>
-                                  <span className="text-[10px] font-black text-[#FBBF24] bg-[#F59E0B]/20 px-2 py-0.5 rounded-full">
-                                    1 DK&apos;DA DOLDU!
-                                  </span>
-                                </div>
-                                <p className="mt-1 text-xs font-bold text-[#FFFFFF]">
-                                  16:00 koltuğu WhatsApp ile 1 dk&apos;da dolduruldu!
-                                </p>
-                                <div className="mt-1 flex items-center justify-between text-[10px] text-[#94A3B8]">
-                                  <span>🎯 Erken Gelebilir: Serkan M.</span>
-                                  <span className="font-bold text-[#FBBF24]">
-                                    Boşluk Kurtarıldı
-                                  </span>
-                                </div>
-                              </div>
-
-                              {/* 3. Bildirim: Kara Liste Koruması */}
-                              <div className="rounded-2xl bg-[#0d0e14] border border-rose-500/40 p-3 shadow-lg shadow-rose-500/10 hover:border-rose-400 transition-all">
-                                <div className="flex items-center justify-between text-xs">
-                                  <div className="flex items-center gap-1.5">
-                                    <span className="h-2 w-2 rounded-full bg-rose-400" />
-                                    <span className="font-black text-[#FFFFFF]">
-                                      🛡️ Kara Liste Koruması
-                                    </span>
-                                  </div>
-                                  <span className="text-[10px] font-black text-rose-300 bg-rose-500/20 px-2 py-0.5 rounded-full">
-                                    KAPORA ALINDI
-                                  </span>
-                                </div>
-                                <p className="mt-1 text-xs font-bold text-[#FFFFFF]">
-                                  Mehmet Y. için 200 ₺ Kapora Alındı
-                                </p>
-                                <div className="mt-1 flex items-center justify-between text-[10px] text-[#94A3B8]">
-                                  <span>💳 IBAN Dekontu Onaylandı</span>
-                                  <span className="font-bold text-rose-300">
-                                    Koltuk Garanti
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
-
-                            {/* Telefon Alt Home Çubuğu */}
-                            <div className="mt-4 pt-2 flex justify-center">
-                              <div className="h-1 w-28 bg-white/30 rounded-full" />
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </motion.div>
-                  </div>
-                </section>
-
-                {/* ============================================================= */}
-                {/* ESKİ USUL vs VIP SİSTEM KARŞILAŞTIRMASI                       */}
-                {/* ============================================================= */}
-                <section className="py-12 sm:py-16 px-4 sm:px-6 border-t border-white/[0.08]">
-                  <div className="mx-auto max-w-6xl">
-                    <div className="text-center max-w-3xl mx-auto mb-10">
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F59E0B]/30 bg-[#F59E0B]/10 px-3.5 py-1 text-xs font-bold uppercase tracking-wider text-[#FBBF24]">
-                        Neden Geçmelisiniz?
-                      </span>
-                      <h2 className="mt-3 text-2xl sm:text-4xl font-black text-[#FFFFFF]">
-                        Eski Usul vs.{" "}
-                        <span className={GOLD_GRADIENT_TEXT}>
-                          VIP Randevu Sistemi
-                        </span>
-                      </h2>
-                      <p className="mt-2.5 text-sm sm:text-base text-[#94A3B8]">
-                        Telefon trafiği ve unutulan randevular yüzünden her ay
-                        binlerce lira ciro kaybetmeye son verin.
-                      </p>
-                    </div>
-
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                      {/* Sol Kart: Klasik Defter */}
-                      <div className={`rounded-3xl p-6 sm:p-8 ${CARD_BASE_CLASS}`}>
-                        <div className="flex items-center gap-3 border-b border-white/[0.08] pb-4">
-                          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-400">
-                            <X className="h-5 w-5 stroke-[2.5]" />
-                          </div>
-                          <div>
-                            <h3 className="text-lg sm:text-xl font-black text-rose-300">
-                              ❌ Klasik Defter &amp; Telefon Trafiği
-                            </h3>
-                            <p className="text-xs font-medium text-rose-400/80">
-                              Zaman, müşteri ve ciro kaybettiren eski düzen
-                            </p>
-                          </div>
-                        </div>
-
-                        <ul className="mt-5 space-y-3.5">
-                          {COMPARISON_OLD_WAY.map((item, idx) => (
-                            <li
-                              key={idx}
-                              className="flex items-start gap-3 rounded-2xl border border-white/[0.06] bg-white/[0.02] p-3.5"
-                            >
-                              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-rose-500/20 text-rose-400 font-black text-xs">
-                                ✕
-                              </span>
-                              <span className="text-sm font-semibold text-[#94A3B8]">
-                                &ldquo;{item}&rdquo;
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-
-                      {/* Sağ Kart: VIP Randevu Sistemi */}
-                      <div
-                        className={`relative rounded-3xl p-6 sm:p-8 ${CARD_BASE_CLASS} border-[#F59E0B]/35`}
-                      >
-                        <div className="absolute -top-3.5 right-6 rounded-full border border-[#F59E0B]/50 bg-gradient-to-r from-[#FBBF24] to-[#F59E0B] px-3.5 py-1 text-[11px] font-black uppercase tracking-wider text-[#050508] shadow-md">
-                          👑 Profesyonel Çözüm
-                        </div>
-
-                        <div className="flex items-center gap-3 border-b border-white/[0.08] pb-4">
-                          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/15 border border-emerald-500/35 text-[#10B981]">
-                            <Check className="h-5 w-5 stroke-[2.5]" />
-                          </div>
-                          <div>
-                            <h3
-                              className={`text-lg sm:text-xl font-black ${GOLD_GRADIENT_TEXT}`}
-                            >
-                              ✅ VIP Randevu Sistemi
-                            </h3>
-                            <p className="text-xs font-medium text-[#10B981]">
-                              7/24 otomatik çalışan, koltukları dolduran akıllı sistem
-                            </p>
-                          </div>
-                        </div>
-
-                        <ul className="mt-5 space-y-3.5">
-                          {COMPARISON_VIP_WAY.map((item, idx) => (
-                            <li
-                              key={idx}
-                              className="flex items-start gap-3 rounded-2xl border border-emerald-500/25 bg-gradient-to-r from-emerald-500/[0.08] to-[#F59E0B]/[0.04] p-3.5"
-                            >
-                              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#10B981] text-[#050508] font-black text-xs">
-                                ✓
-                              </span>
-                              <span className="text-sm font-bold text-[#FFFFFF]">
-                                &ldquo;{item}&rdquo;
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    </div>
-                  </div>
-                </section>
-
-                {/* ============================================================= */}
-                {/* 6 ANA ÖZELLİĞİN ÖZETİ + DETAYLI SAYFAYA GEÇİŞ BUTONU         */}
-                {/* ============================================================= */}
-                <section className="py-12 sm:py-16 px-4 sm:px-6 border-t border-white/[0.08]">
-                  <div className="mx-auto max-w-6xl">
-                    <div className="text-center max-w-3xl mx-auto mb-10">
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F59E0B]/30 bg-[#F59E0B]/10 px-3.5 py-1 text-xs font-bold uppercase tracking-wider text-[#FBBF24]">
-                        <Sparkles className="h-3.5 w-3.5 text-[#F59E0B]" />
-                        <span>6 Ana Özellik Özeti</span>
-                      </span>
-                      <h2 className="mt-3 text-2xl sm:text-4xl font-black text-[#FFFFFF]">
-                        Rakipsiz{" "}
-                        <span className={GOLD_GRADIENT_TEXT}>
-                          6 Süper Özellik
-                        </span>
-                      </h2>
-                      <p className="mt-2.5 text-sm sm:text-base text-[#94A3B8]">
-                        Türkiye&apos;deki berber ve kuaför esnafının gerçek
-                        ihtiyaçlarına göre özel olarak geliştirildi.
-                      </p>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                      {SUPER_FEATURES.map((feat, idx) => {
-                        const IconComponent = feat.icon;
-                        return (
-                          <div
-                            key={idx}
-                            className={`group relative overflow-hidden rounded-3xl p-6 hover:-translate-y-1 ${CARD_BASE_CLASS} ${feat.accentBorder}`}
-                          >
-                            <div className="flex items-center justify-between gap-3 mb-4">
-                              <div
-                                className={`flex h-11 w-11 items-center justify-center rounded-2xl border ${feat.iconClass}`}
-                              >
-                                <IconComponent className="h-5 w-5" />
-                              </div>
-                              <span className="text-xl">{feat.emoji}</span>
-                            </div>
-
-                            <h3 className="text-base font-black text-[#FFFFFF] group-hover:text-[#FBBF24] transition-colors">
-                              {feat.title}
-                            </h3>
-
-                            <p className="mt-2 text-xs sm:text-sm font-medium leading-relaxed text-[#94A3B8]">
-                              {feat.description}
-                            </p>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    {/* Ekstra Sayfalara Akışkan Geçiş Butonları */}
-                    <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-3.5">
-                      <button
-                        type="button"
-                        onClick={() => switchView("features")}
-                        className="relative overflow-hidden group inline-flex w-full sm:w-auto items-center justify-center gap-2.5 rounded-2xl border border-[#F59E0B]/60 bg-gradient-to-r from-[#FBBF24] to-[#F59E0B] px-7 py-4 text-sm sm:text-base font-black text-[#050508] shadow-xl shadow-[#F59E0B]/20 transition-all duration-300 hover:scale-105 active:scale-95 cursor-pointer"
-                      >
-                        <span className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/40 to-transparent animate-shimmer pointer-events-none" />
-                        <span className="relative z-10">
-                          ✨ Sistemin Tüm Detaylarını &amp; Ekranlarını İncele →
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => switchView("pricing")}
-                        className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-2xl border border-white/15 bg-white/[0.04] hover:bg-white/[0.08] hover:border-[#F59E0B]/40 px-6 py-4 text-sm font-bold text-[#94A3B8] hover:text-[#FFFFFF] transition-all cursor-pointer"
-                      >
-                        <span>💎 VIP Paket &amp; S.S.S. Gör</span>
-                      </button>
-                    </div>
-                  </div>
-                </section>
-              </motion.div>
-            )}
-
-            {/* --------------------------------------------------------------- */}
-            {/* 2. GÖRÜNÜM: ⚡ CANLI ÖZELLİKLER & NASIL ÇALIŞIR?                */}
-            {/* --------------------------------------------------------------- */}
-            {activeView === "features" && (
-              <motion.div
-                key="view-features"
-                initial={{ opacity: 0, y: 16 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
-                className="transition-all duration-500 ease-out py-10 sm:py-14 px-4 sm:px-6"
-              >
-                <div className="mx-auto max-w-6xl space-y-12">
-                  {/* Üst Başlık & Geri Dönüş */}
-                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-white/[0.08] pb-6">
-                    <div>
-                      <button
-                        type="button"
-                        onClick={() => switchView("home")}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-bold text-[#94A3B8] hover:text-[#FFFFFF] hover:border-[#F59E0B]/40 transition cursor-pointer"
-                      >
-                        <ArrowLeft className="h-3.5 w-3.5" />
-                        <span>Ana Vitrine Dön</span>
-                      </button>
-                      <h1 className="mt-4 text-2xl sm:text-4xl font-black text-[#FFFFFF]">
-                        Canlı Özellikler &amp;{" "}
-                        <span className={GOLD_GRADIENT_TEXT}>
-                          Gerçek Salon Senaryoları
-                        </span>
-                      </h1>
-                      <p className="mt-2 max-w-2xl text-sm sm:text-base text-[#94A3B8]">
-                        Sistemin günlük salon akışında karşılaşılan her sorunu
-                        nasıl otomatik çözdüğünü adım adım inceleyin.
-                      </p>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => switchView("pricing")}
-                      className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-[#F59E0B]/45 bg-[#F59E0B]/10 px-4 py-2.5 text-xs sm:text-sm font-black text-[#FBBF24] hover:bg-[#F59E0B]/20 transition cursor-pointer self-start"
-                    >
-                      <span>💎 VIP Paket &amp; Fiyatları Gör →</span>
-                    </button>
+        <main className="flex-1 pt-16 sm:pt-[70px]">
+          {/* ================================================================= */}
+          {/* 2. HERO BÖLÜMÜ (İLK EKRAN - EN KRİTİK ALAN)                       */}
+          {/* ================================================================= */}
+          <section className="relative pt-10 pb-16 sm:pt-16 sm:pb-24 lg:pt-20 lg:pb-28">
+            <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+              <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12 lg:gap-10">
+                {/* Sol Kolon: Mesaj, CTA ve Güven Maddeleri */}
+                <div className="lg:col-span-7 text-left">
+                  {/* Üst Rozet */}
+                  <div className="inline-flex items-center gap-2 rounded-full border border-[#D4AF37]/30 bg-[#D4AF37]/[0.08] px-3.5 py-1.5 text-xs sm:text-sm font-medium text-[#EAB308]">
+                    <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#D4AF37]" />
+                    <span>
+                      Berberler ve Erkek Kuaförleri İçin Yeni Nesil Sistem
+                    </span>
                   </div>
 
-                  {/* İNTERAKTİF SENARYO SEÇİCİ */}
-                  <div className="space-y-5">
-                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-                      {SCENARIO_TABS.map((tab) => {
-                        const active = activeScenario === tab.id;
-                        return (
-                          <button
-                            key={tab.id}
-                            type="button"
-                            onClick={() => setActiveScenario(tab.id)}
-                            className={`rounded-2xl border p-3.5 text-left transition-all cursor-pointer ${
-                              active
-                                ? "border-[#F59E0B] bg-[#F59E0B]/15 text-[#FFFFFF] shadow-[0_0_25px_rgba(245,158,11,0.2)]"
-                                : "border-white/[0.08] bg-[#0d0e14]/70 text-[#94A3B8] hover:border-white/20 hover:text-[#FFFFFF]"
-                            }`}
-                          >
-                            <div className="text-lg">{tab.emoji}</div>
-                            <div className="mt-1 text-xs sm:text-sm font-black">
-                              {tab.label}
-                            </div>
-                            <div className="mt-0.5 text-[11px] text-[#94A3B8] line-clamp-2">
-                              {tab.question}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
+                  {/* Ana Başlık */}
+                  <h1 className="mt-6 text-3xl sm:text-5xl lg:text-[52px] font-extrabold tracking-tight leading-[1.12] text-[#FAFAFA]">
+                    Telefon Trafiğine Son Verin,{" "}
+                    <span className="bg-gradient-to-r from-[#EAB308] via-[#D4AF37] to-[#FDE047] bg-clip-text text-transparent">
+                      Randevularınız 7/24 Otomatik Aksın.
+                    </span>
+                  </h1>
 
-                    {/* İnteraktif Senaryo Detay Kartı */}
-                    <AnimatePresence mode="wait">
-                      <motion.div
-                        key={activeScenario}
-                        initial={{ opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -8 }}
-                        transition={{ duration: 0.25 }}
-                        className={`rounded-3xl p-5 sm:p-8 ${CARD_BASE_CLASS}`}
-                      >
-                        {activeScenario === "calendar" && (
-                          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-center">
-                            <div className="space-y-4">
-                              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F59E0B]/35 bg-[#F59E0B]/10 px-3 py-1 text-xs font-bold text-[#FBBF24]">
-                                📅 Sürükle-Bırak Akıllı Zaman Çizelgesi
-                              </span>
-                              <h2 className="text-xl sm:text-2xl font-black text-[#FFFFFF]">
-                                30, 60 ve 90 Dakikalık İşlemleri Otomatik Bloklar
-                              </h2>
-                              <p className="text-sm text-[#94A3B8] leading-relaxed">
-                                Müşteri 60 dakikalık &ldquo;VIP Damat Paketi&rdquo; veya 45 dakikalık &ldquo;Saç + Sakal + Maske&rdquo; seçtiğinde sistem ardışık saat dilimlerini otomatik olarak tek blok halinde kapatır; çakışmaya kesinlikle izin vermez.
-                              </p>
-                              <ul className="space-y-2.5 text-xs sm:text-sm text-[#FFFFFF]">
-                                <li className="flex items-center gap-2">
-                                  <Check className="h-4 w-4 text-[#10B981] shrink-0" />
-                                  <span>İçinde bulunulan 30 dk&apos;lık aktif dilim (örn. 14:00-14:29) kapıdan giren müşteri için açık kalır.</span>
-                                </li>
-                                <li className="flex items-center gap-2">
-                                  <Check className="h-4 w-4 text-[#10B981] shrink-0" />
-                                  <span>Tek parmakla sürükle-bırak veya dokunmatik &ldquo;Saati Taşı&rdquo; ile çakışmasız saat kaydırma.</span>
-                                </li>
-                                <li className="flex items-center gap-2">
-                                  <Check className="h-4 w-4 text-[#10B981] shrink-0" />
-                                  <span>Tek tuşla öğle molası veya usta özel izni kilitleme.</span>
-                                </li>
-                              </ul>
-                            </div>
+                  {/* Alt Açıklama */}
+                  <p className="mt-5 max-w-2xl text-base sm:text-lg leading-relaxed text-[#A1A1AA]">
+                    Müşterileriniz işletmenize özel linkten saniyeler içinde
+                    randevu alsın; onay, iptal ve hatırlatma mesajları WhatsApp
+                    üzerinden otomatik gitsin. Gelmeyen müşterileri ve boş
+                    koltukları bitirin.
+                  </p>
 
-                            <div className="rounded-2xl border border-white/10 bg-[#090a0f] p-4 space-y-2.5">
-                              <div className="flex items-center justify-between text-xs font-bold text-[#94A3B8] border-b border-white/10 pb-2">
-                                <span>🕒 Canlı Saat Çizelgesi Örneği</span>
-                                <span className="text-[#10B981]">VIP Koltuk #1</span>
-                              </div>
-                              <div className="flex items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3">
-                                <span className="font-mono text-xs font-black text-[#10B981]">14:00</span>
-                                <div className="flex-1">
-                                  <p className="text-xs font-black text-[#FFFFFF]">🟢 ŞU ANKİ SAAT • Müsait</p>
-                                  <p className="text-[11px] text-[#94A3B8]">Kapıdan giren müşteriye anında eklenebilir</p>
-                                </div>
-                              </div>
-                              <div className="flex items-stretch gap-3 rounded-xl border border-[#F59E0B]/45 bg-[#F59E0B]/10 p-3">
-                                <div className="flex flex-col justify-between font-mono text-xs font-black text-[#FBBF24]">
-                                  <span>14:30</span>
-                                  <span className="text-[10px] opacity-70">↓ 60 dk</span>
-                                  <span>15:30</span>
-                                </div>
-                                <div className="flex-1 border-l border-[#F59E0B]/25 pl-3">
-                                  <span className="rounded bg-[#F59E0B]/20 px-2 py-0.5 text-[10px] font-black text-[#FBBF24]">
-                                    OTOMATİK 2 SLOT BLOK
-                                  </span>
-                                  <p className="mt-1 text-xs font-black text-[#FFFFFF]">Emre Demir — VIP Damat Paketi</p>
-                                  <p className="text-[11px] text-[#94A3B8]">14:30 ve 15:00 vitrinde otomatik kapandı</p>
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                        )}
-
-                        {activeScenario === "blacklist" && (
-                          <div className="space-y-5">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div>
-                                <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/35 bg-rose-500/10 px-3 py-1 text-xs font-bold text-rose-300">
-                                  🚨 Senaryo: Müşteri Randevuya Gelmezse Ne Olur?
-                                </span>
-                                <h2 className="mt-2 text-xl sm:text-2xl font-black text-[#FFFFFF]">
-                                  Kara Liste &amp; Otomatik IBAN Kapora Kilidi
-                                </h2>
-                              </div>
-                            </div>
-
-                            <div className="grid grid-cols-1 md:grid-cols-4 gap-3.5">
-                              {[
-                                {
-                                  step: "1. Adım",
-                                  title: "Gelmedi İşaretlenir",
-                                  desc: "Randevuya haber vermeden gelmeyen müşteri panelden tek tıkla 'Gelmedi (No-Show)' işaretlenir.",
-                                },
-                                {
-                                  step: "2. Adım",
-                                  title: "Ortak Kara Liste Ağı",
-                                  desc: "Telefon numarası anında Ortak Kara Liste Ağına alınır ve sistem koruma kalkanı devreye girer.",
-                                },
-                                {
-                                  step: "3. Adım",
-                                  title: "IBAN Kapora Şartı",
-                                  desc: "Aynı numara tekrar randevu almak istediğinde sistem IBAN bilginizi ve zorunlu kapora uyarısını gösterir.",
-                                },
-                                {
-                                  step: "4. Adım",
-                                  title: "Onay Bekler",
-                                  desc: "Müşteri WhatsApp'tan dekont atıp siz 'Onayla' demeden koltuk saati kesinleşmez!",
-                                },
-                              ].map((item, i) => (
-                                <div
-                                  key={i}
-                                  className="rounded-2xl border border-rose-500/25 bg-[#090a0f] p-4 space-y-2"
-                                >
-                                  <span className="inline-block rounded-lg bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-black text-rose-300">
-                                    {item.step}
-                                  </span>
-                                  <h3 className="text-sm font-black text-[#FFFFFF]">
-                                    {item.title}
-                                  </h3>
-                                  <p className="text-xs text-[#94A3B8] leading-relaxed">
-                                    {item.desc}
-                                  </p>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-
-                        {activeScenario === "radar" && (
-                          <div className="space-y-5">
-                            <div>
-                              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-3 py-1 text-xs font-bold text-[#10B981]">
-                                ⚡ Senaryo: Boşalan Koltuğu 1 Dakikada Doldurun
-                              </span>
-                              <h2 className="mt-2 text-xl sm:text-2xl font-black text-[#FFFFFF]">
-                                &ldquo;Erken Gelebilir&rdquo; Yedek Müşteri Radarı
-                              </h2>
-                            </div>
-
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                              <div className="rounded-2xl border border-white/10 bg-[#090a0f] p-4 space-y-2">
-                                <Clock className="h-5 w-5 text-[#F59E0B]" />
-                                <h3 className="text-sm font-black text-[#FFFFFF]">
-                                  1. İptal Anında Radar Çalışır
-                                </h3>
-                                <p className="text-xs text-[#94A3B8] leading-relaxed">
-                                  Saat 15:00 randevusu iptal edildiğinde sistem, aynı gün daha geç saatlere randevu almış ve &ldquo;Erken boşluk olursa gelebilir&rdquo; kutusunu işaretlemiş müşterileri tarar.
-                                </p>
-                              </div>
-
-                              <div className="rounded-2xl border border-emerald-500/25 bg-[#090a0f] p-4 space-y-2">
-                                <MessageSquare className="h-5 w-5 text-[#10B981]" />
-                                <h3 className="text-sm font-black text-[#FFFFFF]">
-                                  2. Tek Tıkla WhatsApp Teklifi
-                                </h3>
-                                <p className="text-xs text-[#94A3B8] leading-relaxed">
-                                  Ekranda beliren uyarı kartından tek tuşa basarsınız; müşteriye &ldquo;Saat 15:00 koltuğumuz boşaldı, öne çekelim mi?&rdquo; mesajı hazır açılır.
-                                </p>
-                              </div>
-
-                              <div className="rounded-2xl border border-[#F59E0B]/30 bg-[#090a0f] p-4 space-y-2">
-                                <TrendingUp className="h-5 w-5 text-[#F59E0B]" />
-                                <h3 className="text-sm font-black text-[#FFFFFF]">
-                                  3. Sıfır Ciro Kaybı
-                                </h3>
-                                <p className="text-xs text-[#94A3B8] leading-relaxed">
-                                  Müşteri onayladığında tek dokunuşla saati öne kaydırırsınız; hem eski saati açılır hem koltuğunuz boş kalmaz.
-                                </p>
-                              </div>
-                            </div>
-                          </div>
-                        )}
-
-                        {activeScenario === "chairs" && (
-                          <div className="space-y-5">
-                            <div className="flex flex-wrap items-center justify-between gap-3">
-                              <div>
-                                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F59E0B]/35 bg-[#F59E0B]/10 px-3 py-1 text-xs font-bold text-[#FBBF24]">
-                                  💺 İnteraktif Önizleme: Koltuk Seçin
-                                </span>
-                                <h2 className="mt-2 text-xl sm:text-2xl font-black text-[#FFFFFF]">
-                                  Çoklu Koltuk &amp; Usta Bazlı Ciro Takibi
-                                </h2>
-                              </div>
-                              <div className="flex flex-wrap gap-1.5">
-                                {CHAIR_DEMO_DATA.map((chair) => (
-                                  <button
-                                    key={chair.id}
-                                    type="button"
-                                    onClick={() => setSelectedChairId(chair.id)}
-                                    className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
-                                      selectedChairId === chair.id
-                                        ? "border-[#F59E0B] bg-[#F59E0B] text-[#050508] font-black"
-                                        : "border-white/10 bg-[#090a0f] text-[#94A3B8] hover:border-white/25 hover:text-[#FFFFFF]"
-                                    }`}
-                                  >
-                                    {chair.name}
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
-
-                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                              <div className="rounded-2xl border border-white/10 bg-[#090a0f] p-4">
-                                <span className="text-[11px] font-bold text-[#94A3B8]">
-                                  Seçili Koltuk
-                                </span>
-                                <p className="mt-1 text-sm sm:text-base font-black text-[#FFFFFF]">
-                                  {activeChairStat.chair}
-                                </p>
-                              </div>
-                              <div className="rounded-2xl border border-emerald-500/25 bg-[#090a0f] p-4">
-                                <span className="text-[11px] font-bold text-[#10B981]">
-                                  Bugünkü Kasa
-                                </span>
-                                <p className="mt-1 text-sm sm:text-lg font-black text-[#10B981]">
-                                  {activeChairStat.todayRevenue}
-                                </p>
-                              </div>
-                              <div className="rounded-2xl border border-[#F59E0B]/30 bg-[#090a0f] p-4">
-                                <span className="text-[11px] font-bold text-[#FBBF24]">
-                                  Bu Ay Toplam
-                                </span>
-                                <p className="mt-1 text-sm sm:text-lg font-black text-[#FBBF24]">
-                                  {activeChairStat.monthRevenue}
-                                </p>
-                              </div>
-                              <div className="rounded-2xl border border-white/10 bg-[#090a0f] p-4">
-                                <span className="text-[11px] font-bold text-[#94A3B8]">
-                                  Bugün Doluluk
-                                </span>
-                                <p className="mt-1 text-sm sm:text-base font-black text-[#FFFFFF]">
-                                  {activeChairStat.cuts} Tıraş • {activeChairStat.fillRate}
-                                </p>
-                              </div>
-                            </div>
-                          </div>
-                        )}
-                      </motion.div>
-                    </AnimatePresence>
-                  </div>
-
-                  {/* NASIL ÇALIŞIR? (3 ADIMDA HIZLI BAŞLANGIÇ) */}
-                  <div className="border-t border-white/[0.08] pt-10">
-                    <div className="text-center max-w-2xl mx-auto mb-8">
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-1 text-xs font-bold uppercase tracking-wider text-[#10B981]">
-                        Anahtar Teslim Hızlı Kurulum
-                      </span>
-                      <h2 className="mt-3 text-2xl sm:text-3xl font-black text-[#FFFFFF]">
-                        Nasıl Çalışır?{" "}
-                        <span className={GOLD_GRADIENT_TEXT}>
-                          (3 Adımda Başlangıç)
-                        </span>
-                      </h2>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-                      {HOW_IT_WORKS_STEPS.map((item, idx) => (
-                        <div
-                          key={idx}
-                          className={`rounded-3xl p-6 ${CARD_BASE_CLASS}`}
-                        >
-                          <div className="flex items-center justify-between gap-2 mb-4">
-                            <span className="inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-[#FBBF24] to-[#F59E0B] px-3 py-1 text-xs font-black text-[#050508]">
-                              {item.step}
-                            </span>
-                            <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-bold text-[#10B981]">
-                              {item.badge}
-                            </span>
-                          </div>
-                          <h3 className="text-base sm:text-lg font-black text-[#FFFFFF]">
-                            {item.title}
-                          </h3>
-                          <p className="mt-2 text-xs sm:text-sm text-[#94A3B8] leading-relaxed">
-                            {item.description}
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* ALT GEÇİŞ ÇUBUĞU */}
-                  <div className="flex flex-col sm:flex-row items-center justify-center gap-3.5 pt-2">
-                    <button
-                      type="button"
-                      onClick={() => switchView("pricing")}
-                      className="relative overflow-hidden group inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-2xl border border-[#F59E0B]/55 bg-gradient-to-r from-[#FBBF24] to-[#F59E0B] px-7 py-4 text-sm font-black text-[#050508] shadow-lg transition hover:scale-105 active:scale-95 cursor-pointer"
-                    >
-                      <span className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/40 to-transparent animate-shimmer pointer-events-none" />
-                      <span className="relative z-10">
-                        💎 VIP Paket &amp; S.S.S. Sayfasına Geç →
-                      </span>
-                    </button>
+                  {/* 2 Net CTA Butonu */}
+                  <div className="mt-8 flex flex-col sm:flex-row items-stretch sm:items-center gap-3.5">
+                    {/* Birincil: Altın/Sarı — Canlı Demoyu İncele */}
                     <button
                       type="button"
                       onClick={onOpenLiveDemo}
-                      className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-2xl border border-white/15 bg-white/[0.04] hover:bg-white/[0.08] px-6 py-4 text-sm font-bold text-[#94A3B8] hover:text-[#FFFFFF] transition cursor-pointer"
+                      className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#EAB308] px-6 py-3.5 sm:px-7 sm:py-4 text-sm sm:text-base font-bold text-[#09090B] shadow-[0_8px_30px_rgba(212,175,55,0.22)] transition-all hover:brightness-110 active:scale-[0.99] cursor-pointer"
                     >
-                      <Eye className="h-4 w-4 text-[#F59E0B]" />
-                      <span>👀 Canlı Demo Test Et</span>
+                      <span>Canlı Demoyu İncele</span>
+                      <ArrowRight className="h-4 w-4 shrink-0" />
                     </button>
-                  </div>
-                </div>
-              </motion.div>
-            )}
 
-            {/* --------------------------------------------------------------- */}
-            {/* 3. GÖRÜNÜM: 💎 VIP PAKET & SIKÇA SORULAN SORULAR (S.S.S.)       */}
-            {/* --------------------------------------------------------------- */}
-            {activeView === "pricing" && (
-              <motion.div
-                key="view-pricing"
-                initial={{ opacity: 0, y: 16 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
-                className="transition-all duration-500 ease-out py-10 sm:py-14 px-4 sm:px-6"
-              >
-                <div className="mx-auto max-w-4xl space-y-12">
-                  {/* Üst Başlık & Geri Dönüş */}
-                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-white/[0.08] pb-6">
-                    <div>
-                      <button
-                        type="button"
-                        onClick={() => switchView("home")}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-bold text-[#94A3B8] hover:text-[#FFFFFF] hover:border-[#F59E0B]/40 transition cursor-pointer"
-                      >
-                        <ArrowLeft className="h-3.5 w-3.5" />
-                        <span>Ana Vitrine Dön</span>
-                      </button>
-                      <h1 className="mt-4 text-2xl sm:text-4xl font-black text-[#FFFFFF]">
-                        Şeffaf{" "}
-                        <span className={GOLD_GRADIENT_TEXT}>
-                          VIP Paket
-                        </span>{" "}
-                        &amp; S.S.S.
-                      </h1>
-                      <p className="mt-2 text-sm sm:text-base text-[#94A3B8]">
-                        Sürpriz fatura yok, kontör/SMS paketi dayatması yok. Tek
-                        paket, tüm VIP özellikler dahil!
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* VIP SALON PAKETİ KARTI */}
-                  <div className="relative mx-auto max-w-xl rounded-3xl bg-[#0d0e14]/95 border-2 border-[#F59E0B]/60 hover:border-[#F59E0B] p-6 sm:p-10 shadow-[0_14px_60px_rgba(245,158,11,0.25)] transition-all duration-300">
-                    <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-[#F59E0B] bg-gradient-to-r from-[#FBBF24] to-[#F59E0B] px-4 py-1 text-[11px] font-black uppercase tracking-wider text-[#050508] shadow-md">
-                      👑 HER ŞEY DAHİL • GÜNDE 1 ÇAY PARASINA
-                    </div>
-
-                    <div className="text-center border-b border-white/10 pb-6 pt-2">
-                      <h2
-                        className={`text-xl sm:text-2xl font-black ${GOLD_GRADIENT_TEXT}`}
-                      >
-                        👑 VIP SALON PAKETİ (Her Şey Dahil)
-                      </h2>
-                      <p className="mt-2 text-xs sm:text-sm font-medium text-[#94A3B8]">
-                        Dükkanınızın tüm randevu, koltuk ve kasa kontrolü tek
-                        ekranda
-                      </p>
-                    </div>
-
-                    <ul className="my-7 space-y-3.5">
-                      {[
-                        "Sınırsız Randevu & Sınırsız Müşteri",
-                        "Çoklu Koltuk / Usta Ekleme & Özel Fiyatlar",
-                        "Kara Liste & IBAN Kapora Koruması Dahil",
-                        "7/24 Teknik Destek & 10 Dakikada Ücretsiz Kurulum",
-                        "Sıfır SMS Maliyeti — Sınırsız WhatsApp Randevu Fişi",
-                        "Dükkanınıza Özel QR Kod Afişi & Instagram Linki",
-                      ].map((item, idx) => (
-                        <li key={idx} className="flex items-center gap-3">
-                          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#10B981] text-[#050508] font-black text-xs">
-                            ✓
-                          </span>
-                          <span className="text-sm sm:text-base font-bold text-[#FFFFFF]">
-                            {item}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-
+                    {/* İkincil: WhatsApp Yeşili — WhatsApp'tan Hemen Bilgi Al */}
                     <a
-                      href={FOUNDER_WHATSAPP_URL}
+                      href={GENERAL_WHATSAPP_URL}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="relative overflow-hidden group flex w-full items-center justify-center gap-2 rounded-2xl border border-emerald-300/60 bg-gradient-to-r from-emerald-500 via-emerald-400 to-teal-400 py-4 px-5 text-center text-sm sm:text-base font-black text-[#04130c] shadow-lg shadow-emerald-500/25 transition-all duration-300 hover:scale-105 active:scale-95"
+                      className="inline-flex items-center justify-center gap-2.5 rounded-xl bg-[#22C55E] px-6 py-3.5 sm:px-7 sm:py-4 text-sm sm:text-base font-bold text-[#052E16] shadow-[0_8px_30px_rgba(34,197,94,0.18)] transition-all hover:bg-[#16A34A] hover:text-white active:scale-[0.99]"
                     >
-                      <span className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/40 to-transparent animate-shimmer pointer-events-none" />
-                      <span className="relative z-10">
-                        🚀 Şimdi 7 Gün Ücretsiz Deneyin — Kredi Kartı Gerekmez
-                      </span>
+                      <WhatsAppIcon className="h-5 w-5 shrink-0" />
+                      <span>WhatsApp&apos;tan Hemen Bilgi Al</span>
                     </a>
-
-                    <p className="mt-3 text-center text-[11px] font-medium text-[#94A3B8]">
-                      Memnun kalmazsanız hiçbir taahhüt olmadan istediğiniz an
-                      bırakabilirsiniz.
-                    </p>
                   </div>
 
-                  {/* NEDEN SMS ÜCRETİ YOK? KUTUSU */}
-                  <div className={`rounded-3xl p-6 sm:p-8 ${CARD_BASE_CLASS}`}>
-                    <div className="flex flex-col sm:flex-row sm:items-start gap-4">
-                      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-emerald-500/35 bg-emerald-500/15 text-[#10B981]">
-                        <CreditCard className="h-6 w-6" />
+                  {/* 3 Güven Maddesi */}
+                  <div className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-2.5 text-xs sm:text-sm text-[#A1A1AA]">
+                    <span className="inline-flex items-center gap-2">
+                      <ShieldCheck className="h-4 w-4 text-[#D4AF37] shrink-0" />
+                      <span>Kurulum Desteği Dahil</span>
+                    </span>
+                    <span className="inline-flex items-center gap-2">
+                      <Check className="h-4 w-4 text-[#D4AF37] shrink-0" />
+                      <span>Taahhüt Yok</span>
+                    </span>
+                    <span className="inline-flex items-center gap-2">
+                      <Smartphone className="h-4 w-4 text-[#D4AF37] shrink-0" />
+                      <span>Mobil &amp; Bilgisayar Uyumlu</span>
+                    </span>
+                  </div>
+                </div>
+
+                {/* Sağ Kolon: Gerçekçi Telefon + WhatsApp Otomasyon Mockup Kartı */}
+                <div className="lg:col-span-5">
+                  <div className="relative mx-auto max-w-[420px]">
+                    {/* Hafif Altın Arka Işık */}
+                    <div
+                      aria-hidden="true"
+                      className="absolute -inset-3 rounded-[32px] bg-gradient-to-tr from-[#D4AF37]/15 via-transparent to-[#22C55E]/10 blur-2xl"
+                    />
+
+                    {/* Telefon Çerçevesi */}
+                    <div className="relative rounded-[30px] border border-white/[0.1] bg-[#121216]/95 p-4 sm:p-5 shadow-2xl backdrop-blur-xl">
+                      {/* Üst Durum Çubuğu */}
+                      <div className="flex items-center justify-between pb-3.5 border-b border-white/[0.08]">
+                        <div className="flex items-center gap-2">
+                          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-xs font-bold text-[#EAB308]">
+                            SH
+                          </span>
+                          <div>
+                            <p className="text-xs font-semibold text-[#FAFAFA]">
+                              Salon Harun Erkek Kuaförü
+                            </p>
+                            <p className="text-[11px] text-[#A1A1AA]">
+                              viprandevusistemi.com.tr/s/salon-harun
+                            </p>
+                          </div>
+                        </div>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#22C55E]/15 border border-[#22C55E]/30 px-2 py-0.5 text-[10px] font-semibold text-[#22C55E]">
+                          <span className="h-1.5 w-1.5 rounded-full bg-[#22C55E]" />
+                          7/24 Açık
+                        </span>
                       </div>
-                      <div className="space-y-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="text-lg sm:text-xl font-black text-[#FFFFFF]">
-                            💬 Neden SMS Ücreti Yok?
-                          </h3>
-                          <span className="rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-bold text-[#10B981]">
-                            %100 Tasarruf
+
+                      {/* Randevu Önizleme Kartı */}
+                      <div className="mt-4 rounded-2xl border border-white/[0.08] bg-[#18181B] p-3.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-medium uppercase tracking-wider text-[#A1A1AA]">
+                            Yeni Online Randevu
+                          </span>
+                          <span className="rounded-md bg-[#D4AF37]/15 px-2 py-0.5 text-[11px] font-semibold text-[#EAB308]">
+                            Onaylandı
                           </span>
                         </div>
-                        <p className="text-xs sm:text-sm text-[#94A3B8] leading-relaxed">
-                          Diğer randevu yazılımları her randevu onayı ve
-                          hatırlatma için sizden ayrı ayrı SMS kontör ücreti
-                          keser. Bizim sistemimiz doğrudan{" "}
-                          <strong className="text-[#FBBF24]">
-                            Akıllı WhatsApp Randevu Fişi
-                          </strong>{" "}
-                          teknolojisiyle çalışır. Müşteriniz randevusunu aldığı
-                          anda doğrulama kodlu, saatli ve fiyatlı fişi kendi
-                          WhatsApp hattınız üzerinden ücretsiz iletilir; ayda
-                          binlerce randevu alsanız bile tek kuruş ek mesaj
-                          faturası ödemezsiniz.
+
+                        <div className="mt-2.5 flex items-baseline justify-between gap-2">
+                          <p className="text-sm font-bold text-[#FAFAFA]">
+                            Burak Kaya
+                          </p>
+                          <p className="text-xs font-semibold text-[#D4AF37]">
+                            450 TL • 45 dk
+                          </p>
+                        </div>
+
+                        <p className="mt-1 text-xs text-[#A1A1AA]">
+                          Saç &amp; Sakal Tasarımı • Harun Usta
+                        </p>
+
+                        <div className="mt-3 flex items-center justify-between rounded-xl bg-[#09090B]/80 border border-white/[0.06] px-3 py-2 text-xs">
+                          <span className="inline-flex items-center gap-1.5 text-[#FAFAFA] font-medium">
+                            <CalendarCheck2 className="h-3.5 w-3.5 text-[#D4AF37]" />
+                            Perşembe, 14:30
+                          </span>
+                          <span className="text-[11px] text-[#A1A1AA]">
+                            Instagram Linki
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Gelen Otomatik WhatsApp Bildirimi Önizlemesi */}
+                      <div className="mt-3.5 rounded-2xl border border-[#22C55E]/30 bg-[#0F1F15]/90 p-3.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#22C55E] text-[#052E16]">
+                              <WhatsAppIcon className="h-3.5 w-3.5" />
+                            </span>
+                            <span className="text-xs font-semibold text-[#FAFAFA]">
+                              Otomatik WhatsApp Mesajı
+                            </span>
+                          </div>
+                          <span className="text-[10px] font-medium text-[#22C55E]">
+                            Şimdi iletildi ✓✓
+                          </span>
+                        </div>
+
+                        <div className="mt-2.5 rounded-xl bg-[#09090B]/70 border border-white/[0.06] p-3 text-xs leading-relaxed text-[#E4E4E7]">
+                          <p>
+                            Merhaba{" "}
+                            <strong className="text-[#FAFAFA]">Burak Bey</strong>
+                            ,{" "}
+                            <strong className="text-[#FAFAFA]">
+                              Perşembe 14:30
+                            </strong>{" "}
+                            randevunuz onaylandı.
+                          </p>
+                          <p className="mt-1.5 text-[#A1A1AA]">
+                            Randevunuza 2 saat kala hatırlatma göndereceğiz.
+                            Gelemeyecekseniz tek tıkla iptal edebilirsiniz:
+                          </p>
+                          <p className="mt-1 text-[11px] font-medium text-[#22C55E] underline decoration-[#22C55E]/50">
+                            viprandevusistemi.com.tr/iptal/k8x3m9
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Alt Özet Çubuğu */}
+                      <div className="mt-3.5 flex items-center justify-between px-1 text-[11px] text-[#A1A1AA]">
+                        <span>Bugünkü Doluluk: %92</span>
+                        <span className="text-[#22C55E] font-medium">
+                          Otomasyon Aktif
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* ================================================================= */}
+          {/* 3. NEDEN BU SİSTEM? (SORUN -> ÇÖZÜM BÖLÜMÜ)                       */}
+          {/* ================================================================= */}
+          <section className="border-t border-white/[0.08] py-16 sm:py-24">
+            <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+              <div className="mx-auto max-w-2xl text-center">
+                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#D4AF37]">
+                  Neden Bu Sistem?
+                </p>
+                <h2 className="mt-3 text-2xl sm:text-4xl font-bold tracking-tight text-[#FAFAFA]">
+                  Dükkandaki 3 Büyük Soruna Net Çözüm
+                </h2>
+                <p className="mt-3 text-sm sm:text-base text-[#A1A1AA]">
+                  Her gün vaktinizi ve cironuzu alan karmaşayı ortadan kaldırın,
+                  sadece işinize odaklanın.
+                </p>
+              </div>
+
+              <div className="mt-12 grid grid-cols-1 gap-6 md:grid-cols-3">
+                {PAIN_POINTS.map((item, idx) => {
+                  const Icon = item.icon;
+                  return (
+                    <div
+                      key={idx}
+                      className="flex flex-col rounded-2xl border border-white/[0.08] bg-[#121216] p-6 sm:p-7 transition-colors hover:border-[#D4AF37]/35"
+                    >
+                      <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/[0.08] bg-[#18181B] text-[#D4AF37]">
+                        <Icon className="h-5 w-5" />
+                      </div>
+
+                      {/* Sorun */}
+                      <div className="mt-5">
+                        <span className="inline-block text-[11px] font-semibold uppercase tracking-wider text-rose-400/90">
+                          Sorun
+                        </span>
+                        <p className="mt-1 text-base font-semibold text-[#FAFAFA]">
+                          &ldquo;{item.problem}&rdquo;
+                        </p>
+                      </div>
+
+                      <div className="my-4 h-px w-full bg-white/[0.06]" />
+
+                      {/* Çözüm */}
+                      <div className="flex-1">
+                        <span className="inline-block text-[11px] font-semibold uppercase tracking-wider text-[#22C55E]">
+                          Çözüm
+                        </span>
+                        <h3 className="mt-1 text-base font-bold text-[#FAFAFA]">
+                          {item.solutionTitle}
+                        </h3>
+                        <p className="mt-2 text-sm leading-relaxed text-[#A1A1AA]">
+                          {item.solutionDesc}
                         </p>
                       </div>
                     </div>
-                  </div>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
 
-                  {/* SIKÇA SORULAN SORULAR (ACCORDION) */}
-                  <div className="space-y-4">
-                    <div className="text-center mb-6">
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F59E0B]/30 bg-[#F59E0B]/10 px-3.5 py-1 text-xs font-bold uppercase tracking-wider text-[#FBBF24]">
-                        <ShieldCheck className="h-3.5 w-3.5 text-[#F59E0B]" />
-                        <span>Merak Edilenler</span>
+          {/* ================================================================= */}
+          {/* 4A. WHATSAPP OTOMASYONU VURGU BÖLÜMÜ                              */}
+          {/* ================================================================= */}
+          <section
+            id="whatsapp-otomasyon"
+            className="scroll-mt-24 border-t border-white/[0.08] bg-[#121216]/60 py-16 sm:py-24"
+          >
+            <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+              <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
+                <div className="lg:col-span-6">
+                  <div className="inline-flex items-center gap-2 rounded-full border border-[#22C55E]/30 bg-[#22C55E]/10 px-3 py-1 text-xs font-semibold text-[#22C55E]">
+                    <WhatsAppIcon className="h-3.5 w-3.5" />
+                    <span>WhatsApp Otomasyonu</span>
+                  </div>
+                  <h2 className="mt-4 text-2xl sm:text-4xl font-bold tracking-tight text-[#FAFAFA]">
+                    Siz Tıraş Yaparken WhatsApp Asistanınız Müşterileri
+                    Karşılasın
+                  </h2>
+                  <p className="mt-4 text-sm sm:text-base leading-relaxed text-[#A1A1AA]">
+                    Yeni hat almanıza veya pahalı SMS kontör paketleri ödemenize
+                    gerek yok. Kendi dükkan WhatsApp numaranızı QR kodla 10
+                    saniyede bağlayın; onay, hatırlatma ve akıllı yanıtlar
+                    otomatik çalışsın.
+                  </p>
+
+                  <ul className="mt-6 space-y-3.5">
+                    {[
+                      {
+                        title: "Anında Onay & Tek Tıkla İptal Linki",
+                        desc: "Müşteri randevu aldığı saniye gün, saat ve iptal bağlantısı WhatsApp'tan gider.",
+                      },
+                      {
+                        title: "Randevu Öncesi Otomatik Hatırlatma",
+                        desc: "Unutup gelmeyen müşterileri bitirir; iptal olursa koltuk hemen boşa çıkar.",
+                      },
+                      {
+                        title: '"Randevu, Fiyat, Konum" Akıllı Yanıtı',
+                        desc: "Müşteri WhatsApp'tan yazdığında randevu sayfanızın linki otomatik iletilir.",
+                      },
+                    ].map((item, i) => (
+                      <li key={i} className="flex items-start gap-3">
+                        <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#22C55E]/15 text-[#22C55E]">
+                          <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+                        </span>
+                        <div>
+                          <p className="text-sm font-semibold text-[#FAFAFA]">
+                            {item.title}
+                          </p>
+                          <p className="text-xs sm:text-sm text-[#A1A1AA]">
+                            {item.desc}
+                          </p>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                {/* Sağ: WhatsApp Akıllı Yanıt Sohbet Önizlemesi */}
+                <div className="lg:col-span-6">
+                  <div className="rounded-2xl border border-white/[0.08] bg-[#18181B] p-5 sm:p-6">
+                    <div className="flex items-center justify-between border-b border-white/[0.08] pb-4">
+                      <div className="flex items-center gap-3">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#22C55E]/15 border border-[#22C55E]/30 text-[#22C55E]">
+                          <QrCode className="h-5 w-5" />
+                        </div>
+                        <div>
+                          <p className="text-sm font-bold text-[#FAFAFA]">
+                            Kendi Dükkan Numaranızla Çalışır
+                          </p>
+                          <p className="text-xs text-[#A1A1AA]">
+                            QR Kod Bağlantısı • SMS Ücreti Yok
+                          </p>
+                        </div>
+                      </div>
+                      <span className="rounded-full bg-[#22C55E]/15 px-2.5 py-1 text-[11px] font-semibold text-[#22C55E]">
+                        Aktif
                       </span>
-                      <h2 className="mt-3 text-2xl sm:text-3xl font-black text-[#FFFFFF]">
-                        Sıkça Sorulan{" "}
-                        <span className={GOLD_GRADIENT_TEXT}>Sorular</span>
-                      </h2>
                     </div>
 
-                    <div className="space-y-3">
-                      {FAQ_ITEMS.map((faq, idx) => {
-                        const isOpen = openFaqIndex === idx;
-                        return (
-                          <div
-                            key={idx}
-                            className={`rounded-2xl ${CARD_BASE_CLASS} ${
-                              isOpen ? "border-[#F59E0B]/60 shadow-[0_0_25px_rgba(245,158,11,0.2)]" : ""
-                            }`}
-                          >
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setOpenFaqIndex(isOpen ? null : idx)
-                              }
-                              className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left cursor-pointer"
-                            >
-                              <span className="text-sm sm:text-base font-black text-[#FFFFFF]">
-                                {faq.question}
-                              </span>
-                              <ChevronDown
-                                className={`h-5 w-5 shrink-0 text-[#F59E0B] transition-transform duration-200 ${
-                                  isOpen ? "rotate-180" : ""
-                                }`}
-                              />
-                            </button>
+                    <div className="mt-5 space-y-3.5">
+                      {/* Müşteri Mesajı */}
+                      <div className="flex justify-start">
+                        <div className="max-w-[82%] rounded-2xl rounded-tl-sm border border-white/[0.06] bg-[#121216] px-4 py-2.5 text-xs sm:text-sm text-[#FAFAFA]">
+                          <p>
+                            Selam usta, bugün akşama doğru randevu boşluğu var
+                            mı? Fiyatlar ne kadar?
+                          </p>
+                          <span className="mt-1 block text-right text-[10px] text-[#A1A1AA]">
+                            13:42
+                          </span>
+                        </div>
+                      </div>
 
-                            <AnimatePresence initial={false}>
-                              {isOpen && (
-                                <motion.div
-                                  initial={{ height: 0, opacity: 0 }}
-                                  animate={{ height: "auto", opacity: 1 }}
-                                  exit={{ height: 0, opacity: 0 }}
-                                  transition={{ duration: 0.22 }}
-                                  className="overflow-hidden"
-                                >
-                                  <div className="border-t border-white/[0.08] px-5 py-4 text-xs sm:text-sm font-medium leading-relaxed text-[#94A3B8]">
-                                    {faq.answer}
-                                  </div>
-                                </motion.div>
-                              )}
-                            </AnimatePresence>
+                      {/* Otomatik Yanıt */}
+                      <div className="flex justify-end">
+                        <div className="max-w-[88%] rounded-2xl rounded-tr-sm border border-[#22C55E]/25 bg-[#0F2418] px-4 py-3 text-xs sm:text-sm text-[#FAFAFA]">
+                          <div className="mb-1 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#22C55E]">
+                            <Bot className="h-3 w-3" />
+                            <span>Otomatik Yanıt • 1 Saniyede</span>
                           </div>
-                        );
-                      })}
+                          <p className="leading-relaxed text-[#E4E4E7]">
+                            Merhaba! Güncel boş saatlerimizi ve fiyat
+                            listemizi aşağıdaki linkten görebilir, 10 saniyede
+                            randevunuzu oluşturabilirsiniz:
+                          </p>
+                          <p className="mt-1.5 font-semibold text-[#22C55E] underline decoration-[#22C55E]/50">
+                            https://viprandevusistemi.com.tr/s/salonunuz
+                          </p>
+                          <span className="mt-1 block text-right text-[10px] text-[#22C55E]/80">
+                            13:42 ✓✓
+                          </span>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-
-                  {/* ALT GEÇİŞ ÇUBUĞU */}
-                  <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-                    <button
-                      type="button"
-                      onClick={() => switchView("home")}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] hover:bg-white/[0.08] px-4 py-2.5 text-xs font-bold text-[#94A3B8] hover:text-[#FFFFFF] transition cursor-pointer"
-                    >
-                      <Home className="h-3.5 w-3.5 text-[#F59E0B]" />
-                      <span>Ana Vitrin</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => switchView("features")}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] hover:bg-white/[0.08] px-4 py-2.5 text-xs font-bold text-[#94A3B8] hover:text-[#FFFFFF] transition cursor-pointer"
-                    >
-                      <Sparkles className="h-3.5 w-3.5 text-[#F59E0B]" />
-                      <span>Canlı Özellikler</span>
-                    </button>
                   </div>
                 </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+              </div>
+            </div>
+          </section>
+
+          {/* ================================================================= */}
+          {/* 4B. DETAYLI ÖZELLİKLER BÖLÜMÜ                                     */}
+          {/* ================================================================= */}
+          <section
+            id="ozellikler"
+            className="scroll-mt-24 border-t border-white/[0.08] py-16 sm:py-24"
+          >
+            <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+              <div className="mx-auto max-w-2xl text-center">
+                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#D4AF37]">
+                  Özellikler
+                </p>
+                <h2 className="mt-3 text-2xl sm:text-4xl font-bold tracking-tight text-[#FAFAFA]">
+                  Bir Berber Salonunun İhtiyacı Olan Her Şey
+                </h2>
+                <p className="mt-3 text-sm sm:text-base text-[#A1A1AA]">
+                  Karmaşık ekranlar yok. Esnafın günlük iş akışına göre
+                  sadeleştirilmiş, hızlı ve güvenilir araçlar.
+                </p>
+              </div>
+
+              <div className="mt-12 grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+                {FEATURES.map((feat, idx) => {
+                  const Icon = feat.icon;
+                  return (
+                    <div
+                      key={idx}
+                      className="group rounded-2xl border border-white/[0.08] bg-[#121216] p-6 transition-all duration-200 hover:border-[#D4AF37]/40 hover:bg-[#15151A]"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#D4AF37]/25 bg-[#D4AF37]/[0.08] text-[#D4AF37]">
+                          <Icon className="h-5 w-5" />
+                        </div>
+                        {feat.badge && (
+                          <span className="rounded-full border border-[#22C55E]/30 bg-[#22C55E]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#22C55E]">
+                            {feat.badge}
+                          </span>
+                        )}
+                      </div>
+
+                      <h3 className="mt-5 text-base sm:text-lg font-bold text-[#FAFAFA]">
+                        {feat.title}
+                      </h3>
+                      <p className="mt-2 text-sm leading-relaxed text-[#A1A1AA]">
+                        {feat.description}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+
+          {/* ================================================================= */}
+          {/* 5. FİYATLANDIRMA BÖLÜMÜ (ŞEFFAF VE KARŞILAŞTIRMALI 2 PAKET)       */}
+          {/* ================================================================= */}
+          <section
+            id="fiyatlandirma"
+            className="scroll-mt-24 border-t border-white/[0.08] bg-[#121216]/50 py-16 sm:py-24"
+          >
+            <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
+              <div className="mx-auto max-w-2xl text-center">
+                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#D4AF37]">
+                  Şeffaf Fiyatlandırma
+                </p>
+                <h2 className="mt-3 text-2xl sm:text-4xl font-bold tracking-tight text-[#FAFAFA]">
+                  İhtiyacınıza Göre Net 2 Paket
+                </h2>
+                <p className="mt-3 text-sm sm:text-base text-[#A1A1AA]">
+                  Gizli ücret yok, SMS paketi sürprizi yok, kurulum desteği
+                  dahil. İstediğiniz zaman taahhütsüz iptal edebilirsiniz.
+                </p>
+              </div>
+
+              <div className="mt-12 grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-stretch">
+                {/* PAKET 1: STANDART PAKET */}
+                <div className="flex flex-col rounded-2xl border border-white/[0.08] bg-[#121216] p-6 sm:p-8">
+                  <div>
+                    <h3 className="text-xl font-bold text-[#FAFAFA]">
+                      Standart Paket
+                    </h3>
+                    <p className="mt-1.5 text-sm text-[#A1A1AA]">
+                      Online randevu düzenine geçmek isteyen işletmeler için
+                    </p>
+
+                    <div className="mt-6 flex items-baseline gap-1.5 border-b border-white/[0.08] pb-6">
+                      <span className="text-4xl sm:text-5xl font-extrabold tracking-tight text-[#FAFAFA]">
+                        400 TL
+                      </span>
+                      <span className="text-sm font-medium text-[#A1A1AA]">
+                        / ay
+                      </span>
+                    </div>
+                  </div>
+
+                  <ul className="mt-6 flex-1 space-y-3.5 text-sm">
+                    {STANDARD_INCLUDED.map((item, idx) => (
+                      <li key={idx} className="flex items-start gap-3">
+                        <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/[0.08] text-[#FAFAFA]">
+                          <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+                        </span>
+                        <span className="text-[#E4E4E7]">{item}</span>
+                      </li>
+                    ))}
+
+                    {STANDARD_EXCLUDED.map((item, idx) => (
+                      <li
+                        key={`ex-${idx}`}
+                        className="flex items-start gap-3 opacity-55"
+                      >
+                        <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/[0.04] text-[#A1A1AA]">
+                          <X className="h-3.5 w-3.5 stroke-[2.5]" />
+                        </span>
+                        <span className="text-[#A1A1AA]">{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+
+                  <div className="mt-8 pt-2">
+                    <a
+                      href={STANDARD_PACKAGE_WHATSAPP_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/[0.15] bg-[#18181B] px-5 py-3.5 text-sm font-bold text-[#FAFAFA] transition-colors hover:border-[#22C55E]/60 hover:bg-[#22C55E] hover:text-[#052E16]"
+                    >
+                      <WhatsAppIcon className="h-4 w-4 shrink-0" />
+                      <span>Standart Paket İçin Yazın</span>
+                    </a>
+                  </div>
+                </div>
+
+                {/* PAKET 2: VIP OTOMASYON PAKETİ (ÖNE ÇIKAN - ALTIN ÇERÇEVE) */}
+                <div className="relative flex flex-col rounded-2xl border-2 border-[#D4AF37] bg-[#18181B] p-6 sm:p-8 shadow-[0_0_50px_-12px_rgba(212,175,55,0.28)]">
+                  {/* Üst Rozet */}
+                  <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-gradient-to-r from-[#D4AF37] to-[#EAB308] px-4 py-1 text-xs font-extrabold tracking-wide text-[#09090B] shadow-md">
+                    En Çok Tercih Edilen • Lansman Fiyatı
+                  </div>
+
+                  <div className="pt-2">
+                    <h3 className="text-xl font-bold text-[#FAFAFA]">
+                      VIP Otomasyon Paketi
+                    </h3>
+                    <p className="mt-1.5 text-sm text-[#A1A1AA]">
+                      WhatsApp otomasyonu ile sıfır uğraş, maksimum doluluk
+                    </p>
+
+                    <div className="mt-6 flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-white/[0.1] pb-6">
+                      <span className="text-lg sm:text-xl font-semibold text-[#A1A1AA] line-through decoration-rose-400/80">
+                        1.000 TL
+                      </span>
+                      <div className="flex items-baseline gap-1.5">
+                        <span className="text-4xl sm:text-5xl font-extrabold tracking-tight text-[#EAB308]">
+                          750 TL
+                        </span>
+                        <span className="text-sm font-medium text-[#A1A1AA]">
+                          / ay
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <ul className="mt-6 flex-1 space-y-3.5 text-sm">
+                    {VIP_INCLUDED.map((item, idx) => (
+                      <li key={idx} className="flex items-start gap-3">
+                        <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#22C55E]/20 text-[#22C55E]">
+                          <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+                        </span>
+                        <div>
+                          <span
+                            className={
+                              item.bold
+                                ? "font-semibold text-[#FAFAFA]"
+                                : "text-[#E4E4E7]"
+                            }
+                          >
+                            {item.text}
+                          </span>
+                          {item.detail && (
+                            <span className="block text-xs text-[#A1A1AA] mt-0.5">
+                              {item.detail}
+                            </span>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+
+                  <div className="mt-8 pt-2">
+                    <a
+                      href={VIP_PACKAGE_WHATSAPP_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#22C55E] px-5 py-3.5 text-sm sm:text-base font-bold text-[#052E16] shadow-[0_8px_28px_rgba(34,197,94,0.25)] transition-colors hover:bg-[#16A34A] hover:text-white"
+                    >
+                      <WhatsAppIcon className="h-4 w-4 shrink-0" />
+                      <span>VIP Paket İçin Hemen Başla</span>
+                    </a>
+                    <p className="mt-2.5 text-center text-xs text-[#A1A1AA]">
+                      Kurulum ücretsiz • Taahhüt yok • Aynı gün aktif
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* ================================================================= */}
+          {/* 6. 3 ADIMDA NASIL BAŞLARSINIZ?                                    */}
+          {/* ================================================================= */}
+          <section className="border-t border-white/[0.08] py-16 sm:py-24">
+            <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+              <div className="mx-auto max-w-2xl text-center">
+                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#D4AF37]">
+                  Hızlı Kurulum
+                </p>
+                <h2 className="mt-3 text-2xl sm:text-4xl font-bold tracking-tight text-[#FAFAFA]">
+                  3 Adımda Nasıl Başlarsınız?
+                </h2>
+                <p className="mt-3 text-sm sm:text-base text-[#A1A1AA]">
+                  Teknik işlerle uğraşmanıza gerek yok. Aynı gün içinde
+                  dükkanınızı dijital randevu sistemine geçiriyoruz.
+                </p>
+              </div>
+
+              <div className="mt-12 grid grid-cols-1 gap-6 md:grid-cols-3">
+                {ONBOARDING_STEPS.map((step) => (
+                  <div
+                    key={step.number}
+                    className="relative rounded-2xl border border-white/[0.08] bg-[#121216] p-6 sm:p-7"
+                  >
+                    <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#D4AF37]/35 bg-[#D4AF37]/10 text-sm font-extrabold text-[#EAB308]">
+                      {step.number}
+                    </span>
+                    <h3 className="mt-5 text-lg font-bold text-[#FAFAFA]">
+                      {step.title}
+                    </h3>
+                    <p className="mt-2 text-sm leading-relaxed text-[#A1A1AA]">
+                      {step.description}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </section>
+
+          {/* ================================================================= */}
+          {/* 7. SIKÇA SORULAN SORULAR (ACCORDION)                              */}
+          {/* ================================================================= */}
+          <section
+            id="sss"
+            className="scroll-mt-24 border-t border-white/[0.08] bg-[#121216]/50 py-16 sm:py-24"
+          >
+            <div className="mx-auto max-w-3xl px-4 sm:px-6 lg:px-8">
+              <div className="text-center">
+                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#D4AF37]">
+                  Merak Edilenler
+                </p>
+                <h2 className="mt-3 text-2xl sm:text-4xl font-bold tracking-tight text-[#FAFAFA]">
+                  Sıkça Sorulan Sorular
+                </h2>
+                <p className="mt-3 text-sm sm:text-base text-[#A1A1AA]">
+                  Aklınıza takılan her şeyi şeffaf şekilde yanıtladık.
+                </p>
+              </div>
+
+              <div className="mt-10 space-y-3">
+                {FAQ_ITEMS.map((faq, idx) => {
+                  const isOpen = openFaqIndex === idx;
+                  return (
+                    <div
+                      key={idx}
+                      className={`rounded-2xl border transition-colors ${
+                        isOpen
+                          ? "border-[#D4AF37]/45 bg-[#18181B]"
+                          : "border-white/[0.08] bg-[#121216] hover:border-white/[0.15]"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setOpenFaqIndex(isOpen ? null : idx)}
+                        aria-expanded={isOpen}
+                        className="flex w-full items-center justify-between gap-4 px-5 py-4 sm:px-6 sm:py-5 text-left cursor-pointer"
+                      >
+                        <span className="text-sm sm:text-base font-semibold text-[#FAFAFA]">
+                          {faq.question}
+                        </span>
+                        <ChevronDown
+                          className={`h-5 w-5 shrink-0 text-[#D4AF37] transition-transform duration-200 ${
+                            isOpen ? "rotate-180" : ""
+                          }`}
+                        />
+                      </button>
+
+                      {isOpen && (
+                        <div className="border-t border-white/[0.08] px-5 py-4 sm:px-6 text-sm leading-relaxed text-[#A1A1AA]">
+                          {faq.answer}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+
+          {/* ================================================================= */}
+          {/* 8. ALT CTA BANNER                                                 */}
+          {/* ================================================================= */}
+          <section className="border-t border-white/[0.08] py-16 sm:py-24">
+            <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
+              <div className="relative overflow-hidden rounded-3xl border border-[#D4AF37]/30 bg-gradient-to-b from-[#18181B] to-[#121216] p-8 sm:p-12 text-center">
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -top-24 left-1/2 h-48 w-96 -translate-x-1/2 rounded-full bg-[#D4AF37]/15 blur-[80px]"
+                />
+
+                <div className="relative z-10 mx-auto max-w-2xl">
+                  <div className="inline-flex items-center gap-2 rounded-full border border-[#D4AF37]/30 bg-[#D4AF37]/10 px-3.5 py-1 text-xs font-semibold text-[#EAB308]">
+                    <Clock className="h-3.5 w-3.5" />
+                    <span>Aynı Gün Kurulum &amp; Destek</span>
+                  </div>
+
+                  <h2 className="mt-4 text-2xl sm:text-4xl font-extrabold tracking-tight text-[#FAFAFA]">
+                    Dükkanınızı Dijitale Taşımaya Hazır mısınız?
+                  </h2>
+                  <p className="mt-3 text-sm sm:text-base text-[#A1A1AA]">
+                    Canlı demoyu hemen inceleyin veya WhatsApp&apos;tan yazın,
+                    işletmeniz için 10 dakikada özel kurulumunuzu başlatalım.
+                  </p>
+
+                  <div className="mt-8 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3.5">
+                    <button
+                      type="button"
+                      onClick={onOpenLiveDemo}
+                      className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#EAB308] px-6 py-3.5 text-sm sm:text-base font-bold text-[#09090B] transition-all hover:brightness-110 cursor-pointer"
+                    >
+                      <span>Canlı Demoyu İncele</span>
+                      <ExternalLink className="h-4 w-4 shrink-0" />
+                    </button>
+
+                    <a
+                      href={GENERAL_WHATSAPP_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-2.5 rounded-xl bg-[#22C55E] px-6 py-3.5 text-sm sm:text-base font-bold text-[#052E16] transition-colors hover:bg-[#16A34A] hover:text-white"
+                    >
+                      <WhatsAppIcon className="h-5 w-5 shrink-0" />
+                      <span>WhatsApp&apos;tan Hemen Bilgi Al</span>
+                    </a>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
         </main>
 
-        {/* ALT FOOTER (BERBER GİRİŞİ YOK) */}
-        <footer className="border-t border-white/[0.08] bg-[#050508]/95 backdrop-blur-2xl py-8 px-4 sm:px-6 pb-24 sm:pb-10">
-          <div className="mx-auto max-w-6xl flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left">
-            <button
-              type="button"
-              onClick={() => switchView("home")}
-              className="flex items-center gap-2.5 cursor-pointer"
-            >
+        {/* ================================================================= */}
+        {/* FOOTER                                                            */}
+        {/* ================================================================= */}
+        <footer className="border-t border-white/[0.08] bg-[#09090B] py-10 pb-24">
+          <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-6 px-4 sm:flex-row sm:px-6 lg:px-8">
+            <div className="flex items-center gap-2.5">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/icon-192.png?v=2"
                 alt="VIP Randevu Sistemi"
-                className="h-8 w-8 rounded-lg border border-[#F59E0B]/40 object-cover"
+                className="h-8 w-8 rounded-lg border border-[#D4AF37]/35 object-cover"
               />
-              <span
-                className={`text-sm font-black tracking-wider ${GOLD_GRADIENT_TEXT}`}
-              >
-                VIP RANDEVU SİSTEMİ
+              <span className="text-sm font-bold text-[#FAFAFA]">
+                VIP Randevu <span className="text-[#D4AF37]">Sistemi</span>
               </span>
-            </button>
-            <p className="text-xs text-[#94A3B8]">
-              © {new Date().getFullYear()} VIP Berber &amp; Kuaför Randevu
-              Sistemi. Tüm hakları saklıdır.
-            </p>
-            <div className="flex flex-wrap items-center justify-center gap-4 text-xs font-bold text-[#94A3B8]">
-              <button
-                type="button"
-                onClick={() => switchView("home")}
-                className="hover:text-[#FBBF24] transition cursor-pointer"
-              >
-                Ana Vitrin
-              </button>
-              <button
-                type="button"
-                onClick={() => switchView("features")}
-                className="hover:text-[#FBBF24] transition cursor-pointer"
-              >
-                Canlı Özellikler
-              </button>
-              <button
-                type="button"
-                onClick={() => switchView("pricing")}
-                className="hover:text-[#FBBF24] transition cursor-pointer"
-              >
-                VIP Paket &amp; S.S.S.
-              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-5 text-xs font-medium text-[#A1A1AA]">
+              {NAV_LINKS.map((link) => (
+                <a
+                  key={link.href}
+                  href={link.href}
+                  className="transition-colors hover:text-[#FAFAFA]"
+                >
+                  {link.label}
+                </a>
+              ))}
               <button
                 type="button"
                 onClick={onOpenLiveDemo}
-                className="text-[#FBBF24] hover:text-[#FFFFFF] transition cursor-pointer"
+                className="text-[#D4AF37] transition-colors hover:text-[#EAB308] cursor-pointer"
               >
                 Canlı Demo
               </button>
             </div>
+
+            <p className="text-xs text-[#A1A1AA]">
+              © {new Date().getFullYear()} VIP Randevu Sistemi. Tüm hakları
+              saklıdır.
+            </p>
           </div>
         </footer>
 
-        {/* SAĞ ALT KÖŞEDE SABİT YEŞİL WHATSAPP BALONU */}
+        {/* ================================================================= */}
+        {/* SABİT FLOATING WHATSAPP BUTONU (SAĞ ALT)                          */}
+        {/* ================================================================= */}
         <a
-          href={FOUNDER_WHATSAPP_URL}
+          href={GENERAL_WHATSAPP_URL}
           target="_blank"
           rel="noopener noreferrer"
-          className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-50 flex items-center gap-2.5 rounded-full border border-emerald-300/70 bg-gradient-to-r from-emerald-500 via-emerald-400 to-teal-400 px-4 py-3 sm:px-5 sm:py-3.5 text-xs sm:text-sm font-black text-[#04130c] shadow-xl shadow-emerald-500/30 transition-transform hover:scale-105 active:scale-95"
+          aria-label="WhatsApp'tan Bilgi Al"
+          className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-50 inline-flex items-center gap-2.5 rounded-full bg-[#22C55E] px-4 py-3 sm:px-5 sm:py-3.5 text-xs sm:text-sm font-bold text-[#052E16] shadow-[0_10px_30px_rgba(34,197,94,0.35)] transition-all hover:bg-[#16A34A] hover:text-white active:scale-95"
         >
-          <span className="relative flex h-2.5 w-2.5">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#04130c] opacity-70" />
-            <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[#04130c]" />
-          </span>
-          <MessageSquare className="h-4 w-4 sm:h-5 sm:w-5 fill-[#04130c] shrink-0" />
-          <span>💬 WhatsApp İletişim / Demo İste</span>
+          <WhatsAppIcon className="h-5 w-5 shrink-0" />
+          <span className="hidden sm:inline">WhatsApp&apos;tan Bilgi Al</span>
+          <span className="sm:hidden">WhatsApp</span>
         </a>
       </div>
     </div>
