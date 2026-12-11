@@ -587,11 +587,97 @@ export default function VipLandingPage({
 
   return (
     <div className="relative min-h-screen bg-[#0A0A0B] text-white antialiased selection:bg-[#D4AF37] selection:text-black overflow-x-clip">
-      {/* Sade, net arka plan ışığı (blur filtresi yok → telefonda keskin görünür) */}
+      {/* Sade, net arka plan ışığı + akışkan altın ipek dalgalar */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[900px] bg-[radial-gradient(ellipse_70%_55%_at_50%_0%,rgba(212,175,55,0.16),transparent_70%)]"
-      />
+        className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
+      >
+        <div className="absolute inset-x-0 top-0 h-[900px] bg-[radial-gradient(ellipse_70%_55%_at_50%_0%,rgba(212,175,55,0.16),transparent_70%)]" />
+
+        {/* Üst-Orta İnce Akan Altın İpek Dalgalar */}
+        <div className="absolute top-[10%] left-0 w-[200%] opacity-45 sm:opacity-65 animate-silk-wave-1">
+          <svg
+            viewBox="0 0 2400 220"
+            fill="none"
+            preserveAspectRatio="none"
+            className="h-[180px] sm:h-[220px] w-full"
+          >
+            <defs>
+              <linearGradient id="goldWave1" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#D4AF37" stopOpacity="0.06" />
+                <stop offset="25%" stopColor="#F3E8DC" stopOpacity="0.28" />
+                <stop offset="50%" stopColor="#D4AF37" stopOpacity="0.35" />
+                <stop offset="75%" stopColor="#F3E8DC" stopOpacity="0.28" />
+                <stop offset="100%" stopColor="#D4AF37" stopOpacity="0.06" />
+              </linearGradient>
+            </defs>
+            <path
+              d="M0 110 Q 300 40, 600 110 T 1200 110 Q 1500 40, 1800 110 T 2400 110"
+              stroke="url(#goldWave1)"
+              strokeWidth="1.25"
+            />
+            <path
+              d="M0 135 Q 300 72, 600 135 T 1200 135 Q 1500 72, 1800 135 T 2400 135"
+              stroke="url(#goldWave1)"
+              strokeWidth="0.75"
+              strokeOpacity="0.55"
+            />
+          </svg>
+        </div>
+
+        {/* Orta Bölüm Ters Yönlü İnce Şampanya Dalga */}
+        <div className="absolute top-[46%] left-0 w-[200%] opacity-45 animate-silk-wave-2">
+          <svg
+            viewBox="0 0 2400 220"
+            fill="none"
+            preserveAspectRatio="none"
+            className="h-[160px] sm:h-[200px] w-full"
+          >
+            <defs>
+              <linearGradient id="goldWave2" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#EAB308" stopOpacity="0.05" />
+                <stop offset="30%" stopColor="#D4AF37" stopOpacity="0.26" />
+                <stop offset="65%" stopColor="#F3E8DC" stopOpacity="0.22" />
+                <stop offset="100%" stopColor="#EAB308" stopOpacity="0.05" />
+              </linearGradient>
+            </defs>
+            <path
+              d="M0 110 Q 300 175, 600 110 T 1200 110 Q 1500 175, 1800 110 T 2400 110"
+              stroke="url(#goldWave2)"
+              strokeWidth="1.1"
+            />
+            <path
+              d="M0 90 Q 300 150, 600 90 T 1200 90 Q 1500 150, 1800 90 T 2400 90"
+              stroke="url(#goldWave2)"
+              strokeWidth="0.7"
+              strokeOpacity="0.5"
+            />
+          </svg>
+        </div>
+
+        {/* Alt Bölüm İnce Dalga */}
+        <div className="absolute bottom-[6%] left-0 w-[200%] opacity-40 animate-silk-wave-3">
+          <svg
+            viewBox="0 0 2400 200"
+            fill="none"
+            preserveAspectRatio="none"
+            className="h-[140px] sm:h-[180px] w-full"
+          >
+            <defs>
+              <linearGradient id="goldWave3" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#D4AF37" stopOpacity="0.04" />
+                <stop offset="50%" stopColor="#D4AF37" stopOpacity="0.24" />
+                <stop offset="100%" stopColor="#D4AF37" stopOpacity="0.04" />
+              </linearGradient>
+            </defs>
+            <path
+              d="M0 100 Q 300 45, 600 100 T 1200 100 Q 1500 45, 1800 100 T 2400 100"
+              stroke="url(#goldWave3)"
+              strokeWidth="1"
+            />
+          </svg>
+        </div>
+      </div>
 
       <div className="relative z-10 flex min-h-screen flex-col">
         {/* ============================================================= */}

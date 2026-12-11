@@ -146,17 +146,17 @@ textarea {
 }
 
 .animate-silk-wave-1 {
-  animation: silk-wave-flow 28s linear infinite;
+  animation: silk-wave-flow 14s linear infinite;
   will-change: transform;
 }
 
 .animate-silk-wave-2 {
-  animation: silk-wave-flow-reverse 38s linear infinite;
+  animation: silk-wave-flow-reverse 20s linear infinite;
   will-change: transform;
 }
 
 .animate-silk-wave-3 {
-  animation: silk-wave-flow 48s linear infinite;
+  animation: silk-wave-flow 26s linear infinite;
   will-change: transform;
 }
 
