@@ -35,6 +35,9 @@ import { checkCustomerBlockedForShop } from "@/lib/customers";
 import {
   getLiveDaysMetadata,
   getTurkeyNow,
+  resolveBarberActiveDays,
+  resolveBarberServices,
+  resolveBarberWorkingHours,
   toIsoDateString,
   toStrictIsoDate,
   Barber,
@@ -474,16 +477,21 @@ export default function CustomerBookingPage() {
     [selectedDay.isoDate, selectedDay.id]
   );
 
-  // KESİN ÇÖZÜM: Gün değiştirildiğinde (selectedDate değiştiğinde) önceki günün saat seçim state'ini temizle
+  // KESİN ÇÖZÜM: Gün veya usta değiştirildiğinde önceki seçimin saatini temizle
   useEffect(() => {
     setSelectedSlot(null);
     setFormError("");
-  }, [selectedDate]);
+  }, [selectedDate, selectedBarber?.id]);
 
   // Seçili personele / koltuğa ve seçili tarihe (selectedDate) özel günün slotları
   const currentDaySlots = useMemo(
     () => getSlotsForDay(selectedDate, selectedBarber?.id),
     [getSlotsForDay, selectedDate, selectedBarber?.id]
+  );
+
+  const availableServicesForBarber = useMemo(
+    () => resolveBarberServices(selectedBarber, services),
+    [selectedBarber, services]
   );
 
   // Seçili gün bugün mü?
@@ -494,10 +502,16 @@ export default function CustomerBookingPage() {
     );
   }, [selectedDay]);
 
-  const selectedServices = useMemo(
-    () => services.filter((s) => selectedServiceIds.includes(s.id)),
-    [services, selectedServiceIds]
-  );
+  const selectedServices = useMemo(() => {
+    const matched = availableServicesForBarber.filter((s) =>
+      selectedServiceIds.includes(s.id)
+    );
+    return matched.length > 0
+      ? matched
+      : availableServicesForBarber[0]
+      ? [availableServicesForBarber[0]]
+      : [];
+  }, [availableServicesForBarber, selectedServiceIds]);
 
   const totalPrice = useMemo(
     () =>
@@ -521,10 +535,11 @@ export default function CustomerBookingPage() {
     [currentDaySlots]
   );
 
-  // Seçilen süreye (örn: 45 dk, 60 dk) ve çalışma saatlerine göre gerçek alınabilir slotlar
+  // Seçilen süreye (örn: 45 dk, 60 dk) ve usta/dükkan çalışma saatlerine göre gerçek alınabilir slotlar
   const validAvailableSlots = useMemo(() => {
-    const closeM = shopSettings?.closeTime ? timeToMinutes(shopSettings.closeTime) : 21 * 60;
-    const step = 30;
+    const resolvedHours = resolveBarberWorkingHours(selectedBarber, shopSettings);
+    const closeM = timeToMinutes(resolvedHours.closeTime);
+    const step = Math.max(15, resolvedHours.slotInterval || 30);
     const slotCount = Math.ceil((Number(totalDuration) || 30) / step);
 
     return availableDaySlots.filter((slot) => {
@@ -552,7 +567,7 @@ export default function CustomerBookingPage() {
 
       return true;
     });
-  }, [availableDaySlots, isSelectedDayToday, isSlotPassedOrImminent, totalDuration, shopSettings?.closeTime, currentDaySlots]);
+  }, [availableDaySlots, isSelectedDayToday, isSlotPassedOrImminent, totalDuration, selectedBarber, shopSettings, currentDaySlots]);
 
   // Geçmiş bir saat seçilmişse seçimi temizle
   useEffect(() => {
@@ -573,10 +588,10 @@ export default function CustomerBookingPage() {
     }
   }, [isSelectedDayToday, validAvailableSlots.length, tomorrowMeta]);
 
-  const isSelectedDayClosed = useMemo(
-    () => shopSettings.closedDays.includes(selectedDay.dayOfWeek),
-    [shopSettings.closedDays, selectedDay.dayOfWeek]
-  );
+  const isSelectedDayClosed = useMemo(() => {
+    const activeDays = resolveBarberActiveDays(selectedBarber, shopSettings);
+    return !activeDays.includes(selectedDay.dayOfWeek);
+  }, [selectedBarber, shopSettings, selectedDay.dayOfWeek]);
 
 
   const blacklistRecord = useMemo(

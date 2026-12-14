@@ -90,6 +90,9 @@ import {
   getLiveDaysMetadata,
   getTurkeyNow,
   REMINDER_MINUTE_OPTIONS,
+  resolveBarberActiveDays,
+  resolveBarberServices,
+  resolveBarberWorkingHours,
   resolveDayMetadata,
   resolveShopBookingConfirmationTemplate,
   resolveShopReminderMinutes,
@@ -1246,9 +1249,20 @@ export default function AdminDashboardPage() {
     realBarbers.find((b) => b.id === quickBarberId) ||
     realBarbers[0] ||
     barbers[0];
-  const quickSelectedServices = services.filter((s) =>
-    quickServiceIds.includes(s.id)
+  const quickAvailableServicesForBarber = useMemo(
+    () => resolveBarberServices(quickSelectedBarber, services),
+    [quickSelectedBarber, services]
   );
+  const quickSelectedServices = useMemo(() => {
+    const matched = quickAvailableServicesForBarber.filter((s) =>
+      quickServiceIds.includes(s.id)
+    );
+    return matched.length > 0
+      ? matched
+      : quickAvailableServicesForBarber[0]
+      ? [quickAvailableServicesForBarber[0]]
+      : [];
+  }, [quickAvailableServicesForBarber, quickServiceIds]);
   const quickTotalPrice = quickSelectedServices.reduce(
     (sum, s) => sum + getServicePriceForBarber(s, quickSelectedBarber),
     0
@@ -1260,9 +1274,10 @@ export default function AdminDashboardPage() {
   const isQuickDayToday =
     Boolean(quickSelectedDay?.isToday) || strictQuickDayId === todayIsoStr;
   const isQuickOtherDaySelected = !isQuickDayToday;
-  const isQuickDayClosed = shopSettings.closedDays.includes(
-    quickSelectedDay.dayOfWeek
-  );
+  const isQuickDayClosed = !resolveBarberActiveDays(
+    quickSelectedBarber,
+    shopSettings
+  ).includes(quickSelectedDay.dayOfWeek);
 
   const quickAvailableSlots = useMemo(() => {
     if (isQuickDayClosed) return [];
@@ -1272,16 +1287,19 @@ export default function AdminDashboardPage() {
     );
     const rawSlots = allDaySlots.filter((slot) => slot.state === "available");
     const duration = Number(quickTotalDuration) || 30;
-    const slotCount = Math.ceil(duration / 30);
-    const closeM = shopSettings?.closeTime
-      ? timeToMinutes(shopSettings.closeTime)
-      : 21 * 60;
+    const resolvedHours = resolveBarberWorkingHours(
+      quickSelectedBarber,
+      shopSettings
+    );
+    const step = Math.max(15, resolvedHours.slotInterval || 30);
+    const slotCount = Math.ceil(duration / step);
+    const closeM = timeToMinutes(resolvedHours.closeTime);
 
     return rawSlots.filter((slot) => {
       const slotMinutes = timeToMinutes(slot.time);
       // 1. Bugün için geçmiş saatleri filtrele (30 dakikalık dilimin bitiş saatini baz al:
       // örn. 14:00 dilimi 14:29'a kadar açık kalır, saat 14:30 olduğunda geçmiş sayılır)
-      if (isQuickDayToday && slotMinutes + 30 <= nowMinutes) {
+      if (isQuickDayToday && slotMinutes + step <= nowMinutes) {
         return false;
       }
       // 2. Kapanış saatini aşıyor mu?
@@ -1291,7 +1309,7 @@ export default function AdminDashboardPage() {
       // 3. 45 dk / 60 dk / 75 dk vb. işlemlerde Math.ceil ile hesaplanan ardışık tüm slotların boş olduğunu doğrula
       if (slotCount > 1) {
         for (let i = 1; i < slotCount; i++) {
-          const nextTime = minutesToTime(slotMinutes + i * 30);
+          const nextTime = minutesToTime(slotMinutes + i * step);
           const nextSlot = allDaySlots.find((s) => s.time === nextTime);
           if (!nextSlot || nextSlot.state !== "available") {
             return false;
@@ -1303,12 +1321,12 @@ export default function AdminDashboardPage() {
   }, [
     getSlotsForDay,
     strictQuickDayId,
-    quickSelectedBarber?.id,
+    quickSelectedBarber,
     isQuickDayToday,
     isQuickDayClosed,
     nowMinutes,
     quickTotalDuration,
-    shopSettings?.closeTime,
+    shopSettings,
   ]);
 
   // Hızlı ekle sekmesinde saat varsayılan olarak şu anki saate göre en yakın uygun saat seçili gelsin
@@ -1760,9 +1778,12 @@ export default function AdminDashboardPage() {
         const isBusy = parsedApts.some(({ apt, startM, endM }) => {
           const isCovered = slotM < endM && slotM + slotInterval > startM;
           if (!isCovered) return false;
-          if (apt.barberId === "all" || apt.isBlockedSlot) return true;
+          if (apt.barberId === "all") return true;
+          if (apt.isBlockedSlot) {
+            return !apt.barberId || apt.barberId === barber.id;
+          }
           if (apt.barberId === barber.id) return true;
-          if (apt.barberName && apt.barberName.toLowerCase().includes(barber.name.toLowerCase())) return true;
+          if (!apt.barberId && apt.barberName && apt.barberName.toLowerCase().includes(barber.name.toLowerCase())) return true;
           return false;
         });
         return !isBusy;
@@ -2208,6 +2229,9 @@ export default function AdminDashboardPage() {
       initials,
       commissionRate: 50,
       customPrices: {},
+      workingHours: resolveBarberWorkingHours(null, shopSettings),
+      activeDays: resolveBarberActiveDays(null, shopSettings),
+      serviceIds: services.map((s) => s.id),
     });
 
     setNewBarberName("");

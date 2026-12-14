@@ -20,6 +20,7 @@ import {
 import {
   getLiveDaysMetadata,
   getTurkeyNow,
+  resolveBarberActiveDays,
   resolveDayMetadata,
   toStrictIsoDate,
   Appointment,
@@ -199,7 +200,10 @@ export default function QuickBookingModal({
     Boolean(blockDay?.isToday) || strictBlockDayId === todayStr;
   const isBlockOtherDaySelected = !isBlockDayToday;
 
-  const isPhoneDayClosed = shopSettings.closedDays.includes(selectedDay.dayOfWeek);
+  const isPhoneDayClosed = !resolveBarberActiveDays(
+    selectedBarber,
+    shopSettings
+  ).includes(selectedDay.dayOfWeek);
   const isBlockDayClosed = shopSettings.closedDays.includes(blockDay.dayOfWeek);
 
   const phoneSlots = useMemo(() => {

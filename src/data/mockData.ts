@@ -33,6 +33,25 @@ export interface Barber {
    * Tanımlanmamışsa hizmetin standart salon fiyatı kullanılır.
    */
   customPrices?: Record<string, number>;
+  /**
+   * Opsiyonel ustaya özel çalışma saatleri.
+   * Boş/eksik bırakılırsa dükkanın genel shopSettings çalışma saatleri otomatik fallback olarak kullanılır.
+   */
+  workingHours?: {
+    openTime: string;
+    closeTime: string;
+    slotInterval?: number;
+  };
+  /**
+   * Opsiyonel ustanın aktif çalıştığı günler (0 = Pazar .. 6 = Cumartesi).
+   * Boş/eksik bırakılırsa dükkanın shopSettings.closedDays dışındaki tüm günler aktif sayılır.
+   */
+  activeDays?: number[];
+  /**
+   * Opsiyonel ustanın sunduğu hizmet ID listesi.
+   * Boş/eksik bırakılırsa dükkanın tüm hizmetleri bu usta için geçerlidir.
+   */
+  serviceIds?: string[];
 }
 
 export interface Service {
@@ -343,6 +362,73 @@ export const INITIAL_SHOP_SETTINGS: ShopSettings = {
   breakEnd: "14:00",
   closedDays: [0], // Pazar günü varsayılan tatil/kapalı
 };
+
+const ALL_WEEKDAYS = [0, 1, 2, 3, 4, 5, 6] as const;
+
+export function getShopActiveDays(
+  shopSettings?: Partial<ShopSettings> | null
+): number[] {
+  const closed = Array.isArray(shopSettings?.closedDays)
+    ? shopSettings.closedDays
+    : INITIAL_SHOP_SETTINGS.closedDays;
+  return ALL_WEEKDAYS.filter((d) => !closed.includes(d));
+}
+
+export function resolveBarberWorkingHours(
+  barber?: Barber | null,
+  shopSettings?: Partial<ShopSettings> | null
+): { openTime: string; closeTime: string; slotInterval: number } {
+  const fallbackOpen =
+    shopSettings?.openTime && /^\d{1,2}:\d{2}$/.test(shopSettings.openTime.trim())
+      ? shopSettings.openTime.trim()
+      : INITIAL_SHOP_SETTINGS.openTime;
+  const fallbackClose =
+    shopSettings?.closeTime && /^\d{1,2}:\d{2}$/.test(shopSettings.closeTime.trim())
+      ? shopSettings.closeTime.trim()
+      : INITIAL_SHOP_SETTINGS.closeTime;
+  const fallbackInterval = Math.max(
+    15,
+    Number(shopSettings?.slotInterval) || INITIAL_SHOP_SETTINGS.slotInterval
+  );
+
+  const bOpen = barber?.workingHours?.openTime?.trim();
+  const bClose = barber?.workingHours?.closeTime?.trim();
+  const bInterval = Number(barber?.workingHours?.slotInterval);
+
+  return {
+    openTime: bOpen && /^\d{1,2}:\d{2}$/.test(bOpen) ? bOpen : fallbackOpen,
+    closeTime: bClose && /^\d{1,2}:\d{2}$/.test(bClose) ? bClose : fallbackClose,
+    slotInterval:
+      Number.isFinite(bInterval) && bInterval >= 15 ? bInterval : fallbackInterval,
+  };
+}
+
+export function resolveBarberActiveDays(
+  barber?: Barber | null,
+  shopSettings?: Partial<ShopSettings> | null
+): number[] {
+  if (Array.isArray(barber?.activeDays) && barber.activeDays.length > 0) {
+    const valid = barber.activeDays.filter(
+      (d) => typeof d === "number" && d >= 0 && d <= 6
+    );
+    if (valid.length > 0) return valid;
+  }
+  return getShopActiveDays(shopSettings);
+}
+
+export function resolveBarberServices(
+  barber: Barber | null | undefined,
+  shopServices: Service[]
+): Service[] {
+  if (!Array.isArray(shopServices) || shopServices.length === 0) return [];
+  if (Array.isArray(barber?.serviceIds) && barber.serviceIds.length > 0) {
+    const filtered = shopServices.filter((s) =>
+      barber.serviceIds!.includes(s.id)
+    );
+    if (filtered.length > 0) return filtered;
+  }
+  return shopServices;
+}
 
 export const WEEKDAYS_TR = [
   { dayOfWeek: 1, name: "Pazartesi", short: "Pzt" },

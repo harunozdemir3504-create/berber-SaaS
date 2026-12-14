@@ -19,6 +19,7 @@ import {
   BlacklistEntry,
   DepositPolicyType,
   INITIAL_GLOBAL_BLACKLIST,
+  INITIAL_SHOP_SETTINGS,
   INITIAL_SHOPS,
   RevenueStats,
   Service,
@@ -27,6 +28,8 @@ import {
   SubscriptionStatus,
   TimeSlot,
   WaitlistEntry,
+  resolveBarberActiveDays,
+  resolveBarberWorkingHours,
   resolveDayMetadata,
   getLiveDaysMetadata,
   getTurkeyNow,
@@ -621,19 +624,49 @@ function sanitizeShopDates(shop: TenantShop): TenantShop {
     (a) => !dismissedSet.has(a.id)
   );
 
+  const normalizedShopSettings: ShopSettings = {
+    ...INITIAL_SHOP_SETTINGS,
+    ...(shop.shopSettings || {}),
+    openTime:
+      shop.shopSettings?.openTime && /^\d{1,2}:\d{2}$/.test(shop.shopSettings.openTime.trim())
+        ? shop.shopSettings.openTime.trim()
+        : INITIAL_SHOP_SETTINGS.openTime,
+    closeTime:
+      shop.shopSettings?.closeTime && /^\d{1,2}:\d{2}$/.test(shop.shopSettings.closeTime.trim())
+        ? shop.shopSettings.closeTime.trim()
+        : INITIAL_SHOP_SETTINGS.closeTime,
+    slotInterval: Math.max(
+      15,
+      Number(shop.shopSettings?.slotInterval) || INITIAL_SHOP_SETTINGS.slotInterval
+    ),
+    closedDays: Array.isArray(shop.shopSettings?.closedDays)
+      ? shop.shopSettings.closedDays
+      : INITIAL_SHOP_SETTINGS.closedDays,
+    breakEnabled: false,
+  };
+
+  const sanitizedServices = deduplicateServices(shop.services || []);
+  const allServiceIds = sanitizedServices.map((s) => s.id);
+
   return {
     ...shop,
     adminPin: shop.adminPin || "1234",
-    shopSettings: {
-      ...shop.shopSettings,
-      breakEnabled: false,
-    },
-    barbers: (shop.barbers || []).map((b) => ({
+    shopSettings: normalizedShopSettings,
+    barbers: (shop.barbers || []).map((b, idx) => ({
       ...b,
+      id: b.id && String(b.id).trim() ? String(b.id).trim() : `barber-${idx + 1}`,
       commissionRate:
         typeof b.commissionRate === "number" ? b.commissionRate : 50,
+      customPrices: b.customPrices || {},
+      workingHours: resolveBarberWorkingHours(b, normalizedShopSettings),
+      activeDays: resolveBarberActiveDays(b, normalizedShopSettings),
+      serviceIds:
+        Array.isArray(b.serviceIds) &&
+        b.serviceIds.some((sid) => allServiceIds.includes(sid))
+          ? b.serviceIds
+          : allServiceIds,
     })),
-    services: deduplicateServices(shop.services || []),
+    services: sanitizedServices,
     appointments: sanitizedAppointments,
     ...(shopDeletedList.length > 0
       ? { deletedAppointmentIds: shopDeletedList }
@@ -1250,6 +1283,7 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
             } catch {}
           }
 
+          const writtenAtIso = new Date().toISOString();
           const { error } = await supabase.from("app_state").upsert(
             {
               key: "global_state",
@@ -1259,12 +1293,14 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
                 masterPin: nextMasterPin || masterPin,
                 updatedByClientId: clientIdRef.current,
               },
-              updated_at: new Date().toISOString(),
+              updated_at: writtenAtIso,
             },
             { onConflict: "key" }
           );
           if (error) {
             console.error("[Supabase Direct Upsert Error]:", error);
+          } else {
+            lastRemoteUpdatedAtRef.current = writtenAtIso;
           }
         } catch (err) {
           console.error("[Supabase Direct Sync Exception]:", err);
@@ -2595,11 +2631,16 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
     (dayId: string, barberId?: string): TimeSlot[] => {
       const { shopSettings, appointments, barbers } = currentShop;
       const realBarbers = barbers.filter((b) => !b.isAnyOption);
+      const targetBarber =
+        barberId && barberId !== "any"
+          ? barbers.find((b) => b.id === barberId) || null
+          : null;
+      const resolvedHours = resolveBarberWorkingHours(targetBarber, shopSettings);
       // KESİN ÇÖZÜM: Seçili tarihi YYYY-MM-DD formatında birebir eşleştir
       const selectedDate = toStrictIsoDate(dayId);
-      const startMins = timeToMinutes(shopSettings.openTime);
-      const endMins = timeToMinutes(shopSettings.closeTime);
-      const interval = Math.max(15, shopSettings.slotInterval || 30);
+      const startMins = timeToMinutes(resolvedHours.openTime);
+      const endMins = timeToMinutes(resolvedHours.closeTime);
+      const interval = Math.max(15, resolvedHours.slotInterval || 30);
 
       const slots: TimeSlot[] = [];
 
@@ -2666,12 +2707,17 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
 
         // 2. Personel / Koltuk Bazlı Doluluk Kontrolü (Sadece selectedDate === appointment_date için)
         if (barberId && barberId !== "any") {
+          const targetBarberLowerName = (targetBarber?.name || "")
+            .trim()
+            .toLowerCase();
           const activeApt = dayAppointments.find((a) => {
             if (a.isBlockedSlot) return false;
             const matchBarber =
               a.barberId === barberId ||
-              (a.barberName &&
-                a.barberName.toLowerCase().includes(barberId.toLowerCase()));
+              (!a.barberId &&
+                Boolean(targetBarberLowerName) &&
+                Boolean(a.barberName) &&
+                a.barberName.toLowerCase().includes(targetBarberLowerName));
             if (!matchBarber) return false;
             return m < a.endM && m + interval > a.startM;
           });
@@ -2776,9 +2822,14 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
         now.getMinutes()
       ).padStart(2, "0")}`;
 
+      const targetShopNorm =
+        slugifyShopName(currentShop.slug) || currentShop.slug.toLowerCase();
+      const mutationTs = Date.now();
+
       setShops((prevShops) => {
         const nextShops = prevShops.map((shop) => {
-          if (shop.slug !== currentShop.slug) return shop;
+          const shopNorm = slugifyShopName(shop.slug) || shop.slug.toLowerCase();
+          if (shopNorm !== targetShopNorm) return shop;
 
           const newBookingAlert = isOnlineCustomerBooking
             ? [
@@ -2821,6 +2872,8 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
                   preventedNoShows: shop.stats.preventedNoShows + 1,
                 }
               : shop.stats,
+            updatedAt: mutationTs,
+            isFallback: false,
           };
         });
 
@@ -3224,9 +3277,14 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
       barberName: string,
       chairLabel: string
     ) => {
+      const nowTs = Date.now();
+      const targetShopNorm =
+        slugifyShopName(currentShop.slug) || currentShop.slug.toLowerCase();
+
       setShops((prevShops) => {
         const nextShops = prevShops.map((shop) =>
-          shop.slug === currentShop.slug
+          (slugifyShopName(shop.slug) || shop.slug.toLowerCase()) ===
+          targetShopNorm
             ? {
                 ...shop,
                 appointments: shop.appointments.map((a) =>
@@ -3234,6 +3292,8 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
                     ? { ...a, barberId, barberName, chairLabel }
                     : a
                 ),
+                updatedAt: nowTs,
+                isFallback: false,
               }
             : shop
         );
@@ -3720,15 +3780,48 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
   // BARBERS / CHAIRS CRUD (Scoped to Current Shop)
   const addBarber = useCallback(
     (barberData: Omit<Barber, "id">): Barber => {
+      const nowTs = Date.now();
+      const defaultWorkingHours = resolveBarberWorkingHours(
+        null,
+        currentShop.shopSettings
+      );
+      const defaultActiveDays = resolveBarberActiveDays(
+        null,
+        currentShop.shopSettings
+      );
+      const defaultServiceIds = (currentShop.services || []).map((s) => s.id);
+
       const created: Barber = {
         ...barberData,
-        id: `barber-${Date.now()}`,
+        id: `barber-${nowTs}-${Math.random().toString(36).slice(2, 6)}`,
+        customPrices: barberData.customPrices || {},
+        workingHours:
+          barberData.workingHours?.openTime && barberData.workingHours?.closeTime
+            ? barberData.workingHours
+            : defaultWorkingHours,
+        activeDays:
+          Array.isArray(barberData.activeDays) && barberData.activeDays.length > 0
+            ? barberData.activeDays
+            : defaultActiveDays,
+        serviceIds:
+          Array.isArray(barberData.serviceIds) && barberData.serviceIds.length > 0
+            ? barberData.serviceIds
+            : defaultServiceIds,
       };
+
+      const targetShopNorm =
+        slugifyShopName(currentShop.slug) || currentShop.slug.toLowerCase();
 
       setShops((prevShops) => {
         const nextShops = prevShops.map((shop) =>
-          shop.slug === currentShop.slug
-            ? { ...shop, barbers: [...shop.barbers, created] }
+          (slugifyShopName(shop.slug) || shop.slug.toLowerCase()) ===
+          targetShopNorm
+            ? {
+                ...shop,
+                barbers: [...shop.barbers, created],
+                updatedAt: nowTs,
+                isFallback: false,
+              }
             : shop
         );
 
@@ -3738,19 +3831,31 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
 
       return created;
     },
-    [currentShop.slug, syncDirectlyToCloud]
+    [
+      currentShop.slug,
+      currentShop.shopSettings,
+      currentShop.services,
+      syncDirectlyToCloud,
+    ]
   );
 
   const updateBarber = useCallback(
     (id: string, updated: Partial<Barber>) => {
+      const nowTs = Date.now();
+      const targetShopNorm =
+        slugifyShopName(currentShop.slug) || currentShop.slug.toLowerCase();
+
       setShops((prevShops) => {
         const nextShops = prevShops.map((shop) =>
-          shop.slug === currentShop.slug
+          (slugifyShopName(shop.slug) || shop.slug.toLowerCase()) ===
+          targetShopNorm
             ? {
                 ...shop,
                 barbers: shop.barbers.map((b) =>
                   b.id === id ? { ...b, ...updated } : b
                 ),
+                updatedAt: nowTs,
+                isFallback: false,
               }
             : shop
         );
@@ -3764,12 +3869,19 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
 
   const deleteBarber = useCallback(
     (id: string) => {
+      const nowTs = Date.now();
+      const targetShopNorm =
+        slugifyShopName(currentShop.slug) || currentShop.slug.toLowerCase();
+
       setShops((prevShops) => {
         const nextShops = prevShops.map((shop) =>
-          shop.slug === currentShop.slug
+          (slugifyShopName(shop.slug) || shop.slug.toLowerCase()) ===
+          targetShopNorm
             ? {
                 ...shop,
                 barbers: shop.barbers.filter((b) => b.id !== id || b.isAnyOption),
+                updatedAt: nowTs,
+                isFallback: false,
               }
             : shop
         );
