@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import "@/styles/admin-theme.css";
@@ -51,14 +52,25 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const headersList = await headers();
+  const rawPathWithSearch = headersList.get("x-pathname-with-search") || "/";
+  const safePathWithSearch =
+    rawPathWithSearch.startsWith("/") && !rawPathWithSearch.startsWith("//")
+      ? rawPathWithSearch
+      : "/";
+  const ssrManifestHref = `/api/manifest?start_url=${encodeURIComponent(
+    safePathWithSearch
+  )}`;
+
   return (
     <html lang="tr" className="dark touch-manipulation" suppressHydrationWarning>
       <head>
+        <link rel="manifest" href={ssrManifestHref} />
         <script
           async
           src="https://www.googletagmanager.com/gtm.js?id=GTM-PDKPP7WK"

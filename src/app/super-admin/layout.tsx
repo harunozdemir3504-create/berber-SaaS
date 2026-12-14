@@ -3,7 +3,6 @@ import React from "react";
 
 export const metadata: Metadata = {
   title: "VIP Randevu — Süper Admin",
-  manifest: "/api/manifest?start_url=%2Fsuper-admin",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",

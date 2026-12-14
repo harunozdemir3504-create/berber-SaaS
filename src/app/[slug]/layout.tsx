@@ -22,7 +22,6 @@ export async function generateMetadata({
 
   return {
     title: `${displayName} — Online Randevu`,
-    manifest: `/api/manifest?start_url=${encodeURIComponent(`/${cleanSlug}`)}`,
     appleWebApp: {
       capable: true,
       statusBarStyle: "black-translucent",
