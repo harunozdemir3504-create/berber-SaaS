@@ -50,6 +50,7 @@ import {
   PhoneCall,
   MessageCircle,
   Sparkles,
+  RefreshCw,
 } from "lucide-react";
 import { useTheme } from "@/context/ThemeContext";
 import CustomerAutocompleteFields from "@/components/CustomerAutocompleteFields";
@@ -197,6 +198,7 @@ export default function AdminDashboardPage() {
     clearAllAdminAlerts,
     removeAppointmentOrBlock,
     addBlockedTimeRange,
+    refreshFromCloud,
   } = useBarber();
   const { theme, toggleTheme } = useTheme();
 
@@ -208,6 +210,50 @@ export default function AdminDashboardPage() {
   // 🕒 CANLI TÜRKİYE SAATİ (Her 15 sn'de bir otomatik güncellenir)
   const [nowDate, setNowDate] = useState<Date>(() => getTurkeyNow());
   const [showPastTimelineSlots, setShowPastTimelineSlots] = useState<boolean>(false);
+
+  // 🔄 CANLI RANDEVU SENKRONİZASYONU (Sekme aktifken 12 sn'de bir sessiz polling + manuel Yenile)
+  const [isManualRefreshing, setIsManualRefreshing] = useState<boolean>(false);
+  const [lastSyncedTimeLabel, setLastSyncedTimeLabel] = useState<string>("");
+  const formatTrClockLabel = useCallback(() => {
+    const t = getTurkeyNow();
+    return `${String(t.getHours()).padStart(2, "0")}:${String(
+      t.getMinutes()
+    ).padStart(2, "0")}`;
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    setLastSyncedTimeLabel((prev) => prev || formatTrClockLabel());
+
+    const runSilentSync = async () => {
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState !== "visible"
+      ) {
+        return;
+      }
+      const res = await refreshFromCloud({ force: false });
+      if (res.ok && res.updated) {
+        setLastSyncedTimeLabel(formatTrClockLabel());
+      }
+    };
+
+    const pollTimer = setInterval(() => {
+      void runSilentSync();
+    }, 12000);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void runSilentSync();
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      clearInterval(pollTimer);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [hydrated, refreshFromCloud, formatTrClockLabel]);
   const currentSlotRowRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -2701,13 +2747,58 @@ export default function AdminDashboardPage() {
                   </span>
                   <span className="truncate">
                     Dükkan Açık • {currentShop.district ? `${currentShop.district}/İzmir` : "Bayraklı/İzmir"}
+                    {lastSyncedTimeLabel ? ` • Canlı ${lastSyncedTimeLabel}` : ""}
                   </span>
                 </div>
               </div>
             </div>
 
-            {/* Sağ: 3 İkon Buton (Tema, Vitrin, Çıkış) */}
-            <div className="flex items-center gap-2 shrink-0">
+            {/* Sağ: İkon Butonlar (Yenile, Tema, Vitrin, Çıkış) */}
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={isManualRefreshing}
+                onClick={async () => {
+                  if (isManualRefreshing) return;
+                  setIsManualRefreshing(true);
+                  try {
+                    const res = await refreshFromCloud({ force: true });
+                    setLastSyncedTimeLabel(formatTrClockLabel());
+                    if (res.ok) {
+                      triggerToast(
+                        res.updated ? "Randevular Güncellendi" : "Liste Güncel",
+                        res.updated
+                          ? "Yeni randevu ve değişiklikler ekrana yansıtıldı."
+                          : `Son kontrol: ${formatTrClockLabel()} — Tüm veriler güncel.`,
+                        "success"
+                      );
+                    } else {
+                      triggerToast(
+                        "Yenileme Uyarısı",
+                        "Sunucuyla bağlantı kurulamadı, birazdan otomatik tekrar denenecek.",
+                        "warning"
+                      );
+                    }
+                  } finally {
+                    setIsManualRefreshing(false);
+                  }
+                }}
+                title={
+                  lastSyncedTimeLabel
+                    ? `Randevuları Yenile (Son güncelleme: ${lastSyncedTimeLabel})`
+                    : "Randevuları Yenile"
+                }
+                aria-label="Randevuları Yenile"
+                className="flex h-9 sm:h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 px-2.5 sm:px-3 text-emerald-700 dark:text-emerald-300 transition-all active:scale-95 cursor-pointer shadow-sm border border-emerald-200 dark:border-emerald-500/30 disabled:opacity-60"
+              >
+                <RefreshCw
+                  className={`h-4 w-4 ${isManualRefreshing ? "animate-spin" : ""}`}
+                />
+                <span className="hidden sm:inline text-xs font-extrabold">
+                  {isManualRefreshing ? "Yenileniyor" : "Yenile"}
+                </span>
+              </button>
+
               <button
                 type="button"
                 onClick={toggleTheme}

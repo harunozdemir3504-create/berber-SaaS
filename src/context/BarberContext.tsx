@@ -227,6 +227,14 @@ interface BarberContextType {
 
   // Reset All Demo Data
   resetDemoData: () => void;
+
+  // Silent Cloud Refresh (Canlı Randevu & State Senkronizasyonu)
+  refreshFromCloud: (options?: { force?: boolean }) => Promise<{
+    ok: boolean;
+    updated: boolean;
+    skipped?: boolean;
+    syncedAt: number;
+  }>;
 }
 
 const STORAGE_KEYS = {
@@ -1126,6 +1134,8 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
   const lastLocalMutationAtRef = useRef<number>(0);
   const isApplyingRemoteRef = useRef<boolean>(false);
   const supabaseLoadedRef = useRef<boolean>(false);
+  const inFlightRefreshRef = useRef<boolean>(false);
+  const lastRemoteUpdatedAtRef = useRef<string | null>(null);
   const shopsRef = useRef<TenantShop[]>(shops);
   useEffect(() => {
     shopsRef.current = shops;
@@ -1313,7 +1323,7 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
         try {
           const { data, error } = await supabase
             .from("app_state")
-            .select("key, data")
+            .select("key, data, updated_at")
             .eq("key", "global_state")
             .maybeSingle();
 
@@ -1321,6 +1331,9 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
             console.error("[Supabase Init Fetch Error]:", error);
           } else if (data && data.data) {
             supabaseLoadedRef.current = true;
+            if (typeof data.updated_at === "string" && data.updated_at) {
+              lastRemoteUpdatedAtRef.current = data.updated_at;
+            }
             const remote = data.data as {
               shops?: TenantShop[];
               globalBlacklist?: BlacklistEntry[];
@@ -1441,6 +1454,10 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
             const nextData = payload.new?.data;
             if (!nextData) return;
 
+            if (typeof payload.new?.updated_at === "string" && payload.new.updated_at) {
+              lastRemoteUpdatedAtRef.current = payload.new.updated_at;
+            }
+
             // 1. Kendi istemcimizin yaptığı güncelleme yankısıysa (echo) kesinlikle yoksay
             if (
               nextData.updatedByClientId &&
@@ -1527,6 +1544,133 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
       }
     };
   }, [loadFromStorage]);
+
+  // 1B. Sessiz Bulut Yenileme (Admin paneli canlı polling & manuel yenileme için)
+  const refreshFromCloud = useCallback(
+    async (options?: { force?: boolean }): Promise<{
+      ok: boolean;
+      updated: boolean;
+      skipped?: boolean;
+      syncedAt: number;
+    }> => {
+      const force = Boolean(options?.force);
+      const now = Date.now();
+
+      if (!isSupabaseConfigured || !supabase) {
+        return { ok: true, updated: false, skipped: true, syncedAt: now };
+      }
+
+      if (inFlightRefreshRef.current) {
+        return { ok: true, updated: false, skipped: true, syncedAt: now };
+      }
+
+      if (
+        !force &&
+        (inFlightWritesRef.current > 0 ||
+          now - lastLocalMutationAtRef.current < 2500)
+      ) {
+        return { ok: true, updated: false, skipped: true, syncedAt: now };
+      }
+
+      inFlightRefreshRef.current = true;
+      try {
+        const { data, error } = await supabase
+          .from("app_state")
+          .select("key, data, updated_at")
+          .eq("key", "global_state")
+          .maybeSingle();
+
+        if (error || !data?.data) {
+          if (error) {
+            console.warn("[Supabase Silent Refresh Warning]:", error.message);
+          }
+          return { ok: false, updated: false, syncedAt: Date.now() };
+        }
+
+        const remoteUpdatedAt =
+          typeof data.updated_at === "string" ? data.updated_at : null;
+
+        // Sunucu satırı son çektiğimizden beri hiç değişmediyse gereksiz merge/render yapma
+        if (
+          !force &&
+          remoteUpdatedAt &&
+          lastRemoteUpdatedAtRef.current &&
+          remoteUpdatedAt === lastRemoteUpdatedAtRef.current
+        ) {
+          return { ok: true, updated: false, syncedAt: Date.now() };
+        }
+
+        const remote = data.data as {
+          shops?: TenantShop[];
+          globalBlacklist?: BlacklistEntry[];
+          masterPin?: string;
+          updatedByClientId?: string;
+        };
+
+        // Çekim sırasında kullanıcı yerel bir işlem başlattıysa (force değilse) sessizce pas geç
+        if (
+          !force &&
+          (inFlightWritesRef.current > 0 ||
+            Date.now() - lastLocalMutationAtRef.current < 2500)
+        ) {
+          return { ok: true, updated: false, skipped: true, syncedAt: Date.now() };
+        }
+
+        if (remoteUpdatedAt) {
+          lastRemoteUpdatedAtRef.current = remoteUpdatedAt;
+        }
+
+        let didUpdate = false;
+
+        if (Array.isArray(remote.shops) && remote.shops.length > 0) {
+          const currentShopsSnapshot = shopsRef.current;
+          const mergedNext = mergeShopsSafely(currentShopsSnapshot, remote.shops);
+          if (JSON.stringify(currentShopsSnapshot) !== JSON.stringify(mergedNext)) {
+            didUpdate = true;
+            isApplyingRemoteRef.current = true;
+            shopsRef.current = mergedNext;
+            setShops(mergedNext);
+            try {
+              localStorage.setItem(
+                STORAGE_KEYS.SHOPS,
+                JSON.stringify(mergedNext)
+              );
+            } catch {}
+          }
+        }
+
+        if (Array.isArray(remote.globalBlacklist)) {
+          setGlobalBlacklist((prevBl) => {
+            if (JSON.stringify(prevBl) !== JSON.stringify(remote.globalBlacklist)) {
+              didUpdate = true;
+              isApplyingRemoteRef.current = true;
+              return remote.globalBlacklist!;
+            }
+            return prevBl;
+          });
+        }
+
+        if (remote.masterPin) {
+          setMasterPinState((prev) => {
+            if (prev !== remote.masterPin) {
+              didUpdate = true;
+              isApplyingRemoteRef.current = true;
+              return remote.masterPin!;
+            }
+            return prev;
+          });
+        }
+
+        return { ok: true, updated: didUpdate, syncedAt: Date.now() };
+      } catch (err) {
+        console.warn("[Supabase Silent Refresh Exception]:", err);
+        return { ok: false, updated: false, syncedAt: Date.now() };
+      } finally {
+        inFlightRefreshRef.current = false;
+      }
+    },
+    []
+  );
 
   // 1B. Saati geçen randevuları canlı olarak her 30 saniyede bir otomatik "completed" / "cancelled" durumuna geçir
   useEffect(() => {
@@ -4044,6 +4188,7 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
         dismissAdminAlert,
         clearAllAdminAlerts,
         resetDemoData,
+        refreshFromCloud,
       }}
     >
       <Suspense fallback={null}>
