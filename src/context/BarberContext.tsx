@@ -68,6 +68,7 @@ export interface UpdateShopDetailsInput {
   logo_url?: string;
   reminderMinutes?: number;
   reminderTemplate?: string;
+  barberWhatsAppInstances?: Record<string, string>;
 }
 
 interface NewShopInput {
@@ -127,6 +128,12 @@ interface BarberContextType {
     options?: { skipCloudSync?: boolean }
   ) => void;
   updateShopPinBySlug: (slug: string, newPin: string) => void;
+  updateShopBarberWhatsApp: (
+    slug: string,
+    barberId: string,
+    whatsappInstance?: string,
+    options?: { skipCloudSync?: boolean }
+  ) => void;
   updateShopDetails: (slug: string, details: UpdateShopDetailsInput) => void;
   deleteShop: (slug: string) => void;
   currentShopExists: boolean;
@@ -2206,6 +2213,41 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
     [syncDirectlyToCloud]
   );
 
+  // SUPER ADMIN & SHOP ADMIN: Update specific barber's WhatsApp instance name
+  const updateShopBarberWhatsApp = useCallback(
+    (
+      slug: string,
+      barberId: string,
+      whatsappInstance?: string,
+      options?: { skipCloudSync?: boolean }
+    ) => {
+      const targetNorm = slugifyShopName(slug) || slug.trim().toLowerCase();
+      const cleaned = (whatsappInstance || "").trim() || undefined;
+      if (options?.skipCloudSync) {
+        isApplyingRemoteRef.current = true;
+      }
+      setShops((prevShops) => {
+        const nextShops = prevShops.map((s) => {
+          if ((slugifyShopName(s.slug) || s.slug.toLowerCase()) !== targetNorm) {
+            return s;
+          }
+          return {
+            ...s,
+            barbers: (s.barbers || []).map((b) =>
+              b.id === barberId ? { ...b, whatsappInstance: cleaned } : b
+            ),
+            updatedAt: Date.now(),
+          };
+        });
+        if (!options?.skipCloudSync) {
+          void syncDirectlyToCloud(nextShops);
+        }
+        return nextShops;
+      });
+    },
+    [syncDirectlyToCloud]
+  );
+
   // SUPER ADMIN & SHOP ADMIN: Update Shop Details (Name, Phone, District, Fee, Subtitle)
   const updateShopDetails = useCallback(
     (slug: string, details: UpdateShopDetailsInput) => {
@@ -2254,6 +2296,28 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
               : {}),
             ...(details.reminderTemplate !== undefined
               ? { reminderTemplate: details.reminderTemplate }
+              : {}),
+            ...(details.barberWhatsAppInstances
+              ? {
+                  barbers: (s.barbers || []).map((b) => {
+                    if (
+                      b.isAnyOption ||
+                      !Object.prototype.hasOwnProperty.call(
+                        details.barberWhatsAppInstances,
+                        b.id
+                      )
+                    ) {
+                      return b;
+                    }
+                    const nextInst = (
+                      details.barberWhatsAppInstances?.[b.id] || ""
+                    ).trim();
+                    return {
+                      ...b,
+                      whatsappInstance: nextInst || undefined,
+                    };
+                  }),
+                }
               : {}),
             shopSettings: {
               ...s.shopSettings,
@@ -2647,6 +2711,7 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
           shopPhone: targetBarberPhone,
           customerName: newApt.customerName,
           customerPhone: newApt.customerPhone,
+          barberId: newApt.barberId,
           barberName: newApt.barberName,
           dateLabel: newApt.dateLabel,
           time: newApt.time,
@@ -3929,6 +3994,7 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
         toggleShopAutoSms,
         updateShopWhatsAppConfig,
         updateShopPinBySlug,
+        updateShopBarberWhatsApp,
         updateShopDetails,
         deleteShop,
         currentShopExists,

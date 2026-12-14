@@ -2,23 +2,17 @@ import { NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import {
   getInstanceStatus,
-  loadAuthorizedGlobalState,
+  loadAuthorizedShopOrSuperAdminState,
   matchesShopIdentifier,
 } from "@/lib/evolution";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  const auth = await loadAuthorizedGlobalState(request);
-  if (!auth.authorized) {
-    return NextResponse.json(
-      { ok: false, error: auth.error },
-      { status: auth.status }
-    );
-  }
-
   const { searchParams } = new URL(request.url);
   const shopId = (searchParams.get("shopId") || "").trim();
+  const barberId = (searchParams.get("barberId") || "").trim();
+  const explicitInstance = (searchParams.get("instanceName") || "").trim();
 
   if (!shopId) {
     return NextResponse.json(
@@ -27,15 +21,60 @@ export async function GET(request: Request) {
     );
   }
 
-  const targetShop = auth.shops.find((s) => matchesShopIdentifier(s, shopId));
-  if (!targetShop) {
+  const auth = await loadAuthorizedShopOrSuperAdminState(request, shopId);
+  if (!auth.authorized) {
     return NextResponse.json(
-      { ok: false, error: "Belirtilen dükkan bulunamadı." },
-      { status: 404 }
+      { ok: false, error: auth.error },
+      { status: auth.status }
     );
   }
 
+  const targetShop = auth.targetShop;
+
+  // 1) Usta / Personel bazlı WhatsApp durum sorgusu
+  if (barberId) {
+    const targetBarber = (targetShop.barbers || []).find(
+      (b) => b.id === barberId
+    );
+    if (!targetBarber) {
+      return NextResponse.json(
+        { ok: false, error: "Belirtilen usta / personel bulunamadı." },
+        { status: 404 }
+      );
+    }
+
+    const barberInstance = (
+      explicitInstance ||
+      targetBarber.whatsappInstance ||
+      ""
+    ).trim();
+
+    if (!barberInstance) {
+      return NextResponse.json({
+        ok: true,
+        shopSlug: targetShop.slug,
+        barberId,
+        state: "unconfigured",
+        connected: false,
+        whatsappInstance: "",
+      });
+    }
+
+    const statusResult = await getInstanceStatus(barberInstance);
+    return NextResponse.json({
+      ok: statusResult.ok,
+      shopSlug: targetShop.slug,
+      barberId,
+      state: statusResult.state,
+      connected: statusResult.connected,
+      whatsappInstance: barberInstance,
+      error: statusResult.error,
+    });
+  }
+
+  // 2) Mevcut dükkan ana hattı durum sorgusu
   const instanceName = (
+    explicitInstance ||
     targetShop.whatsappInstanceName ||
     targetShop.shopSettings?.whatsappInstanceName ||
     ""
@@ -57,7 +96,11 @@ export async function GET(request: Request) {
   let nextEnabled = Boolean(targetShop.whatsappEnabled);
 
   // Durum "open" ise dükkanda whatsappEnabled: true olarak kalıcı güncelle
-  if (statusResult.connected && targetShop.whatsappEnabled !== true) {
+  if (
+    auth.role === "super_admin" &&
+    statusResult.connected &&
+    targetShop.whatsappEnabled !== true
+  ) {
     nextEnabled = true;
     const nowTs = Date.now();
     const updatedShops = auth.shops.map((s) => {

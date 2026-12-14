@@ -9,6 +9,7 @@ export interface NewBookingNotificationPayload {
   shopPhone: string;
   customerName: string;
   customerPhone: string;
+  barberId?: string;
   barberName: string;
   dateLabel: string;
   time: string;

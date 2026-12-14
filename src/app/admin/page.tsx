@@ -76,6 +76,7 @@ import PwaInstallBanner from "@/components/PwaInstallBanner";
 import TimelineAppointmentCard from "@/components/TimelineAppointmentCard";
 import QrPosterModal from "@/components/QrPosterModal";
 import ShopLogo from "@/components/ShopLogo";
+import BarberWhatsAppConnectPanel from "@/components/BarberWhatsAppConnectPanel";
 import {
   Appointment,
   Barber,
@@ -869,6 +870,11 @@ export default function AdminDashboardPage() {
   const [editBarberRole, setEditBarberRole] = useState<string>("");
   const [editBarberChair, setEditBarberChair] = useState<string>("");
   const [editBarberPhone, setEditBarberPhone] = useState<string>("");
+  const [editBarberWhatsappInstance, setEditBarberWhatsappInstance] =
+    useState<string>("");
+  const [expandedBarberWaId, setExpandedBarberWaId] = useState<string | null>(
+    null
+  );
   const [editBarberExp, setEditBarberExp] = useState<string>("");
   const [editBarberBadge, setEditBarberBadge] = useState<string>("");
   const [editBarberPrices, setEditBarberPrices] = useState<
@@ -1346,6 +1352,8 @@ export default function AdminDashboardPage() {
           shopName: currentShop.name,
           customerName: finalName,
           customerPhone: finalPhone,
+          barberId: quickSelectedBarber.id,
+          barberName: quickSelectedBarber.name,
           appointmentDate: strictQuickDate,
           dateLabel: quickSelectedDay.chipLabel,
           time: quickTime,
@@ -2077,6 +2085,7 @@ export default function AdminDashboardPage() {
     setEditBarberRole(b.role);
     setEditBarberChair(b.chairName);
     setEditBarberPhone(b.phone || "");
+    setEditBarberWhatsappInstance(b.whatsappInstance || "");
     setEditBarberExp(b.experience);
     setEditBarberBadge(b.badge || "");
     const priceMap: Record<string, string> = {};
@@ -2116,6 +2125,9 @@ export default function AdminDashboardPage() {
       role: editBarberRole.trim(),
       chairName: editBarberChair.trim(),
       phone: editBarberPhone.trim() || undefined,
+      whatsappInstance: b.isAnyOption
+        ? undefined
+        : editBarberWhatsappInstance.trim() || undefined,
       experience: editBarberExp.trim(),
       badge: editBarberBadge.trim() || undefined,
       initials: b.isAnyOption ? "VIP" : initials,
@@ -3379,8 +3391,8 @@ export default function AdminDashboardPage() {
                               </span>
                               {/* Koltuk / Personel Rozeti */}
                               {apt.barberName && !apt.isBlockedSlot && (
-                                <span className="inline-flex items-center gap-1 rounded-md border border-stone-300 dark:border-[#dfc39e]/40 bg-stone-100 dark:bg-[#dfc39e]/15 px-1.5 py-0.5 text-[10px] font-black text-stone-700 dark:text-[#dfc39e]">
-                                  <User className="h-2.5 w-2.5" />
+                                <span className="inline-flex items-center gap-1 rounded-md border border-sky-400/50 dark:border-sky-500/40 bg-sky-100/90 dark:bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-black text-sky-900 dark:text-sky-200">
+                                  <span>💈</span>
                                   <span>{apt.barberName.replace(/\s*\(.*?\)/, "")}</span>
                                 </span>
                               )}
@@ -3499,6 +3511,54 @@ export default function AdminDashboardPage() {
                               </div>
                             ) : null}
                           </div>
+
+                          {/* Hızlı Usta Paslaşma / Değiştirme (Ortak Takvim) */}
+                          {realBarbers.length > 1 && !apt.isBlockedSlot && (
+                            <div
+                              className="flex flex-wrap items-center gap-1.5 rounded-xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#161519] px-3 py-2"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <span className="text-[11px] font-extrabold text-stone-600 dark:text-stone-400 mr-1">
+                                💈 Usta Pasla:
+                              </span>
+                              {realBarbers.map((b) => {
+                                const isCurrent = apt.barberId === b.id;
+                                return (
+                                  <button
+                                    key={b.id}
+                                    type="button"
+                                    onClick={() => {
+                                      if (isCurrent) return;
+                                      updateAppointmentBarber(
+                                        apt.id,
+                                        b.id,
+                                        b.name,
+                                        b.chairName
+                                      );
+                                      triggerToast(
+                                        "Usta Güncellendi 💈",
+                                        `${apt.customerName} randevusu ${b.name} ustaya aktarıldı.`,
+                                        "success"
+                                      );
+                                    }}
+                                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-black transition cursor-pointer ${
+                                      isCurrent
+                                        ? "border-amber-500 bg-amber-500/20 text-amber-900 dark:text-amber-200"
+                                        : "border-stone-200 dark:border-white/15 bg-stone-50 dark:bg-white/5 text-stone-700 dark:text-stone-300 hover:border-amber-400"
+                                    }`}
+                                  >
+                                    <span>{b.name.replace(/\s*\(.*?\)/, "")}</span>
+                                    {b.whatsappInstance?.trim() ? (
+                                      <span
+                                        className="h-1.5 w-1.5 rounded-full bg-emerald-400"
+                                        title={`Özel WhatsApp: ${b.whatsappInstance}`}
+                                      />
+                                    ) : null}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
 
                           {/* Telefon Numarası & Düzenleme */}
                           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -4431,6 +4491,14 @@ export default function AdminDashboardPage() {
                         >
                           <Scissors className={`h-3.5 w-3.5 ${isSelected ? "text-[#1a110b]" : "text-[#dfc39e]"}`} />
                           <span>{b.name}</span>
+                          {b.whatsappInstance?.trim() ? (
+                            <span
+                              className={`h-2 w-2 rounded-full ${
+                                isSelected ? "bg-emerald-800" : "bg-emerald-400"
+                              }`}
+                              title={`Özel WhatsApp Hattı: ${b.whatsappInstance}`}
+                            />
+                          ) : null}
                         </button>
                       );
                     })}
@@ -6061,6 +6129,26 @@ export default function AdminDashboardPage() {
                               </p>
                             </div>
 
+                            {!barber.isAnyOption && (
+                              <div>
+                                <label className="text-[11px] font-bold text-stone-700 dark:text-stone-400 block mb-1">
+                                  Usta WhatsApp Instance Adı (Evolution API — Opsiyonel)
+                                </label>
+                                <input
+                                  type="text"
+                                  value={editBarberWhatsappInstance}
+                                  onChange={(e) =>
+                                    setEditBarberWhatsappInstance(e.target.value)
+                                  }
+                                  placeholder="Boş bırakılırsa dükkanın ana WhatsApp hattı kullanılır"
+                                  className="w-full rounded-xl border border-stone-300 dark:border-white/15 bg-white dark:bg-[#101012] px-3 py-2 font-mono text-xs font-bold text-stone-900 dark:text-[#fdf8f5]"
+                                />
+                                <p className="mt-1 text-[11px] font-medium text-stone-600 dark:text-stone-400">
+                                  Özel WhatsApp hattı tanımlanırsa bu ustanın randevu onay ve hatırlatma mesajları doğrudan kendi hattından gider.
+                                </p>
+                              </div>
+                            )}
+
                             {/* Koltuğa Özel Fiyatlandırma Bölümü */}
                             <div className="rounded-xl border border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-[#0d0d0f] p-3.5 space-y-3">
                               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 border-b border-stone-200 dark:border-white/10 pb-2.5">
@@ -6188,55 +6276,115 @@ export default function AdminDashboardPage() {
                             </div>
                           </div>
                         ) : (
-                          <div className="flex items-center justify-between gap-2">
-                            <div>
-                              <p className="text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
-                                {barber.name}
-                              </p>
-                              <p className="text-xs font-bold text-amber-800 dark:text-[#dfc39e]">
-                                {barber.chairName}
-                              </p>
-                              <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                                {barber.customPrices && Object.keys(barber.customPrices).length > 0 ? (
-                                  <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-100 dark:bg-amber-500/15 px-2 py-0.5 text-[10px] font-black text-amber-900 dark:text-amber-300">
-                                    <Sparkles className="h-2.5 w-2.5" />
-                                    <span>Koltuğa Özel Fiyat ({Object.keys(barber.customPrices).length} Hizmet)</span>
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex items-center gap-1 rounded-md border border-stone-200 dark:border-white/10 bg-stone-100 dark:bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-stone-700 dark:text-stone-400">
-                                    ✓ Standart Salon Fiyatı Geçerli
-                                  </span>
+                          <div>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <p className="text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
+                                  {barber.name}
+                                </p>
+                                <p className="text-xs font-bold text-amber-800 dark:text-[#dfc39e]">
+                                  {barber.chairName}
+                                </p>
+                                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                  {barber.customPrices && Object.keys(barber.customPrices).length > 0 ? (
+                                    <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-100 dark:bg-amber-500/15 px-2 py-0.5 text-[10px] font-black text-amber-900 dark:text-amber-300">
+                                      <Sparkles className="h-2.5 w-2.5" />
+                                      <span>Koltuğa Özel Fiyat ({Object.keys(barber.customPrices).length} Hizmet)</span>
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 rounded-md border border-stone-200 dark:border-white/10 bg-stone-100 dark:bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-stone-700 dark:text-stone-400">
+                                      ✓ Standart Salon Fiyatı Geçerli
+                                    </span>
+                                  )}
+                                  {barber.phone && barber.phone.trim() !== "" ? (
+                                    <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-100 dark:bg-emerald-500/15 px-2 py-0.5 text-[10px] font-black text-emerald-900 dark:text-emerald-300">
+                                      <span>📱 Usta Tel: {barber.phone}</span>
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 rounded-md border border-stone-200 dark:border-white/10 bg-stone-100 dark:bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-stone-700 dark:text-stone-400">
+                                      📱 Dükkan Ana Numarası
+                                    </span>
+                                  )}
+                                  {!barber.isAnyOption && (
+                                    barber.whatsappInstance && barber.whatsappInstance.trim() !== "" ? (
+                                      <span className="inline-flex items-center gap-1 rounded-md border border-teal-500/40 bg-teal-100 dark:bg-teal-500/15 px-2 py-0.5 font-mono text-[10px] font-black text-teal-900 dark:text-teal-300">
+                                        <span>💬 Özel Hat: {barber.whatsappInstance}</span>
+                                      </span>
+                                    ) : (
+                                      <span className="inline-flex items-center gap-1 rounded-md border border-stone-200 dark:border-white/10 bg-stone-100 dark:bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-stone-600 dark:text-stone-400">
+                                        💬 Dükkan Ana WhatsApp Hattı
+                                      </span>
+                                    )
+                                  )}
+                                </div>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                {!barber.isAnyOption && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setExpandedBarberWaId((prev) =>
+                                        prev === barber.id ? null : barber.id
+                                      )
+                                    }
+                                    className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-black transition cursor-pointer ${
+                                      barber.whatsappInstance?.trim()
+                                        ? "border-emerald-500/50 bg-emerald-100 dark:bg-emerald-500/20 text-emerald-900 dark:text-emerald-300 hover:bg-emerald-200 dark:hover:bg-emerald-500/30"
+                                        : "border-teal-500/40 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-200 hover:bg-teal-100 dark:hover:bg-teal-500/25"
+                                    }`}
+                                  >
+                                    <MessageCircle className="h-3.5 w-3.5" />
+                                    <span>
+                                      {expandedBarberWaId === barber.id
+                                        ? "Kapat"
+                                        : barber.whatsappInstance?.trim()
+                                        ? "WhatsApp Hattı"
+                                        : "WhatsApp Bağla"}
+                                    </span>
+                                  </button>
                                 )}
-                                {barber.phone && barber.phone.trim() !== "" ? (
-                                  <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-100 dark:bg-emerald-500/15 px-2 py-0.5 text-[10px] font-black text-emerald-900 dark:text-emerald-300">
-                                    <span>📱 Usta WhatsApp: {barber.phone}</span>
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex items-center gap-1 rounded-md border border-stone-200 dark:border-white/10 bg-stone-100 dark:bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-stone-700 dark:text-stone-400">
-                                    📱 Dükkan Ana Numarası
-                                  </span>
+                                <button
+                                  type="button"
+                                  onClick={() => startEditBarber(barber)}
+                                  className="rounded-xl border border-stone-300 dark:border-white/15 bg-stone-100 dark:bg-[#101012] px-3 py-1.5 text-xs font-bold text-stone-800 dark:text-stone-200 cursor-pointer"
+                                >
+                                  <Edit3 className="inline h-3.5 w-3.5 mr-1" />
+                                  Düzenle
+                                </button>
+                                {!barber.isAnyOption && (
+                                  <button
+                                    type="button"
+                                    onClick={() => deleteBarber(barber.id)}
+                                    className="rounded-xl border border-rose-500/30 bg-rose-100 dark:bg-rose-500/15 p-2 text-rose-700 dark:text-rose-300 cursor-pointer"
+                                  >
+                                    <Trash2 className="h-4 w-4" />
+                                  </button>
                                 )}
                               </div>
                             </div>
-                            <div className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => startEditBarber(barber)}
-                                className="rounded-xl border border-stone-300 dark:border-white/15 bg-stone-100 dark:bg-[#101012] px-3 py-1.5 text-xs font-bold text-stone-800 dark:text-stone-200"
-                              >
-                                <Edit3 className="inline h-3.5 w-3.5 mr-1" />
-                                Düzenle
-                              </button>
-                              {!barber.isAnyOption && (
-                                <button
-                                  type="button"
-                                  onClick={() => deleteBarber(barber.id)}
-                                  className="rounded-xl border border-rose-500/30 bg-rose-100 dark:bg-rose-500/15 p-2 text-rose-700 dark:text-rose-300"
-                                >
-                                  <Trash2 className="h-4 w-4" />
-                                </button>
-                              )}
-                            </div>
+
+                            {!barber.isAnyOption && expandedBarberWaId === barber.id && (
+                              <BarberWhatsAppConnectPanel
+                                shopSlug={currentShop.slug}
+                                shopDefaultInstance={
+                                  currentShop.whatsappInstanceName ||
+                                  currentShop.shopSettings?.whatsappInstanceName
+                                }
+                                barber={barber}
+                                authHeaders={{
+                                  "x-shop-admin-pin": currentShop.adminPin || "1234",
+                                }}
+                                variant="admin"
+                                onInstanceSaved={(nextInst) => {
+                                  updateBarber(barber.id, {
+                                    whatsappInstance: nextInst,
+                                  });
+                                }}
+                                onNotify={(title, msg, type) =>
+                                  triggerToast(title, msg, type)
+                                }
+                              />
+                            )}
                           </div>
                         )}
                       </div>
@@ -7647,8 +7795,16 @@ export default function AdminDashboardPage() {
                       <div className="text-xs text-stone-600 dark:text-stone-300 font-medium mt-0.5 truncate">
                         ✂️ {activeDetailApt.services.map((s) => s.name).join(" + ") || "Hizmet"}
                       </div>
-                      <div className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
-                        💈 {activeDetailApt.chairLabel || activeDetailApt.barberName}
+                      <div className="text-[11px] text-stone-500 dark:text-stone-400 mt-1 flex items-center gap-1.5 flex-wrap">
+                        <span className="inline-flex items-center gap-1 rounded-md border border-sky-400/50 dark:border-sky-500/40 bg-sky-100 dark:bg-sky-500/15 px-2 py-0.5 text-[10px] font-black text-sky-900 dark:text-sky-200">
+                          💈 {activeDetailApt.barberName || activeDetailApt.chairLabel}
+                        </span>
+                        {activeDetailApt.chairLabel &&
+                          activeDetailApt.chairLabel !== activeDetailApt.barberName && (
+                            <span className="text-[10px] opacity-80">
+                              ({activeDetailApt.chairLabel})
+                            </span>
+                          )}
                       </div>
                     </div>
 
@@ -7696,6 +7852,53 @@ export default function AdminDashboardPage() {
                     <div className="flex items-center gap-1.5 rounded-lg bg-amber-400/15 border border-amber-400/30 px-2.5 py-1 text-xs font-black text-amber-800 dark:text-amber-300">
                       <Zap className="h-3.5 w-3.5 fill-current" />
                       <span>⚡ Erken Saat Boşalırsa Gelebilir</span>
+                    </div>
+                  )}
+
+                  {/* Hızlı Usta Değiştir / Pasla */}
+                  {realBarbers.length > 1 && !activeDetailApt.isBlockedSlot && (
+                    <div className="pt-2 border-t border-stone-200 dark:border-white/5 space-y-1.5">
+                      <span className="block text-[11px] font-extrabold text-stone-500 dark:text-stone-400">
+                        💈 Usta Değiştir / Pasla:
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {realBarbers.map((b) => {
+                          const isCurrent = activeDetailApt.barberId === b.id;
+                          return (
+                            <button
+                              key={b.id}
+                              type="button"
+                              onClick={() => {
+                                if (isCurrent) return;
+                                updateAppointmentBarber(
+                                  activeDetailApt.id,
+                                  b.id,
+                                  b.name,
+                                  b.chairName
+                                );
+                                triggerToast(
+                                  "Usta Güncellendi 💈",
+                                  `${activeDetailApt.customerName} randevusu ${b.name} ustaya aktarıldı.`,
+                                  "success"
+                                );
+                              }}
+                              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-black transition active:scale-95 cursor-pointer ${
+                                isCurrent
+                                  ? "border-amber-500 bg-amber-500/20 text-amber-900 dark:text-amber-200 shadow-sm"
+                                  : "border-stone-300 dark:border-white/15 bg-white dark:bg-white/5 text-stone-700 dark:text-stone-300 hover:border-amber-400"
+                              }`}
+                            >
+                              <span>{b.name.replace(/\s*\(.*?\)/, "")}</span>
+                              {b.whatsappInstance?.trim() ? (
+                                <span
+                                  className="h-1.5 w-1.5 rounded-full bg-emerald-400"
+                                  title={`Özel WhatsApp: ${b.whatsappInstance}`}
+                                />
+                              ) : null}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                   )}
                 </div>

@@ -90,6 +90,24 @@ const formatDurationLabel = (minutes: number) => {
   return m === 0 ? `${minutes} dk (${h} Saat)` : `${minutes} dk (${h} sa ${m} dk)`;
 };
 
+const BARBER_BADGE_PALETTE = [
+  "bg-sky-100 dark:bg-sky-500/20 text-sky-900 dark:text-sky-200 border-sky-300 dark:border-sky-500/40",
+  "bg-violet-100 dark:bg-violet-500/20 text-violet-900 dark:text-violet-200 border-violet-300 dark:border-violet-500/40",
+  "bg-teal-100 dark:bg-teal-500/20 text-teal-900 dark:text-teal-200 border-teal-300 dark:border-teal-500/40",
+  "bg-amber-100 dark:bg-amber-500/20 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-500/40",
+  "bg-rose-100 dark:bg-rose-500/20 text-rose-900 dark:text-rose-200 border-rose-300 dark:border-rose-500/40",
+  "bg-indigo-100 dark:bg-indigo-500/20 text-indigo-900 dark:text-indigo-200 border-indigo-300 dark:border-indigo-500/40",
+];
+
+function getBarberBadgeClass(barberId?: string, barberName?: string): string {
+  const key = (barberId || barberName || "default").trim();
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) {
+    hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+  }
+  return BARBER_BADGE_PALETTE[hash % BARBER_BADGE_PALETTE.length];
+}
+
 const stop = (e: React.SyntheticEvent) => e.stopPropagation();
 
 const BTN_BASE =
@@ -184,6 +202,22 @@ function TimelineAppointmentCardBase({
     </span>
   ) : null;
 
+  const shortBarberName = (apt.barberName || apt.chairLabel || "")
+    .replace(/\s*\(.*?\)/, "")
+    .trim();
+
+  const barberBadge = shortBarberName ? (
+    <span
+      className={`inline-flex items-center gap-0.5 shrink-0 max-w-[125px] truncate rounded border px-1.5 py-0.5 text-[9px] font-black leading-none ${getBarberBadgeClass(
+        apt.barberId,
+        apt.barberName
+      )}`}
+      title={`Usta: ${apt.barberName || apt.chairLabel}`}
+    >
+      <span className="truncate">💈 {shortBarberName}</span>
+    </span>
+  ) : null;
+
   return (
     <div
       style={style}
@@ -221,17 +255,13 @@ function TimelineAppointmentCardBase({
             ) : null}
           </div>
 
-          {/* Alt Satır: İşlem Adı, Süre ve Koltuk/Usta */}
-          <div className="flex items-center gap-2 min-w-0 text-[11px] leading-tight text-stone-600 dark:text-stone-300">
+          {/* Alt Satır: İşlem Adı, Süre ve Usta Rozeti */}
+          <div className="flex items-center gap-1.5 min-w-0 text-[11px] leading-tight text-stone-600 dark:text-stone-300">
+            {barberBadge}
             <span className="truncate min-w-0 font-medium">✂️ {servicesSummary}</span>
             <span className="shrink-0 rounded bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 text-[9px] leading-none font-black text-amber-800 dark:text-amber-300">
               ⏱️ {duration} Dk ({apt.time} - {endTimeLabel})
             </span>
-            {apt.barberName && (
-              <span className="hidden sm:inline truncate shrink-0 max-w-[25%] text-stone-500 dark:text-stone-400">
-                💈 {apt.barberName}
-              </span>
-            )}
           </div>
         </>
       )}
@@ -266,7 +296,12 @@ function TimelineAppointmentCardBase({
               </span>
             </div>
             <div className="flex items-center justify-between gap-2 min-w-0 text-[11px] text-stone-500 dark:text-stone-400">
-              <span className="truncate">💈 {apt.chairLabel || apt.barberName}</span>
+              <div className="flex items-center gap-1.5 min-w-0">
+                {barberBadge}
+                {apt.chairLabel && apt.chairLabel !== apt.barberName && (
+                  <span className="truncate text-[10px] opacity-80">{apt.chairLabel}</span>
+                )}
+              </div>
               {hasValidCustomerPhone(apt.customerPhone) ? (
                 <span className="shrink-0 font-mono">📞 {phoneDisplay}</span>
               ) : (
@@ -312,7 +347,7 @@ function TimelineAppointmentCardBase({
               <span className="font-semibold">
                 🕒 {apt.time} - {endTimeLabel} ({safeSlotCount} Dilim • {duration} Dk)
               </span>
-              <span>💈 {apt.chairLabel || apt.barberName}</span>
+              {barberBadge || <span>💈 {apt.chairLabel || apt.barberName}</span>}
             </div>
           </div>
 

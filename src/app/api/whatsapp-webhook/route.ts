@@ -249,10 +249,15 @@ function matchesShopInstance(shop: TenantShop, incomingInstance: string): boolea
   const target = incomingInstance.trim().toLowerCase();
   if (!target) return false;
 
+  const barberInstances = Array.isArray(shop.barbers)
+    ? shop.barbers.map((b) => b?.whatsappInstance)
+    : [];
+
   const candidates = [
     shop.whatsappInstanceName,
     shop.shopSettings?.whatsappInstanceName,
     buildShopInstanceName(shop),
+    ...barberInstances,
   ]
     .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
     .map((v) => v.trim().toLowerCase());
@@ -685,7 +690,12 @@ export async function POST(request: Request) {
           .replace(/\{dukkan\}/gi, shop.name || "")
       : `${rawTemplate.replace(/\{dukkan\}/gi, shop.name || "")}\n${bookingLink}`;
 
+    const matchedBarberInstance = (shop.barbers || [])
+      .map((b) => (b?.whatsappInstance || "").trim())
+      .find((inst) => inst && inst.toLowerCase() === rawInstance.toLowerCase());
+
     const instanceToUse =
+      matchedBarberInstance ||
       (shop.whatsappInstanceName || shop.shopSettings?.whatsappInstanceName || rawInstance).trim();
 
     const sendRes = await sendEvolutionMessage(

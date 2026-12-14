@@ -9,6 +9,7 @@ import {
   EvolutionSendResult,
   getEvolutionConfig,
   matchesShopIdentifier,
+  resolveBookingWhatsAppInstance,
   sendEvolutionMessage,
 } from "@/lib/evolution";
 import {
@@ -29,6 +30,7 @@ export async function POST(request: Request) {
       shopPhone,
       customerName,
       customerPhone,
+      barberId,
       barberName,
       dateLabel,
       time,
@@ -130,13 +132,13 @@ export async function POST(request: Request) {
         : [];
 
       const shop = shops.find((s) => matchesShopIdentifier(s, String(shopSlug)));
-      const instanceName = (
-        shop?.whatsappInstanceName ||
-        shop?.shopSettings?.whatsappInstanceName ||
-        ""
-      ).trim();
+      const resolvedWa = resolveBookingWhatsAppInstance(
+        shop,
+        barberId ? String(barberId) : undefined,
+        barberName ? String(barberName) : undefined
+      );
 
-      if (shop?.whatsappEnabled === true && instanceName) {
+      if (shop && resolvedWa.instanceName) {
         const customConfirmationTpl =
           resolveShopBookingConfirmationTemplate(shop).trim();
         const finalConfirmationMessage = customConfirmationTpl
@@ -151,7 +153,7 @@ export async function POST(request: Request) {
           : customerInfoMessage;
 
         whatsappResult = await sendEvolutionMessage(
-          instanceName,
+          resolvedWa.instanceName,
           customerPhone,
           finalConfirmationMessage
         );

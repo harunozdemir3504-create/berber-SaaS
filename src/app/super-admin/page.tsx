@@ -57,6 +57,7 @@ import {
 import { buildWhatsAppUrl } from "@/lib/whatsapp";
 import ShopLogo from "@/components/ShopLogo";
 import ReelsAdStudio from "@/components/ReelsAdStudio";
+import BarberWhatsAppConnectPanel from "@/components/BarberWhatsAppConnectPanel";
 
 export default function SuperAdminPage() {
   const [reelsOpen, setReelsOpen] = useState<boolean>(false);
@@ -70,6 +71,7 @@ export default function SuperAdminPage() {
     toggleShopAutoSms,
     updateShopWhatsAppConfig,
     updateShopPinBySlug,
+    updateShopBarberWhatsApp,
     updateShopDetails,
     deleteShop,
     masterPin,
@@ -145,7 +147,11 @@ export default function SuperAdminPage() {
     reminderTemplate: string;
   } | null>(null);
 
+  const [expandedEditModalBarberWaId, setExpandedEditModalBarberWaId] =
+    useState<string | null>(null);
+
   const handleOpenEditShopModal = (shop: (typeof shops)[0]) => {
+    setExpandedEditModalBarberWaId(null);
     setEditShopModal({
       isOpen: true,
       slug: shop.slug,
@@ -2448,7 +2454,7 @@ export default function SuperAdminPage() {
               initial={{ scale: 0.95, opacity: 0, y: 15 }}
               animate={{ scale: 1, opacity: 1, y: 0 }}
               exit={{ scale: 0.95, opacity: 0, y: 15 }}
-              className="relative w-full max-w-lg overflow-hidden rounded-2xl border border-[#e6ccb2]/35 bg-[#1a1410] p-4 shadow-2xl shadow-[#c88a53]/20 sm:p-6"
+              className="relative w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-[#e6ccb2]/35 bg-[#1a1410] p-4 shadow-2xl shadow-[#c88a53]/20 sm:p-6"
             >
               <div className="flex items-center justify-between border-b border-white/10 pb-3">
                 <div className="flex items-center gap-2.5">
@@ -2619,6 +2625,121 @@ export default function SuperAdminPage() {
                     <code className="text-teal-300">{"{dakika}"}</code>
                   </p>
                 </div>
+
+                {/* Personel / Usta Bazlı WhatsApp Hatları */}
+                {(() => {
+                  const editingShop = shops.find(
+                    (s) => s.slug.toLowerCase() === editShopModal.slug.toLowerCase()
+                  );
+                  const staffBarbers = (editingShop?.barbers || []).filter(
+                    (b) => !b.isAnyOption
+                  );
+                  if (!editingShop || staffBarbers.length === 0) return null;
+
+                  const shopDefaultInst = (
+                    editingShop.whatsappInstanceName ||
+                    editingShop.shopSettings?.whatsappInstanceName ||
+                    ""
+                  ).trim();
+
+                  return (
+                    <div className="space-y-2.5 rounded-xl border border-emerald-500/30 bg-[#111513] p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <span className="text-xs font-extrabold text-emerald-300 block">
+                            💈 Usta / Personel Bazlı WhatsApp Hatları (Opsiyonel)
+                          </span>
+                          <span className="text-[10px] text-stone-400">
+                            Ustaya özel instance tanımlanmazsa dükkanın ana hattı kullanılır.
+                          </span>
+                        </div>
+                        <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-300 shrink-0">
+                          {staffBarbers.length} Usta
+                        </span>
+                      </div>
+
+                      <div className="space-y-2">
+                        {staffBarbers.map((barber) => {
+                          const isWaOpen = expandedEditModalBarberWaId === barber.id;
+                          const hasCustomInst = Boolean(
+                            barber.whatsappInstance?.trim()
+                          );
+                          return (
+                            <div
+                              key={barber.id}
+                              className="rounded-xl border border-white/10 bg-[#14110f] p-2.5"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="min-w-0">
+                                  <span className="text-xs font-extrabold text-[#fdf8f5] block truncate">
+                                    {barber.name}
+                                  </span>
+                                  <span className="text-[10px] text-stone-400 block truncate">
+                                    {barber.chairName}
+                                    {hasCustomInst ? (
+                                      <span className="ml-1.5 font-mono text-emerald-300">
+                                        • {barber.whatsappInstance}
+                                      </span>
+                                    ) : (
+                                      <span className="ml-1.5 text-stone-500">
+                                        • Dükkan ana hattı
+                                      </span>
+                                    )}
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedEditModalBarberWaId(
+                                      isWaOpen ? null : barber.id
+                                    )
+                                  }
+                                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-black transition cursor-pointer ${
+                                    hasCustomInst
+                                      ? "border-emerald-500/50 bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30"
+                                      : "border-teal-500/40 bg-teal-500/15 text-teal-200 hover:bg-teal-500/25"
+                                  }`}
+                                >
+                                  <MessageSquare className="h-3 w-3" />
+                                  <span>
+                                    {isWaOpen
+                                      ? "Kapat"
+                                      : hasCustomInst
+                                      ? "WhatsApp Yönet"
+                                      : "WhatsApp Bağla"}
+                                  </span>
+                                </button>
+                              </div>
+
+                              {isWaOpen && (
+                                <BarberWhatsAppConnectPanel
+                                  shopSlug={editingShop.slug}
+                                  shopDefaultInstance={shopDefaultInst}
+                                  barber={barber}
+                                  authHeaders={{
+                                    "x-super-admin-pin": masterPin || "2006",
+                                  }}
+                                  variant="super-admin"
+                                  onInstanceSaved={(nextInst, opts) => {
+                                    updateShopBarberWhatsApp(
+                                      editingShop.slug,
+                                      barber.id,
+                                      nextInst,
+                                      opts
+                                    );
+                                  }}
+                                  onNotify={(title, msg, type) =>
+                                    showToast(title, msg, type)
+                                  }
+                                />
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <div className="rounded-xl border border-sky-500/20 bg-sky-950/20 p-2.5 text-[11px] text-sky-200">
                   <span>

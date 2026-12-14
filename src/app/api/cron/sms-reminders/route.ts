@@ -3,6 +3,7 @@ import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import {
   getEvolutionConfig,
   normalizeEvolutionPhone,
+  resolveBookingWhatsAppInstance,
   sendEvolutionMessage,
 } from "@/lib/evolution";
 import {
@@ -364,14 +365,20 @@ async function runEvolutionReminderScan() {
       continue;
     }
 
-    // Dükkanın kendi WhatsApp otomasyonu aktif değilse (whatsappEnabled !== true veya whatsappInstanceName boşsa) sessizce atla
-    const instanceName = (
+    // Dükkanın ana WhatsApp hattı VEYA herhangi bir ustanın özel whatsappInstance'ı yoksa sessizce atla
+    const shopMainInstance = (
       shop.whatsappInstanceName ||
       shop.shopSettings?.whatsappInstanceName ||
       ""
     ).trim();
+    const hasShopMainWa = isShopWhatsAppEnabled(shop) && Boolean(shopMainInstance);
+    const hasAnyBarberWa =
+      Array.isArray(shop.barbers) &&
+      shop.barbers.some(
+        (b) => b && !b.isAnyOption && Boolean(b.whatsappInstance?.trim())
+      );
 
-    if (!isShopWhatsAppEnabled(shop) || !instanceName) {
+    if (!hasShopMainWa && !hasAnyBarberWa) {
       continue;
     }
 
@@ -469,6 +476,18 @@ async function runEvolutionReminderScan() {
         continue;
       }
 
+      // Randevunun atandığı ustanın kendi whatsappInstance'ı varsa ondan, yoksa dükkan ana hattından gönder
+      const resolvedWa = resolveBookingWhatsAppInstance(
+        shop,
+        apt.barberId,
+        apt.barberName
+      );
+      const aptInstanceName = resolvedWa.instanceName;
+      if (!aptInstanceName) {
+        recordSkip("no_whatsapp_instance");
+        continue;
+      }
+
       const cacheKey = getReminderCacheKey(shop.slug, apt.id);
       // Eşzamanlı ikinci bir cron isteğinin aynı randevuyu göndermesini engellemek için hemen işaretle
       sentReminderIds.set(cacheKey, Date.now());
@@ -482,7 +501,7 @@ async function runEvolutionReminderScan() {
       });
 
       const evoResult = await sendEvolutionMessage(
-        instanceName,
+        aptInstanceName,
         cleanPhone,
         reminderMessage
       );
@@ -494,7 +513,7 @@ async function runEvolutionReminderScan() {
         }
         failedAppointments.push({
           shopSlug: shop.slug,
-          instanceName,
+          instanceName: aptInstanceName,
           appointmentId: apt.id,
           customerName: apt.customerName,
           phone: cleanPhone,
@@ -514,7 +533,7 @@ async function runEvolutionReminderScan() {
       sentAppointments.push({
         shopSlug: shop.slug,
         shopName: shop.name,
-        instanceName,
+        instanceName: aptInstanceName,
         appointmentId: apt.id,
         customerName: apt.customerName,
         phone: cleanPhone,

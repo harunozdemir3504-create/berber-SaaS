@@ -8,6 +8,11 @@ export interface Barber {
    * Boş bırakılırsa dükkanın ana numarası (shop.phone) kullanılır.
    */
   phone?: string;
+  /**
+   * Opsiyonel Usta / Personel bazlı Evolution API WhatsApp instance adı.
+   * Boş bırakılırsa sistem otomatik olarak dükkanın ana WhatsApp hattını (shop.whatsappInstanceName) kullanır.
+   */
+  whatsappInstance?: string;
   rating: number;
   reviewCount: number;
   experience: string;

@@ -1,30 +1,173 @@
 import { NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import {
+  buildBarberInstanceName,
   buildShopInstanceName,
+  createAndGetQrCode,
   createAndPairInstance,
-  loadAuthorizedGlobalState,
+  loadAuthorizedShopOrSuperAdminState,
   matchesShopIdentifier,
   normalizeEvolutionPhone,
+  sanitizeEvolutionInstanceName,
 } from "@/lib/evolution";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
-  const auth = await loadAuthorizedGlobalState(request);
-  if (!auth.authorized) {
-    return NextResponse.json(
-      { ok: false, error: auth.error },
-      { status: auth.status }
-    );
-  }
-
   try {
     const body = await request.json();
     const shopId = String(body?.shopId || "").trim();
+    const barberId = String(body?.barberId || "").trim();
+    const requestedInstanceName = String(body?.instanceName || "").trim();
     const phone = String(body?.phone || "").trim();
+    const mode = body?.mode === "qr" ? "qr" : body?.mode === "pairing" ? "pairing" : phone ? "pairing" : "qr";
 
-    if (!shopId || !phone) {
+    if (!shopId) {
+      return NextResponse.json(
+        { ok: false, error: "shopId alanı zorunludur." },
+        { status: 400 }
+      );
+    }
+
+    const auth = await loadAuthorizedShopOrSuperAdminState(request, shopId);
+    if (!auth.authorized) {
+      return NextResponse.json(
+        { ok: false, error: auth.error },
+        { status: auth.status }
+      );
+    }
+
+    const targetShop = auth.targetShop;
+
+    // ------------------------------------------------------------------
+    // 1) PERSONEL / USTA BAZLI WHATSAPP HATTI BAĞLAMA (barberId varsa)
+    // ------------------------------------------------------------------
+    if (barberId) {
+      const targetBarber = (targetShop.barbers || []).find(
+        (b) => b.id === barberId && !b.isAnyOption
+      );
+      if (!targetBarber) {
+        return NextResponse.json(
+          { ok: false, error: "Belirtilen usta / personel bulunamadı." },
+          { status: 404 }
+        );
+      }
+
+      const instanceName = requestedInstanceName
+        ? sanitizeEvolutionInstanceName(requestedInstanceName)
+        : buildBarberInstanceName(targetShop, targetBarber);
+
+      if (!instanceName) {
+        return NextResponse.json(
+          { ok: false, error: "Geçerli bir WhatsApp instance adı girin." },
+          { status: 400 }
+        );
+      }
+
+      let alreadyConnected = false;
+      let qrCodeBase64: string | null = null;
+      let pairingCode: string | null = null;
+      let formattedPairingCode: string | null = null;
+
+      if (mode === "pairing") {
+        const cleanPhone = normalizeEvolutionPhone(phone);
+        if (!cleanPhone) {
+          return NextResponse.json(
+            {
+              ok: false,
+              error: "Geçersiz telefon numarası. Örn: 905XXXXXXXXX",
+            },
+            { status: 400 }
+          );
+        }
+        const pairResult = await createAndPairInstance(instanceName, cleanPhone);
+        if (!pairResult.ok) {
+          return NextResponse.json(
+            {
+              ok: false,
+              instanceName,
+              error: pairResult.error || "Eşleştirme kodu üretilemedi.",
+            },
+            { status: 502 }
+          );
+        }
+        alreadyConnected = Boolean(pairResult.alreadyConnected);
+        pairingCode = pairResult.pairingCode || null;
+        formattedPairingCode = pairResult.formattedPairingCode || null;
+      } else {
+        const qrResult = await createAndGetQrCode(instanceName);
+        if (!qrResult.ok) {
+          return NextResponse.json(
+            {
+              ok: false,
+              instanceName,
+              error: qrResult.error || "QR kod üretilemedi.",
+            },
+            { status: 502 }
+          );
+        }
+        alreadyConnected = Boolean(qrResult.alreadyConnected);
+        qrCodeBase64 = qrResult.qrCodeBase64 || null;
+        pairingCode = qrResult.pairingCode || null;
+        formattedPairingCode = qrResult.formattedPairingCode || null;
+      }
+
+      const nowTs = Date.now();
+      const updatedShops = auth.shops.map((s) => {
+        if (!matchesShopIdentifier(s, shopId)) return s;
+        return {
+          ...s,
+          barbers: (s.barbers || []).map((b) =>
+            b.id === barberId ? { ...b, whatsappInstance: instanceName } : b
+          ),
+          updatedAt: nowTs,
+        };
+      });
+
+      const { error: upsertError } = await supabase!.from("app_state").upsert(
+        {
+          key: "global_state",
+          data: {
+            ...auth.globalData,
+            shops: updatedShops,
+            updatedByClientId: `barber-wa-connect-${nowTs}`,
+          },
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "key" }
+      );
+
+      if (upsertError) {
+        console.error("[Barber WhatsApp Connect Upsert Error]:", upsertError);
+        return NextResponse.json(
+          { ok: false, error: upsertError.message },
+          { status: 500 }
+        );
+      }
+
+      return NextResponse.json({
+        ok: true,
+        shopSlug: targetShop.slug,
+        barberId,
+        whatsappInstance: instanceName,
+        alreadyConnected,
+        qrCodeBase64,
+        pairingCode,
+        formattedPairingCode,
+      });
+    }
+
+    // ------------------------------------------------------------------
+    // 2) MEVCUT DÜKKAN ANA WHATSAPP HATTI BAĞLAMA (Super Admin akışı)
+    // ------------------------------------------------------------------
+    if (auth.role !== "super_admin") {
+      return NextResponse.json(
+        { ok: false, error: "Dükkan ana hattı yalnızca Super Admin tarafından bağlanabilir." },
+        { status: 401 }
+      );
+    }
+
+    if (!phone) {
       return NextResponse.json(
         { ok: false, error: "shopId ve phone alanları zorunludur." },
         { status: 400 }
@@ -39,17 +182,6 @@ export async function POST(request: Request) {
           error: "Geçersiz telefon numarası. Örn: 905XXXXXXXXX",
         },
         { status: 400 }
-      );
-    }
-
-    const targetShop = auth.shops.find((s) =>
-      matchesShopIdentifier(s, shopId)
-    );
-
-    if (!targetShop) {
-      return NextResponse.json(
-        { ok: false, error: "Belirtilen dükkan bulunamadı." },
-        { status: 404 }
       );
     }
 

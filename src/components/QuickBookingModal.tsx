@@ -312,6 +312,8 @@ export default function QuickBookingModal({
           shopName: currentShop.name,
           customerName: finalName,
           customerPhone: finalPhone,
+          barberId: selectedBarber.id,
+          barberName: selectedBarber.name,
           appointmentDate: strictDayId,
           dateLabel: `${selectedDay.label} (${selectedDay.dateStr})`,
           time,
@@ -519,7 +521,17 @@ export default function QuickBookingModal({
                                 : "border-[#c88a53]/20 bg-[#14100d] text-[#e6ccb2]/85 hover:border-[#c88a53]/50"
                             }`}
                           >
-                            <span className="block font-extrabold">{b.name}</span>
+                            <span className="flex items-center justify-between gap-1 font-extrabold">
+                              <span>{b.name}</span>
+                              {b.whatsappInstance?.trim() ? (
+                                <span
+                                  className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 px-1.5 py-0.5 text-[9px] font-black text-emerald-300"
+                                  title={`Özel WhatsApp Hattı: ${b.whatsappInstance}`}
+                                >
+                                  WA
+                                </span>
+                              ) : null}
+                            </span>
                             <span className="block text-[11px] text-[#c88a53]">{b.chairName}</span>
                           </button>
                         ))}
@@ -776,7 +788,17 @@ export default function QuickBookingModal({
                                 : "border-[#c88a53]/20 bg-[#14100d] text-[#e6ccb2]/85 hover:border-[#c88a53]/50"
                             }`}
                           >
-                            <span className="block font-extrabold">{b.name}</span>
+                            <span className="flex items-center justify-between gap-1 font-extrabold">
+                              <span>{b.name}</span>
+                              {b.whatsappInstance?.trim() ? (
+                                <span
+                                  className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 px-1.5 py-0.5 text-[9px] font-black text-emerald-300"
+                                  title={`Özel WhatsApp Hattı: ${b.whatsappInstance}`}
+                                >
+                                  WA
+                                </span>
+                              ) : null}
+                            </span>
                             <span className="block text-[11px] text-[#c88a53]">{b.chairName}</span>
                           </button>
                         ))}

@@ -3,6 +3,7 @@ import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import {
   getEvolutionConfig,
   matchesShopIdentifier,
+  resolveBookingWhatsAppInstance,
   sendEvolutionMessage,
 } from "@/lib/evolution";
 import { getAppointmentCancelUrl } from "@/lib/siteConfig";
@@ -99,6 +100,8 @@ export async function POST(request: Request) {
       shopName,
       customerName,
       customerPhone,
+      barberId,
+      barberName,
       appointmentDate,
       date,
       dateLabel,
@@ -111,6 +114,8 @@ export async function POST(request: Request) {
       shopName?: string;
       customerName?: string;
       customerPhone?: string;
+      barberId?: string;
+      barberName?: string;
       appointmentDate?: string;
       date?: string;
       dateLabel?: string;
@@ -180,19 +185,15 @@ export async function POST(request: Request) {
       });
     }
 
-    const isWaEnabled = Boolean(
-      shop.whatsappEnabled === true ||
-        shop.whatsapp_enabled === true ||
-        shop.shopSettings?.whatsappEnabled === true ||
-        shop.shopSettings?.whatsapp_enabled === true
+    // Randevunun atandığı ustanın kendi whatsappInstance'ı varsa onu, yoksa dükkan ana hattını kullan
+    const resolvedWa = resolveBookingWhatsAppInstance(
+      shop,
+      barberId,
+      barberName
     );
-    const instanceName = (
-      shop.whatsappInstanceName ||
-      shop.shopSettings?.whatsappInstanceName ||
-      ""
-    ).trim();
+    const instanceName = resolvedWa.instanceName;
 
-    if (!isWaEnabled || !instanceName) {
+    if (!instanceName) {
       return NextResponse.json({
         ok: false,
         sent: false,

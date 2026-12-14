@@ -1,10 +1,20 @@
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
-import { TenantShop } from "@/data/mockData";
+import { Barber, TenantShop } from "@/data/mockData";
 
 export interface EvolutionPairResult {
   ok: boolean;
   instanceName: string;
   phoneNumber: string;
+  pairingCode?: string;
+  formattedPairingCode?: string;
+  alreadyConnected?: boolean;
+  error?: string;
+}
+
+export interface EvolutionQrResult {
+  ok: boolean;
+  instanceName: string;
+  qrCodeBase64?: string;
   pairingCode?: string;
   formattedPairingCode?: string;
   alreadyConnected?: boolean;
@@ -149,6 +159,32 @@ function extractPairingCode(payload: unknown): string | null {
   for (const candidate of directCandidates) {
     if (typeof candidate === "string" && candidate.trim().length >= 6) {
       return candidate.trim();
+    }
+  }
+  return null;
+}
+
+function extractQrCodeBase64(payload: unknown): string | null {
+  if (!payload || typeof payload !== "object") return null;
+  const obj = payload as Record<string, unknown>;
+  const qrObj = obj.qrcode as Record<string, unknown> | undefined;
+  const dataObj = obj.data as Record<string, unknown> | undefined;
+  const dataQrObj = dataObj?.qrcode as Record<string, unknown> | undefined;
+
+  const candidates = [
+    obj.base64,
+    qrObj?.base64,
+    dataObj?.base64,
+    dataQrObj?.base64,
+  ];
+
+  for (const candidate of candidates) {
+    if (typeof candidate === "string" && candidate.trim().length > 32) {
+      const trimmed = candidate.trim();
+      if (trimmed.startsWith("data:image/")) {
+        return trimmed;
+      }
+      return `data:image/png;base64,${trimmed}`;
     }
   }
   return null;
@@ -345,6 +381,141 @@ export async function createAndPairInstance(
       ok: false,
       instanceName: cleanInstance,
       phoneNumber: cleanPhone,
+      error: msg,
+    };
+  }
+}
+
+/**
+ * 1) Evolution API üzerinde instance yoksa QR destekli oluşturur (POST /instance/create, qrcode: true).
+ * 2) Bağlı değilse GET /instance/connect/{instanceName} ile QR kod (base64) döndürür.
+ */
+export async function createAndGetQrCode(
+  instanceName: string
+): Promise<EvolutionQrResult> {
+  const cleanInstance = instanceName.trim();
+  if (!cleanInstance) {
+    return {
+      ok: false,
+      instanceName: cleanInstance,
+      error: "Geçersiz instance adı.",
+    };
+  }
+
+  try {
+    let qrFromCreate: string | null = null;
+    let pairingFromCreate: string | null = null;
+
+    const createRes = await evolutionFetch(
+      "/instance/create",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          instanceName: cleanInstance,
+          integration: "WHATSAPP-BAILEYS",
+          qrcode: true,
+        }),
+      },
+      CONNECT_TIMEOUT_MS
+    );
+
+    if (createRes.ok) {
+      const createData = await createRes.json().catch(() => null);
+      const createState = extractConnectionState(createData);
+      if (createState === "open") {
+        return {
+          ok: true,
+          instanceName: cleanInstance,
+          alreadyConnected: true,
+        };
+      }
+      qrFromCreate = extractQrCodeBase64(createData);
+      pairingFromCreate = extractPairingCode(createData);
+      if (qrFromCreate) {
+        return {
+          ok: true,
+          instanceName: cleanInstance,
+          qrCodeBase64: qrFromCreate,
+          ...(pairingFromCreate
+            ? {
+                pairingCode: pairingFromCreate,
+                formattedPairingCode: formatPairingCodeDisplay(pairingFromCreate),
+              }
+            : {}),
+        };
+      }
+    } else {
+      const statusCheck = await getInstanceStatus(cleanInstance);
+      if (statusCheck.connected) {
+        return {
+          ok: true,
+          instanceName: cleanInstance,
+          alreadyConnected: true,
+        };
+      }
+    }
+
+    const connectRes = await evolutionFetch(
+      `/instance/connect/${encodeURIComponent(cleanInstance)}`,
+      { method: "GET" },
+      CONNECT_TIMEOUT_MS
+    );
+    const connectData = await connectRes.json().catch(() => null);
+
+    if (!connectRes.ok) {
+      const errMsg =
+        (connectData as Record<string, unknown> | null)?.message ||
+        `Evolution QR hatası (HTTP ${connectRes.status})`;
+      return {
+        ok: false,
+        instanceName: cleanInstance,
+        error: Array.isArray(errMsg) ? errMsg.join(", ") : String(errMsg),
+      };
+    }
+
+    const connectState = extractConnectionState(connectData);
+    if (connectState === "open") {
+      return {
+        ok: true,
+        instanceName: cleanInstance,
+        alreadyConnected: true,
+      };
+    }
+
+    const qrBase64 = extractQrCodeBase64(connectData) || qrFromCreate;
+    const code = extractPairingCode(connectData) || pairingFromCreate;
+
+    if (!qrBase64 && !code) {
+      return {
+        ok: false,
+        instanceName: cleanInstance,
+        error:
+          "Evolution API QR kod döndürmedi. Lütfen bağlantıyı yenileyip tekrar deneyin.",
+      };
+    }
+
+    return {
+      ok: true,
+      instanceName: cleanInstance,
+      ...(qrBase64 ? { qrCodeBase64: qrBase64 } : {}),
+      ...(code
+        ? {
+            pairingCode: code,
+            formattedPairingCode: formatPairingCodeDisplay(code),
+          }
+        : {}),
+    };
+  } catch (error) {
+    const isAbort = error instanceof Error && error.name === "AbortError";
+    const msg = isAbort
+      ? `Evolution API zaman aşımı (${CONNECT_TIMEOUT_MS}ms)`
+      : error instanceof Error
+        ? error.message
+        : "Evolution API QR bağlantı hatası";
+    console.error(`[Evolution createAndGetQrCode Error - ${cleanInstance}]:`, msg);
+    return {
+      ok: false,
+      instanceName: cleanInstance,
       error: msg,
     };
   }
@@ -724,4 +895,272 @@ export function matchesShopIdentifier(
     (shop.id && shop.id.trim().toLowerCase() === target) ||
     shop.slug.trim().toLowerCase() === target
   );
+}
+
+/**
+ * Evolution API instance adını güvenli ASCII/URL-uyumlu biçime temizler.
+ */
+export function sanitizeEvolutionInstanceName(raw: string): string {
+  const trMap: Record<string, string> = {
+    ç: "c",
+    Ç: "c",
+    ğ: "g",
+    Ğ: "g",
+    ı: "i",
+    İ: "i",
+    ö: "o",
+    Ö: "o",
+    ş: "s",
+    Ş: "s",
+    ü: "u",
+    Ü: "u",
+  };
+  return String(raw || "")
+    .trim()
+    .split("")
+    .map((ch) => trMap[ch] || ch)
+    .join("")
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
+/**
+ * Usta / personel için varsayılan önerilen benzersiz Evolution API instance adı üretir.
+ * Örn: "shop-atelier-noir-harun-usta"
+ */
+export function buildBarberInstanceName(
+  shop: Pick<TenantShop, "id" | "slug" | "whatsappInstanceName" | "shopSettings">,
+  barber: Pick<Barber, "id" | "name" | "whatsappInstance">
+): string {
+  const existing = (barber.whatsappInstance || "").trim();
+  if (existing) return existing;
+
+  const shopBase = sanitizeEvolutionInstanceName(
+    shop.slug || shop.id || "shop"
+  );
+  const barberPart =
+    sanitizeEvolutionInstanceName(barber.name || barber.id || "usta") || "usta";
+
+  const prefix = shopBase.startsWith("shop-") ? shopBase : `shop-${shopBase}`;
+  return `${prefix}-${barberPart}`.slice(0, 64);
+}
+
+/**
+ * Dükkanın ana WhatsApp hattının aktif olup olmadığını döner.
+ */
+export function isShopMainWhatsAppEnabled(shop?: TenantShop | null): boolean {
+  if (!shop) return false;
+  const raw =
+    shop.whatsappEnabled ??
+    shop.whatsapp_enabled ??
+    shop.shopSettings?.whatsappEnabled ??
+    shop.shopSettings?.whatsapp_enabled;
+  return raw === true;
+}
+
+/**
+ * Randevu için gönderim yapılacak Evolution API instance adını çözer:
+ * 1) Randevunun atandığı ustanın kendi `whatsappInstance` tanımı varsa doğrudan onu döner.
+ * 2) Yoksa dükkanın ana WhatsApp hattı aktif ve tanımlıysa dükkanın ana instance'ını döner.
+ * 3) Aksi halde boş string döner (gönderim sessizce atlanır).
+ */
+export function resolveBookingWhatsAppInstance(
+  shop: TenantShop | null | undefined,
+  barberId?: string | null,
+  barberName?: string | null
+): {
+  instanceName: string;
+  source: "barber" | "shop" | "none";
+  barber?: Barber;
+} {
+  if (!shop) {
+    return { instanceName: "", source: "none" };
+  }
+
+  const barbers = Array.isArray(shop.barbers) ? shop.barbers : [];
+  const cleanBarberId = String(barberId || "").trim();
+  const cleanBarberName = String(barberName || "")
+    .trim()
+    .toLocaleLowerCase("tr-TR");
+
+  let matchedBarber: Barber | undefined;
+  if (cleanBarberId && cleanBarberId !== "any") {
+    matchedBarber = barbers.find(
+      (b) => b && !b.isAnyOption && b.id === cleanBarberId
+    );
+  }
+  if (!matchedBarber && cleanBarberName) {
+    matchedBarber = barbers.find(
+      (b) =>
+        b &&
+        !b.isAnyOption &&
+        b.name.trim().toLocaleLowerCase("tr-TR") === cleanBarberName
+    );
+  }
+
+  const barberInstance = (matchedBarber?.whatsappInstance || "").trim();
+  if (barberInstance) {
+    return {
+      instanceName: barberInstance,
+      source: "barber",
+      barber: matchedBarber,
+    };
+  }
+
+  const shopMainInstance = (
+    shop.whatsappInstanceName ||
+    shop.shopSettings?.whatsappInstanceName ||
+    ""
+  ).trim();
+
+  if (isShopMainWhatsAppEnabled(shop) && shopMainInstance) {
+    return {
+      instanceName: shopMainInstance,
+      source: "shop",
+      barber: matchedBarber,
+    };
+  }
+
+  return {
+    instanceName: "",
+    source: "none",
+    barber: matchedBarber,
+  };
+}
+
+/**
+ * Hem Super Admin (`x-super-admin-pin`) hem de ilgili dükkanın admin paneli (`x-shop-admin-pin`)
+ * için Supabase global_state doğrulaması yapar.
+ * Dükkan admin PIN'i yalnızca kendi `shopId`'si ile eşleşirse yetki verir.
+ */
+export async function loadAuthorizedShopOrSuperAdminState(
+  request: Request,
+  shopId: string
+): Promise<
+  | {
+      authorized: false;
+      status: 400 | 401 | 404 | 500;
+      error: string;
+    }
+  | {
+      authorized: true;
+      role: "super_admin" | "shop_admin";
+      globalData: {
+        shops?: TenantShop[];
+        globalBlacklist?: unknown[];
+        masterPin?: string;
+        updatedByClientId?: string;
+        [key: string]: unknown;
+      };
+      shops: TenantShop[];
+      targetShop: TenantShop;
+    }
+> {
+  const cleanShopId = (shopId || "").trim();
+  if (!cleanShopId) {
+    return {
+      authorized: false,
+      status: 400,
+      error: "shopId parametresi zorunludur.",
+    };
+  }
+
+  const superPin = (
+    request.headers.get("x-super-admin-pin") ||
+    request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ||
+    ""
+  ).trim();
+  const shopPin = (request.headers.get("x-shop-admin-pin") || "").trim();
+
+  if (!superPin && !shopPin) {
+    return {
+      authorized: false,
+      status: 401,
+      error: "Yetkisiz erişim: Yönetim PIN doğrulaması gerekli.",
+    };
+  }
+
+  if (!isSupabaseConfigured || !supabase) {
+    return {
+      authorized: false,
+      status: 500,
+      error: "Supabase bağlantı değişkenleri tanımlı değil.",
+    };
+  }
+
+  const { data: row, error: fetchError } = await supabase
+    .from("app_state")
+    .select("key, data")
+    .eq("key", "global_state")
+    .maybeSingle();
+
+  if (fetchError) {
+    console.error("[Admin WhatsApp API Supabase Fetch Error]:", fetchError);
+    return {
+      authorized: false,
+      status: 500,
+      error: fetchError.message,
+    };
+  }
+
+  const globalData = ((row?.data as Record<string, unknown>) || {}) as {
+    shops?: TenantShop[];
+    globalBlacklist?: unknown[];
+    masterPin?: string;
+    updatedByClientId?: string;
+    [key: string]: unknown;
+  };
+
+  const shops = Array.isArray(globalData.shops) ? globalData.shops : [];
+  const targetShop = shops.find((s) => matchesShopIdentifier(s, cleanShopId));
+  if (!targetShop) {
+    return {
+      authorized: false,
+      status: 404,
+      error: "Belirtilen dükkan bulunamadı.",
+    };
+  }
+
+  if (superPin) {
+    const envMasterPin = (process.env.SUPER_ADMIN_MASTER_PIN || "").trim();
+    const dbMasterPin =
+      typeof globalData.masterPin === "string" && globalData.masterPin.trim()
+        ? globalData.masterPin.trim()
+        : "2006";
+
+    const isValidSuper = envMasterPin
+      ? superPin === envMasterPin || superPin === dbMasterPin
+      : superPin === dbMasterPin || superPin === "2006";
+
+    if (isValidSuper) {
+      return {
+        authorized: true,
+        role: "super_admin",
+        globalData,
+        shops,
+        targetShop,
+      };
+    }
+  }
+
+  if (shopPin) {
+    const expectedShopPin = (targetShop.adminPin || "1234").trim();
+    if (shopPin === expectedShopPin) {
+      return {
+        authorized: true,
+        role: "shop_admin",
+        globalData,
+        shops,
+        targetShop,
+      };
+    }
+  }
+
+  return {
+    authorized: false,
+    status: 401,
+    error: "Yetkisiz erişim: Geçersiz yönetim PIN kodu.",
+  };
 }
