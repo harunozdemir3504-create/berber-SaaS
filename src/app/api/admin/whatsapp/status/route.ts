@@ -63,7 +63,7 @@ export async function GET(request: Request) {
 
     const statusResult = await getInstanceStatus(barberInstance);
     if (statusResult.connected) {
-      void ensureInstanceWebhook(barberInstance);
+      await ensureInstanceWebhook(barberInstance);
     }
     return NextResponse.json({
       ok: statusResult.ok,
@@ -98,7 +98,7 @@ export async function GET(request: Request) {
 
   const statusResult = await getInstanceStatus(instanceName);
   if (statusResult.connected) {
-    void ensureInstanceWebhook(instanceName);
+    await ensureInstanceWebhook(instanceName);
   }
   let nextEnabled = Boolean(targetShop.whatsappEnabled);
 

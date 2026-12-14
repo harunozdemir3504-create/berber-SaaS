@@ -376,6 +376,7 @@ export async function createAndPairInstance(
       pairingFromCreate = extractPairingCode(createData);
       const createState = extractConnectionState(createData);
       if (createState === "open") {
+        await ensureInstanceWebhook(cleanInstance);
         return {
           ok: true,
           instanceName: cleanInstance,
@@ -387,6 +388,7 @@ export async function createAndPairInstance(
       // Zaten mevcutsa (400/403/409) mevcut durumu kontrol et
       const statusCheck = await getInstanceStatus(cleanInstance);
       if (statusCheck.connected) {
+        await ensureInstanceWebhook(cleanInstance);
         return {
           ok: true,
           instanceName: cleanInstance,
@@ -397,7 +399,7 @@ export async function createAndPairInstance(
     }
 
     // Instance oluşturulduktan veya mevcut olduğu doğrulandıktan sonra webhook'u otomatik bağla
-    void ensureInstanceWebhook(cleanInstance);
+    await ensureInstanceWebhook(cleanInstance);
 
     // Adım 2: 8 haneli eşleştirme kodunu çek (GET /instance/connect/{instanceName}?number={cleanPhone})
     const connectRes = await evolutionFetch(
@@ -511,6 +513,7 @@ export async function createAndGetQrCode(
       const createData = await createRes.json().catch(() => null);
       const createState = extractConnectionState(createData);
       if (createState === "open") {
+        await ensureInstanceWebhook(cleanInstance);
         return {
           ok: true,
           instanceName: cleanInstance,
@@ -520,6 +523,7 @@ export async function createAndGetQrCode(
       qrFromCreate = extractQrCodeBase64(createData);
       pairingFromCreate = extractPairingCode(createData);
       if (qrFromCreate) {
+        await ensureInstanceWebhook(cleanInstance);
         return {
           ok: true,
           instanceName: cleanInstance,
@@ -535,6 +539,7 @@ export async function createAndGetQrCode(
     } else {
       const statusCheck = await getInstanceStatus(cleanInstance);
       if (statusCheck.connected) {
+        await ensureInstanceWebhook(cleanInstance);
         return {
           ok: true,
           instanceName: cleanInstance,
@@ -544,7 +549,7 @@ export async function createAndGetQrCode(
     }
 
     // Yeni veya mevcut QR instance'ına webhook URL'ini otomatik bağla
-    void ensureInstanceWebhook(cleanInstance);
+    await ensureInstanceWebhook(cleanInstance);
 
     const connectRes = await evolutionFetch(
       `/instance/connect/${encodeURIComponent(cleanInstance)}`,

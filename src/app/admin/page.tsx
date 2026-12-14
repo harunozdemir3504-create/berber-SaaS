@@ -483,7 +483,7 @@ export default function AdminDashboardPage() {
     const savedMaxCount = Number(s?.autoReplyMaxCount);
     setAutoReplyMaxCountDraft(
       Number.isFinite(savedMaxCount) && savedMaxCount >= 1
-        ? Math.min(10, Math.round(savedMaxCount))
+        ? Math.min(20, Math.round(savedMaxCount))
         : DEFAULT_AUTO_REPLY_MAX_COUNT
     );
   }, [hydrated, currentShop]);
@@ -497,7 +497,7 @@ export default function AdminDashboardPage() {
     );
     const safeMaxCount = Math.max(
       1,
-      Math.min(10, Math.round(Number(autoReplyMaxCountDraft) || DEFAULT_AUTO_REPLY_MAX_COUNT))
+      Math.min(20, Math.round(Number(autoReplyMaxCountDraft) || DEFAULT_AUTO_REPLY_MAX_COUNT))
     );
     const cleanMsg =
       autoReplyMessageDraft.trim() || DEFAULT_AUTO_REPLY_MESSAGE;
@@ -7077,18 +7077,18 @@ export default function AdminDashboardPage() {
                             Süre İçinde Maksimum Yanıt
                           </div>
                           <p className="text-[11px] text-stone-500 dark:text-stone-400">
-                            Bekleme süresi içinde aynı numaraya gönderilecek maksimum oto-cevap sayısı (1-10).
+                            Bekleme süresi içinde aynı numaraya gönderilecek maksimum oto-cevap sayısı (1-20).
                           </p>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
                           <input
                             type="number"
                             min={1}
-                            max={10}
+                            max={20}
                             value={autoReplyMaxCountDraft}
                             onChange={(e) => {
                               setAutoReplyMaxCountDraft(
-                                Math.max(1, Math.min(10, Number(e.target.value) || DEFAULT_AUTO_REPLY_MAX_COUNT))
+                                Math.max(1, Math.min(20, Number(e.target.value) || DEFAULT_AUTO_REPLY_MAX_COUNT))
                               );
                               setAutoReplySavedSuccess(false);
                             }}

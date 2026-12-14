@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import {
+  buildBarberInstanceName,
   buildShopInstanceName,
   getEvolutionConfig,
   normalizeEvolutionPhone,
@@ -247,17 +248,29 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function extractIncomingInstance(payload: Record<string, unknown>): string {
+function extractIncomingInstance(
+  payload: Record<string, unknown>,
+  requestUrl?: string
+): string {
   const candidates: unknown[] = [
     payload.instance,
     payload.instanceName,
     (payload.instance as Record<string, unknown> | undefined)?.instanceName,
+    (payload.instance as Record<string, unknown> | undefined)?.name,
     (payload.data as Record<string, unknown> | undefined)?.instance,
     (payload.data as Record<string, unknown> | undefined)?.instanceName,
   ];
   for (const c of candidates) {
     if (typeof c === "string" && c.trim().length > 0) {
       return c.trim();
+    }
+  }
+  if (requestUrl) {
+    try {
+      const qInst = new URL(requestUrl).searchParams.get("instance");
+      if (qInst && qInst.trim()) return qInst.trim();
+    } catch {
+      // ignore
     }
   }
   return "";
@@ -272,7 +285,11 @@ function instanceNamesMatch(candidate: string | undefined | null, incoming: stri
 
   const sanCand = sanitizeEvolutionInstanceName(rawCand);
   const sanInc = sanitizeEvolutionInstanceName(rawInc);
-  return Boolean(sanCand && sanInc && sanCand === sanInc);
+  if (sanCand && sanInc && sanCand === sanInc) return true;
+
+  const compactCand = sanCand.replace(/[-_]/g, "");
+  const compactInc = sanInc.replace(/[-_]/g, "");
+  return Boolean(compactCand && compactInc && compactCand === compactInc);
 }
 
 function findMatchingShopAndBarber(
@@ -281,13 +298,14 @@ function findMatchingShopAndBarber(
 ): { shop: TenantShop; matchedBarber?: Barber } | null {
   if (!incomingInstance.trim()) return null;
 
-  // 1) Önce usta/personel bazlı özel whatsappInstance eşleşmesini kontrol et
+  // 1) Önce usta/personel bazlı tanımlı whatsappInstance eşleşmesini kontrol et
   for (const shop of shops) {
     if (!shop || !Array.isArray(shop.barbers)) continue;
     const matchedBarber = shop.barbers.find(
       (b) =>
         b &&
         !b.isAnyOption &&
+        Boolean(b.whatsappInstance?.trim()) &&
         instanceNamesMatch(b.whatsappInstance, incomingInstance)
     );
     if (matchedBarber) {
@@ -305,6 +323,20 @@ function findMatchingShopAndBarber(
     ];
     if (shopCandidates.some((c) => instanceNamesMatch(c, incomingInstance))) {
       return { shop };
+    }
+  }
+
+  // 3) Fallback: Usta için standart önerilen instance adıyla (shop-<slug>-<usta>) eşleştir
+  for (const shop of shops) {
+    if (!shop || !Array.isArray(shop.barbers)) continue;
+    const matchedBarber = shop.barbers.find(
+      (b) =>
+        b &&
+        !b.isAnyOption &&
+        instanceNamesMatch(buildBarberInstanceName(shop, b), incomingInstance)
+    );
+    if (matchedBarber) {
+      return { shop, matchedBarber };
     }
   }
 
@@ -360,8 +392,8 @@ export async function POST(request: Request) {
       });
     }
 
-    // 2. Instance adını çek (Multi-tenant eşleştirme anahtarı — string veya nesne formatını destekler)
-    const rawInstance = extractIncomingInstance(payload);
+    // 2. Instance adını çek (Multi-tenant eşleştirme anahtarı — string, nesne veya ?instance= formatını destekler)
+    const rawInstance = extractIncomingInstance(payload, request.url);
 
     if (!rawInstance) {
       logWebhookSkip("missing_instance");
@@ -595,7 +627,7 @@ export async function POST(request: Request) {
     const maxReplyCount =
       Number.isFinite(Number(settings.autoReplyMaxCount)) &&
       Number(settings.autoReplyMaxCount) >= 1
-        ? Math.min(10, Math.round(Number(settings.autoReplyMaxCount)))
+        ? Math.min(20, Math.round(Number(settings.autoReplyMaxCount)))
         : DEFAULT_AUTO_REPLY_MAX_COUNT;
     const cooldownMs = cooldownHours * 60 * 60 * 1000;
     const nowMs = Date.now();
@@ -646,7 +678,7 @@ export async function POST(request: Request) {
       const { data: logRow, error: logErr } = await supabase
         .from("whatsapp_auto_reply_logs")
         .select("last_replied_at, reply_count, window_started_at")
-        .eq("shop_id", shopId)
+        .eq("shop_id", cooldownScope)
         .eq("normalized_phone", cooldownPhoneKey)
         .maybeSingle();
 
@@ -656,7 +688,7 @@ export async function POST(request: Request) {
         const { data: legacyRow, error: legacyErr } = await supabase
           .from("whatsapp_auto_reply_logs")
           .select("last_replied_at")
-          .eq("shop_id", shopId)
+          .eq("shop_id", cooldownScope)
           .eq("normalized_phone", cooldownPhoneKey)
           .maybeSingle();
 
@@ -790,7 +822,7 @@ export async function POST(request: Request) {
             .from("whatsapp_auto_reply_logs")
             .upsert(
               {
-                shop_id: shopId,
+                shop_id: cooldownScope,
                 normalized_phone: cooldownPhoneKey,
                 matched_keyword: matchedKeyword,
                 last_replied_at: nowIso,
@@ -804,7 +836,7 @@ export async function POST(request: Request) {
             // Kolon eksikse eski şema ile güvenli fallback yaz
             await supabase.from("whatsapp_auto_reply_logs").upsert(
               {
-                shop_id: shopId,
+                shop_id: cooldownScope,
                 normalized_phone: cooldownPhoneKey,
                 matched_keyword: matchedKeyword,
                 last_replied_at: nowIso,
@@ -815,7 +847,7 @@ export async function POST(request: Request) {
         } else {
           await supabase.from("whatsapp_auto_reply_logs").upsert(
             {
-              shop_id: shopId,
+              shop_id: cooldownScope,
               normalized_phone: cooldownPhoneKey,
               matched_keyword: matchedKeyword,
               last_replied_at: nowIso,
