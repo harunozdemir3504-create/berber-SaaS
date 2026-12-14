@@ -5,6 +5,7 @@ import "@/styles/admin-theme.css";
 import { BarberProvider } from "@/context/BarberContext";
 import { ThemeProvider } from "@/context/ThemeContext";
 import Navbar from "@/components/Navbar";
+import DynamicManifestSync from "@/components/DynamicManifestSync";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -26,7 +27,6 @@ export const metadata: Metadata = {
   title: "VIP Berber Online Randevu",
   description:
     "VIP berber ve kuaför salonları için hızlı ve güvenli online randevu sistemi.",
-  manifest: "/manifest.json?v=2",
   applicationName: "VIP Randevu",
   appleWebApp: {
     capable: true,
@@ -81,59 +81,40 @@ export default function RootLayout({
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-        <meta name="apple-mobile-web-app-title" content="VIP Randevu" />
         <script
           dangerouslySetInnerHTML={{
             __html: `
               (function() {
-                // Dinamik PWA Manifest Bağlama: Kök /manifest.json SADECE ana tanıtım sayfasında (/) yüklenir.
-                // /s/[slug], /[slug] ve /admin?shop=[slug] sayfaları /api/manifest/[slug] kullanır.
+                // Dinamik PWA Manifest Bağlama (iOS Safari + Android Chrome):
+                // Hangi sayfada "Ana Ekrana Ekle" yapılırsa start_url o sayfanın kendi path+query'si olur (scope: "/").
                 try {
                   var p = new URLSearchParams(location.search);
                   var shopParam = (p.get('shop') || '').trim();
                   var pathname = location.pathname || '/';
-                  var manifestHref = '';
+                  var search = location.search || '';
+                  var targetStartUrl = pathname + search;
 
-                  if (pathname.indexOf('/s/') === 0) {
-                    var sSlug = pathname.slice(3).split('/')[0];
-                    if (sSlug) manifestHref = '/api/manifest/' + encodeURIComponent(decodeURIComponent(sSlug));
-                  } else if (pathname === '/admin' || pathname.indexOf('/admin/') === 0) {
-                    var adminSlug = shopParam;
-                    if (!adminSlug) {
-                      try {
-                        var ls = JSON.parse(localStorage.getItem('vip_barber_persistent_admin_session_v1') || 'null');
-                        adminSlug = localStorage.getItem('pwa_locked_shop_id') || (ls && ls.shopSlug) || '';
-                      } catch(e) {}
-                    }
-                    if (adminSlug) {
-                      manifestHref = '/api/manifest/' + encodeURIComponent(adminSlug) + '?mode=admin';
-                    }
-                  } else if (pathname === '/') {
-                    if (shopParam) {
-                      manifestHref = '/api/manifest/' + encodeURIComponent(shopParam);
-                    } else {
-                      manifestHref = '/manifest.json?v=2';
-                    }
-                  } else {
-                    var firstSeg = pathname.replace(/^\\/+/, '').split('/')[0];
-                    var reserved = ['admin', 'super-admin', 'api', 'reels'];
-                    if (firstSeg && reserved.indexOf(firstSeg.toLowerCase()) === -1) {
-                      manifestHref = '/api/manifest/' + encodeURIComponent(decodeURIComponent(firstSeg));
-                    }
+                  if ((pathname === '/admin' || pathname.indexOf('/admin/') === 0) && !shopParam) {
+                    try {
+                      var ls = JSON.parse(localStorage.getItem('vip_barber_persistent_admin_session_v1') || 'null');
+                      var adminSlug = localStorage.getItem('pwa_locked_shop_id') || (ls && ls.shopSlug) || '';
+                      if (adminSlug) {
+                        targetStartUrl = '/admin?shop=' + encodeURIComponent(adminSlug);
+                      }
+                    } catch(e) {}
                   }
 
-                  if (manifestHref) {
-                    var existingManifest = document.querySelector('link[rel="manifest"]');
-                    if (existingManifest) {
-                      if (existingManifest.getAttribute('href') !== manifestHref) {
-                        existingManifest.setAttribute('href', manifestHref);
-                      }
-                    } else {
-                      var linkEl = document.createElement('link');
-                      linkEl.rel = 'manifest';
-                      linkEl.href = manifestHref;
-                      document.head.appendChild(linkEl);
+                  var manifestHref = '/api/manifest?start_url=' + encodeURIComponent(targetStartUrl);
+                  var existingManifest = document.querySelector('link[rel="manifest"]');
+                  if (existingManifest) {
+                    if (existingManifest.getAttribute('href') !== manifestHref) {
+                      existingManifest.setAttribute('href', manifestHref);
                     }
+                  } else {
+                    var linkEl = document.createElement('link');
+                    linkEl.rel = 'manifest';
+                    linkEl.href = manifestHref;
+                    document.head.appendChild(linkEl);
                   }
                 } catch(e) {}
 
@@ -188,6 +169,7 @@ export default function RootLayout({
               <div className="mx-auto h-[420px] w-[860px] -translate-y-1/2 rounded-full bg-gradient-to-r from-[#b47b48]/20 via-[#c88a53]/15 to-[#9a6334]/20 blur-[135px]" />
               <div className="mx-auto -mt-40 h-[260px] w-[520px] rounded-full bg-[#c88a53]/10 blur-[110px]" />
             </div>
+            <DynamicManifestSync />
             <Navbar />
             <main className="relative z-10 touch-manipulation select-none">{children}</main>
           </BarberProvider>

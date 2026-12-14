@@ -61,11 +61,16 @@ export async function GET(
 
   const shopName = await resolveShopNameBySlug(cleanSlug);
   const isAdminMode = mode === "admin";
+  const rawStartUrl = (request.nextUrl.searchParams.get("start_url") || "").trim();
 
-  const startUrl = isAdminMode
+  const defaultStartUrl = isAdminMode
     ? `/admin?shop=${encodedSlug}`
     : `/s/${encodedSlug}`;
-  const scope = isAdminMode ? "/admin" : `/s/${encodedSlug}`;
+  const startUrl =
+    rawStartUrl.startsWith("/") && !rawStartUrl.startsWith("//")
+      ? rawStartUrl
+      : defaultStartUrl;
+  const scope = "/";
   const displayName = isAdminMode ? `${shopName} Panel` : shopName;
 
   const manifest = {
