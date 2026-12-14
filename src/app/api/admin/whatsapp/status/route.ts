@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import {
+  ensureInstanceWebhook,
   getInstanceStatus,
   loadAuthorizedShopOrSuperAdminState,
   matchesShopIdentifier,
@@ -61,6 +62,9 @@ export async function GET(request: Request) {
     }
 
     const statusResult = await getInstanceStatus(barberInstance);
+    if (statusResult.connected) {
+      void ensureInstanceWebhook(barberInstance);
+    }
     return NextResponse.json({
       ok: statusResult.ok,
       shopSlug: targetShop.slug,
@@ -93,6 +97,9 @@ export async function GET(request: Request) {
   }
 
   const statusResult = await getInstanceStatus(instanceName);
+  if (statusResult.connected) {
+    void ensureInstanceWebhook(instanceName);
+  }
   let nextEnabled = Boolean(targetShop.whatsappEnabled);
 
   // Durum "open" ise dükkanda whatsappEnabled: true olarak kalıcı güncelle

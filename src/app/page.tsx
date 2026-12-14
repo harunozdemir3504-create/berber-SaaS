@@ -442,10 +442,23 @@ export default function CustomerBookingPage() {
     }
   }, [currentShopSlug, realBarbers, barbers]);
 
-  // Sayfa ilk açıldığında henüz berber seçilmemişse ilk personeli seç (Randevu eklenince sıfırlanmaz!)
+  // Sayfa ilk açıldığında URL'de ?barber=<id> varsa o ustayı, yoksa ilk personeli seç (Randevu eklenince sıfırlanmaz!)
   useEffect(() => {
     if (!selectedBarberId && realBarbers.length > 0) {
-      setSelectedBarberId(realBarbers[0].id);
+      let preferredId = "";
+      if (typeof window !== "undefined") {
+        try {
+          const urlBarber = new URLSearchParams(window.location.search)
+            .get("barber")
+            ?.trim();
+          if (urlBarber && realBarbers.some((b) => b.id === urlBarber)) {
+            preferredId = urlBarber;
+          }
+        } catch {
+          // ignore
+        }
+      }
+      setSelectedBarberId(preferredId || realBarbers[0].id);
     }
   }, [realBarbers, selectedBarberId]);
 

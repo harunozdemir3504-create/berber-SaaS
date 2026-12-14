@@ -1,5 +1,6 @@
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import { Barber, TenantShop } from "@/data/mockData";
+import { SITE_URL } from "@/lib/siteConfig";
 
 export interface EvolutionPairResult {
   ok: boolean;
@@ -240,6 +241,90 @@ async function evolutionFetch(
 }
 
 /**
+ * Evolution API instance'ına /api/whatsapp-webhook URL'ini otomatik kaydeder (v2 + v1 uyumlu).
+ * Yeni açılan 2. usta veya dükkan instance'larının gelen mesajları webhook'a iletmesini garanti eder.
+ */
+export async function ensureInstanceWebhook(
+  instanceName: string
+): Promise<{ ok: boolean; webhookUrl?: string; error?: string }> {
+  const cleanInstance = (instanceName || "").trim();
+  if (!cleanInstance) {
+    return { ok: false, error: "missing_instance_name" };
+  }
+
+  const { configured } = getEvolutionConfig();
+  if (!configured) {
+    return { ok: false, error: "evolution_not_configured" };
+  }
+
+  const baseSiteUrl = (
+    process.env.NEXT_PUBLIC_SITE_URL ||
+    SITE_URL ||
+    "https://viprandevusistemi.com.tr"
+  )
+    .trim()
+    .replace(/\/+$/, "");
+
+  const webhookSecret = (process.env.WHATSAPP_WEBHOOK_SECRET || "").trim();
+  const webhookUrl = webhookSecret
+    ? `${baseSiteUrl}/api/whatsapp-webhook?secret=${encodeURIComponent(webhookSecret)}`
+    : `${baseSiteUrl}/api/whatsapp-webhook`;
+
+  try {
+    // Evolution API v2 formatı: { webhook: { enabled, url, webhookByEvents, webhookBase64, events } }
+    let res = await evolutionFetch(
+      `/webhook/set/${encodeURIComponent(cleanInstance)}`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          webhook: {
+            enabled: true,
+            url: webhookUrl,
+            webhookByEvents: false,
+            webhookBase64: false,
+            events: ["MESSAGES_UPSERT"],
+          },
+        }),
+      },
+      SEND_TIMEOUT_MS
+    );
+
+    // Evolution API v1 geriye dönük uyumluluk
+    if (res.status === 400 || res.status === 422) {
+      res = await evolutionFetch(
+        `/webhook/set/${encodeURIComponent(cleanInstance)}`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            enabled: true,
+            url: webhookUrl,
+            webhook_by_events: false,
+            events: ["MESSAGES_UPSERT"],
+          }),
+        },
+        SEND_TIMEOUT_MS
+      );
+    }
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      console.error(
+        `[Evolution ensureInstanceWebhook Error - ${cleanInstance}] HTTP ${res.status}:`,
+        errText.slice(0, 200)
+      );
+      return { ok: false, webhookUrl, error: `HTTP ${res.status}` };
+    }
+
+    return { ok: true, webhookUrl };
+  } catch (error) {
+    const msg =
+      error instanceof Error ? error.message : "Webhook ayarlama hatası";
+    console.error(`[Evolution ensureInstanceWebhook Exception - ${cleanInstance}]:`, msg);
+    return { ok: false, webhookUrl, error: msg };
+  }
+}
+
+/**
  * 1) Önce Evolution API üzerinde instance yoksa oluşturur (POST /instance/create).
  * 2) Ardından telefon numarasıyla 8 haneli eşleştirme kodunu (pairingCode) çeker
  *    (GET /instance/connect/{instanceName}?number={temizNumara}).
@@ -310,6 +395,9 @@ export async function createAndPairInstance(
         };
       }
     }
+
+    // Instance oluşturulduktan veya mevcut olduğu doğrulandıktan sonra webhook'u otomatik bağla
+    void ensureInstanceWebhook(cleanInstance);
 
     // Adım 2: 8 haneli eşleştirme kodunu çek (GET /instance/connect/{instanceName}?number={cleanPhone})
     const connectRes = await evolutionFetch(
@@ -454,6 +542,9 @@ export async function createAndGetQrCode(
         };
       }
     }
+
+    // Yeni veya mevcut QR instance'ına webhook URL'ini otomatik bağla
+    void ensureInstanceWebhook(cleanInstance);
 
     const connectRes = await evolutionFetch(
       `/instance/connect/${encodeURIComponent(cleanInstance)}`,

@@ -4,6 +4,7 @@ import {
   buildShopInstanceName,
   getEvolutionConfig,
   normalizeEvolutionPhone,
+  sanitizeEvolutionInstanceName,
   sendEvolutionMessage,
 } from "@/lib/evolution";
 import { getShopBookingUrl, SITE_URL } from "@/lib/siteConfig";
@@ -11,6 +12,7 @@ import {
   DEFAULT_AUTO_REPLY_COOLDOWN_HOURS,
   DEFAULT_AUTO_REPLY_MAX_COUNT,
   DEFAULT_AUTO_REPLY_MESSAGE,
+  type Barber,
   type TenantShop,
 } from "@/data/mockData";
 
@@ -245,24 +247,68 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function matchesShopInstance(shop: TenantShop, incomingInstance: string): boolean {
-  const target = incomingInstance.trim().toLowerCase();
-  if (!target) return false;
+function extractIncomingInstance(payload: Record<string, unknown>): string {
+  const candidates: unknown[] = [
+    payload.instance,
+    payload.instanceName,
+    (payload.instance as Record<string, unknown> | undefined)?.instanceName,
+    (payload.data as Record<string, unknown> | undefined)?.instance,
+    (payload.data as Record<string, unknown> | undefined)?.instanceName,
+  ];
+  for (const c of candidates) {
+    if (typeof c === "string" && c.trim().length > 0) {
+      return c.trim();
+    }
+  }
+  return "";
+}
 
-  const barberInstances = Array.isArray(shop.barbers)
-    ? shop.barbers.map((b) => b?.whatsappInstance)
-    : [];
+function instanceNamesMatch(candidate: string | undefined | null, incoming: string): boolean {
+  if (!candidate || typeof candidate !== "string") return false;
+  const rawCand = candidate.trim().toLowerCase();
+  const rawInc = incoming.trim().toLowerCase();
+  if (!rawCand || !rawInc) return false;
+  if (rawCand === rawInc) return true;
 
-  const candidates = [
-    shop.whatsappInstanceName,
-    shop.shopSettings?.whatsappInstanceName,
-    buildShopInstanceName(shop),
-    ...barberInstances,
-  ]
-    .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
-    .map((v) => v.trim().toLowerCase());
+  const sanCand = sanitizeEvolutionInstanceName(rawCand);
+  const sanInc = sanitizeEvolutionInstanceName(rawInc);
+  return Boolean(sanCand && sanInc && sanCand === sanInc);
+}
 
-  return candidates.includes(target);
+function findMatchingShopAndBarber(
+  shops: TenantShop[],
+  incomingInstance: string
+): { shop: TenantShop; matchedBarber?: Barber } | null {
+  if (!incomingInstance.trim()) return null;
+
+  // 1) Önce usta/personel bazlı özel whatsappInstance eşleşmesini kontrol et
+  for (const shop of shops) {
+    if (!shop || !Array.isArray(shop.barbers)) continue;
+    const matchedBarber = shop.barbers.find(
+      (b) =>
+        b &&
+        !b.isAnyOption &&
+        instanceNamesMatch(b.whatsappInstance, incomingInstance)
+    );
+    if (matchedBarber) {
+      return { shop, matchedBarber };
+    }
+  }
+
+  // 2) Dükkanın ana WhatsApp instance'ı ile eşleştir
+  for (const shop of shops) {
+    if (!shop) continue;
+    const shopCandidates = [
+      shop.whatsappInstanceName,
+      shop.shopSettings?.whatsappInstanceName,
+      buildShopInstanceName(shop),
+    ];
+    if (shopCandidates.some((c) => instanceNamesMatch(c, incomingInstance))) {
+      return { shop };
+    }
+  }
+
+  return null;
 }
 
 /**
@@ -314,13 +360,8 @@ export async function POST(request: Request) {
       });
     }
 
-    // 2. Instance adını çek (Multi-tenant eşleştirme anahtarı)
-    const rawInstance = String(
-      payload.instance ||
-        payload.instanceName ||
-        (payload.data as Record<string, unknown> | undefined)?.instance ||
-        ""
-    ).trim();
+    // 2. Instance adını çek (Multi-tenant eşleştirme anahtarı — string veya nesne formatını destekler)
+    const rawInstance = extractIncomingInstance(payload);
 
     if (!rawInstance) {
       logWebhookSkip("missing_instance");
@@ -449,15 +490,30 @@ export async function POST(request: Request) {
       ? ((stateRow?.data as { shops?: TenantShop[] }).shops as TenantShop[])
       : [];
 
-    const shop = shops.find((s) => matchesShopInstance(s, rawInstance));
-    if (!shop) {
-      logWebhookSkip("shop_not_found_for_instance", { instance: rawInstance });
+    const matched = findMatchingShopAndBarber(shops, rawInstance);
+    if (!matched) {
+      const knownInstances = shops.flatMap((s) => [
+        s.whatsappInstanceName || s.shopSettings?.whatsappInstanceName || buildShopInstanceName(s),
+        ...(Array.isArray(s.barbers)
+          ? s.barbers
+              .map((b) => b?.whatsappInstance)
+              .filter((v): v is string => Boolean(v && v.trim()))
+          : []),
+      ]);
+      console.error("[WhatsApp Webhook] shop_not_found_for_instance", {
+        incomingInstance: rawInstance,
+        shopCount: shops.length,
+        knownInstances,
+      });
       return NextResponse.json({
         ok: true,
         ignored: true,
         reason: "shop_not_found_for_instance",
+        instance: rawInstance,
       });
     }
+
+    const { shop, matchedBarber } = matched;
 
     const settings = shop.shopSettings;
 
@@ -527,6 +583,9 @@ export async function POST(request: Request) {
 
     // 6. Kalıcı Bekleme Süresi (Cooldown) ve Pencere İçi Maksimum Yanıt Kontrolü
     const shopId = shop.slug.trim().toLowerCase();
+    const cooldownScope = matchedBarber
+      ? `${shopId}:${matchedBarber.id}`
+      : shopId;
     const cooldownPhoneKey = sender.cooldownKey;
     const cooldownHours =
       Number.isFinite(Number(settings.autoReplyCooldownHours)) &&
@@ -540,7 +599,7 @@ export async function POST(request: Request) {
         : DEFAULT_AUTO_REPLY_MAX_COUNT;
     const cooldownMs = cooldownHours * 60 * 60 * 1000;
     const nowMs = Date.now();
-    const memKey = `${shopId}:${cooldownPhoneKey}`;
+    const memKey = `${cooldownScope}:${cooldownPhoneKey}`;
 
     const prevMemState = memoryAutoReplyMap.get(memKey);
     if (prevMemState?.lockUntil && nowMs < prevMemState.lockUntil) {
@@ -674,29 +733,32 @@ export async function POST(request: Request) {
     const delayMs = 1500 + Math.floor(Math.random() * 500);
     await sleep(delayMs);
 
-    // SADECE ilgili dükkanın `/s/[shopSlug]` randevu linkini üret
-    const bookingLink = getShopBookingUrl(shop.slug).replace(
+    // SADECE ilgili dükkanın `/s/[shopSlug]` randevu linkini üret (usta hattından geldiyse ?barber=<id> ile ustayı ön-seç)
+    const baseBookingLink = getShopBookingUrl(shop.slug).replace(
       /^http:\/\/localhost:\d+/i,
       SITE_URL.replace(/\/+$/, "")
     );
+    const bookingLink = matchedBarber
+      ? `${baseBookingLink}?barber=${encodeURIComponent(matchedBarber.id)}`
+      : baseBookingLink;
+
     const rawTemplate =
       settings.autoReplyMessage && settings.autoReplyMessage.trim().length > 0
         ? settings.autoReplyMessage.trim()
         : DEFAULT_AUTO_REPLY_MESSAGE;
 
+    const replaceVars = (tpl: string) =>
+      tpl
+        .replace(/\{link\}/gi, bookingLink)
+        .replace(/\{dukkan\}/gi, shop.name || "")
+        .replace(/\{berber\}/gi, matchedBarber?.name || shop.name || "");
+
     const renderedReply = rawTemplate.includes("{link}")
-      ? rawTemplate
-          .replace(/\{link\}/gi, bookingLink)
-          .replace(/\{dukkan\}/gi, shop.name || "")
-      : `${rawTemplate.replace(/\{dukkan\}/gi, shop.name || "")}\n${bookingLink}`;
+      ? replaceVars(rawTemplate)
+      : `${replaceVars(rawTemplate)}\n${bookingLink}`;
 
-    const matchedBarberInstance = (shop.barbers || [])
-      .map((b) => (b?.whatsappInstance || "").trim())
-      .find((inst) => inst && inst.toLowerCase() === rawInstance.toLowerCase());
-
-    const instanceToUse =
-      matchedBarberInstance ||
-      (shop.whatsappInstanceName || shop.shopSettings?.whatsappInstanceName || rawInstance).trim();
+    // Mesaj hangi Evolution instance'ına geldiyse (dükkan ana hattı veya 2. usta hattı) doğrudan o hattan yanıt ver!
+    const instanceToUse = rawInstance.trim();
 
     const sendRes = await sendEvolutionMessage(
       instanceToUse,
@@ -705,6 +767,14 @@ export async function POST(request: Request) {
     );
 
     if (sendRes.ok) {
+      console.log("[WhatsApp Webhook] auto_reply_sent", {
+        instance: instanceToUse,
+        shopSlug: shop.slug,
+        barberId: matchedBarber?.id || null,
+        target: sender.replyTarget,
+        matchedKeyword,
+        bookingLink,
+      });
       // Kilit süresini kaldır, güncel sayaç ve pencereyi bellekte tut
       memoryAutoReplyMap.set(memKey, {
         windowStartedAt: nextWindowStartMs,
@@ -757,9 +827,11 @@ export async function POST(request: Request) {
         console.warn("[WhatsApp Webhook] Cooldown yazma uyarısı:", logWriteErr);
       }
     } else {
-      logWebhookSkip(sender.isLidFallback ? "lid_unresolved" : "send_failed", {
+      console.error("[WhatsApp Webhook] auto_reply_send_failed", {
+        reason: sender.isLidFallback ? "lid_unresolved" : "send_failed",
         instance: instanceToUse,
         shopSlug: shop.slug,
+        barberId: matchedBarber?.id || null,
         target: sender.replyTarget,
         lidFallback: sender.isLidFallback,
         sendResult: sendRes,
