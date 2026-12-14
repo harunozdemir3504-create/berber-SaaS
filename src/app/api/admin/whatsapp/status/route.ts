@@ -62,9 +62,9 @@ export async function GET(request: Request) {
     }
 
     const statusResult = await getInstanceStatus(barberInstance);
-    if (statusResult.connected) {
-      await ensureInstanceWebhook(barberInstance);
-    }
+    const webhookResult = statusResult.connected
+      ? await ensureInstanceWebhook(barberInstance)
+      : null;
     return NextResponse.json({
       ok: statusResult.ok,
       shopSlug: targetShop.slug,
@@ -72,6 +72,8 @@ export async function GET(request: Request) {
       state: statusResult.state,
       connected: statusResult.connected,
       whatsappInstance: barberInstance,
+      webhookConfigured: webhookResult ? webhookResult.ok : undefined,
+      webhookError: webhookResult && !webhookResult.ok ? webhookResult.error : undefined,
       error: statusResult.error,
     });
   }

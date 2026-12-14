@@ -178,10 +178,16 @@ export default function BarberWhatsAppConnectPanel({
       if (isConn) {
         setQrCodeBase64(null);
         setPairingCode(null);
+        const webhookNote =
+          data.webhookConfigured === true
+            ? " Oto-cevap webhook aktif ✓"
+            : data.webhookError
+            ? ` (Webhook uyarısı: ${data.webhookError})`
+            : "";
         notify(
           `${barber.name} WhatsApp Bağlı ✅`,
-          `${targetInst} hattı aktif (${data.state}). Bu ustanın randevuları kendi hattından gidecek.`,
-          "success"
+          `${targetInst} hattı aktif (${data.state}). Bu ustanın randevuları kendi hattından gidecek.${webhookNote}`,
+          data.webhookError ? "warning" : "success"
         );
       } else {
         notify(

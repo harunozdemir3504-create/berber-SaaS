@@ -241,7 +241,7 @@ async function evolutionFetch(
 }
 
 /**
- * Evolution API instance'ına /api/whatsapp-webhook URL'ini otomatik kaydeder (v2 + v1 uyumlu).
+ * Evolution API instance'ına /api/whatsapp-webhook URL'ini otomatik kaydeder (v2.2+, v2.0 ve v1 uyumlu).
  * Yeni açılan 2. usta veya dükkan instance'larının gelen mesajları webhook'a iletmesini garanti eder.
  */
 export async function ensureInstanceWebhook(
@@ -270,56 +270,84 @@ export async function ensureInstanceWebhook(
     ? `${baseSiteUrl}/api/whatsapp-webhook?secret=${encodeURIComponent(webhookSecret)}`
     : `${baseSiteUrl}/api/whatsapp-webhook`;
 
-  try {
-    // Evolution API v2 formatı: { webhook: { enabled, url, webhookByEvents, webhookBase64, events } }
-    let res = await evolutionFetch(
-      `/webhook/set/${encodeURIComponent(cleanInstance)}`,
-      {
-        method: "POST",
-        body: JSON.stringify({
-          webhook: {
-            enabled: true,
-            url: webhookUrl,
-            webhookByEvents: false,
-            webhookBase64: false,
-            events: ["MESSAGES_UPSERT"],
-          },
-        }),
+  // Evolution API sürümleri arasında /webhook/set payload şemaları farklılık gösterir:
+  // 1) v2.1 / v2.2 / v2.3: { webhook: { enabled, url, byEvents, base64, events } }
+  // 2) v2.0.x:             { webhook: { enabled, url, webhookByEvents, webhookBase64, events } }
+  // 3) v1.x:               { enabled, url, webhook_by_events, webhook_base64, events }
+  const payloads: Record<string, unknown>[] = [
+    {
+      webhook: {
+        enabled: true,
+        url: webhookUrl,
+        byEvents: false,
+        base64: false,
+        events: ["MESSAGES_UPSERT"],
       },
-      SEND_TIMEOUT_MS
-    );
+    },
+    {
+      webhook: {
+        enabled: true,
+        url: webhookUrl,
+        webhookByEvents: false,
+        webhookBase64: false,
+        events: ["MESSAGES_UPSERT"],
+      },
+    },
+    {
+      enabled: true,
+      url: webhookUrl,
+      webhook_by_events: false,
+      webhook_base64: false,
+      events: ["MESSAGES_UPSERT"],
+    },
+  ];
 
-    // Evolution API v1 geriye dönük uyumluluk
-    if (res.status === 400 || res.status === 422) {
-      res = await evolutionFetch(
+  let lastStatus = 0;
+  let lastErrBody = "";
+
+  try {
+    for (const payload of payloads) {
+      const res = await evolutionFetch(
         `/webhook/set/${encodeURIComponent(cleanInstance)}`,
         {
           method: "POST",
-          body: JSON.stringify({
-            enabled: true,
-            url: webhookUrl,
-            webhook_by_events: false,
-            events: ["MESSAGES_UPSERT"],
-          }),
+          body: JSON.stringify(payload),
         },
         SEND_TIMEOUT_MS
       );
+
+      if (res.ok) {
+        console.log(
+          `[Evolution ensureInstanceWebhook OK - ${cleanInstance}] -> ${webhookUrl}`
+        );
+        return { ok: true, webhookUrl };
+      }
+
+      lastStatus = res.status;
+      lastErrBody = (await res.text().catch(() => "")).slice(0, 250);
+
+      // Sadece şema/validation hatalarında (400/422) bir sonraki sürüm formatını dene
+      if (res.status !== 400 && res.status !== 422) {
+        break;
+      }
     }
 
-    if (!res.ok) {
-      const errText = await res.text().catch(() => "");
-      console.error(
-        `[Evolution ensureInstanceWebhook Error - ${cleanInstance}] HTTP ${res.status}:`,
-        errText.slice(0, 200)
-      );
-      return { ok: false, webhookUrl, error: `HTTP ${res.status}` };
-    }
-
-    return { ok: true, webhookUrl };
+    console.error(
+      `[Evolution ensureInstanceWebhook Error - ${cleanInstance}] HTTP ${lastStatus}:`,
+      lastErrBody
+    );
+    return {
+      ok: false,
+      webhookUrl,
+      error: `HTTP ${lastStatus}${lastErrBody ? `: ${lastErrBody}` : ""}`,
+    };
   } catch (error) {
     const msg =
       error instanceof Error ? error.message : "Webhook ayarlama hatası";
-    console.error(`[Evolution ensureInstanceWebhook Exception - ${cleanInstance}]:`, msg);
+    console.error(
+      `[Evolution ensureInstanceWebhook Exception - ${cleanInstance}]:`,
+      msg
+    );
     return { ok: false, webhookUrl, error: msg };
   }
 }
