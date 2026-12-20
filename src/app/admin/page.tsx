@@ -360,7 +360,7 @@ export default function AdminDashboardPage() {
     allowBlockTab?: boolean;
   }>({
     open: false,
-    mode: "new",
+    mode: "registered",
     dateIso: "",
   });
   // Gün Seçici Şerit: Varsayılan olarak her zaman "Bugün" ("today") seçili gelir
@@ -4522,10 +4522,10 @@ export default function AdminDashboardPage() {
                 onClick={() => openQuickCreateModal({ mode: "registered" })}
                 style={{
                   backgroundColor: "#FFFFFF",
-                  borderColor: "#E2E8F0",
-                  color: "#0F172A",
+                  borderColor: "#10B981",
+                  color: "#059669",
                 }}
-                className="admin-light-keep flex h-11 w-full items-center justify-center gap-2 rounded-xl border px-4 text-xs sm:text-[13px] font-extrabold shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition hover:border-[#10B981] hover:bg-[#F8FAFC] active:scale-[0.99] cursor-pointer"
+                className="admin-light-keep flex h-11 w-full items-center justify-center gap-2 rounded-xl border px-4 text-xs sm:text-[13px] font-extrabold shadow-[0_1px_2px_rgba(16,185,129,0.08)] transition hover:bg-[#ECFDF5] active:scale-[0.99] cursor-pointer"
               >
                 <UserCheck className="h-4 w-4 shrink-0 text-[#10B981]" />
                 <span>Kayıtlı Müşteri Randevusu Oluştur</span>
@@ -4536,10 +4536,10 @@ export default function AdminDashboardPage() {
                 onClick={() => openQuickCreateModal({ mode: "new" })}
                 style={{
                   backgroundColor: "#FFFFFF",
-                  borderColor: "#10B981",
-                  color: "#059669",
+                  borderColor: "#E2E8F0",
+                  color: "#0F172A",
                 }}
-                className="admin-light-keep flex h-11 w-full items-center justify-center gap-2 rounded-xl border px-4 text-xs sm:text-[13px] font-extrabold shadow-[0_1px_2px_rgba(16,185,129,0.08)] transition hover:bg-[#ECFDF5] active:scale-[0.99] cursor-pointer"
+                className="admin-light-keep flex h-11 w-full items-center justify-center gap-2 rounded-xl border px-4 text-xs sm:text-[13px] font-extrabold shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition hover:border-[#10B981] hover:bg-[#F8FAFC] active:scale-[0.99] cursor-pointer"
               >
                 <UserPlus className="h-4 w-4 shrink-0 text-[#10B981]" />
                 <span>Yeni Müşteri Randevusu Oluştur</span>
@@ -4694,7 +4694,7 @@ export default function AdminDashboardPage() {
                 onSelectAppointment={(apt) => setSelectedDetailApt(apt)}
                 onSelectEmptySlot={(clickedBarberId, clickedTime) =>
                   openQuickCreateModal({
-                    mode: "new",
+                    mode: "registered",
                     dateIso: toStrictIsoDate(currentTimelineDayId),
                     time: clickedTime,
                     barberId: clickedBarberId,
@@ -7563,7 +7563,7 @@ export default function AdminDashboardPage() {
             {/* 3. ➕ Hızlı Ekle */}
             <button
               type="button"
-              onClick={() => openQuickCreateModal({ mode: "new", allowBlockTab: true })}
+              onClick={() => openQuickCreateModal({ mode: "registered", allowBlockTab: true })}
               style={{ backgroundColor: "transparent", color: "#16A34A" }}
               className="admin-light-keep flex flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-1.5 text-xs font-extrabold transition hover:bg-[#ECFDF5] cursor-pointer"
             >

@@ -525,22 +525,6 @@ export default function AdminQuickCreateModal({
             <button
               type="button"
               onClick={() => {
-                setMode("new");
-                setErrorMsg("");
-              }}
-              style={
-                mode === "new"
-                  ? { backgroundColor: "#FFFFFF", color: "#0F172A" }
-                  : { backgroundColor: "transparent", color: "#64748B" }
-              }
-              className="admin-light-keep flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-bold shadow-none transition cursor-pointer"
-            >
-              <UserPlus className="h-3.5 w-3.5 text-[#10B981]" />
-              <span>Yeni Müşteri</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
                 setMode("registered");
                 setErrorMsg("");
               }}
@@ -553,6 +537,22 @@ export default function AdminQuickCreateModal({
             >
               <UserCheck className="h-3.5 w-3.5 text-[#10B981]" />
               <span>Kayıtlı Müşteri</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode("new");
+                setErrorMsg("");
+              }}
+              style={
+                mode === "new"
+                  ? { backgroundColor: "#FFFFFF", color: "#0F172A" }
+                  : { backgroundColor: "transparent", color: "#64748B" }
+              }
+              className="admin-light-keep flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-bold shadow-none transition cursor-pointer"
+            >
+              <UserPlus className="h-3.5 w-3.5 text-[#10B981]" />
+              <span>Yeni Müşteri</span>
             </button>
             {allowBlockTab && (
               <button
