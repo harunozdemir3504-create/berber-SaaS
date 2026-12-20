@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeftRight, Clock, Lock, Move, X } from "lucide-react";
+import { ArrowLeftRight, Clock, Lock, Move, X, Zap } from "lucide-react";
 import { useTheme } from "@/context/ThemeContext";
 import type { Appointment, Barber, ShopSettings } from "@/data/mockData";
 
@@ -496,7 +496,7 @@ export default function AdminHorizontalCalendar({
           <div className="flex items-center gap-2 min-w-0">
             <Move className="h-4 w-4 shrink-0 text-[#10B981] dark:text-[#dfc39e]" />
             <span className="truncate font-extrabold">
-              {movingApt.customerName} ({movingApt.time}) taşınıyor — Yeni boş saate dokunun
+              {movingApt.customerName} ({movingApt.time}) taşınıyor — Yeni saate veya başka usta sütununa dokunun
             </span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
@@ -870,7 +870,7 @@ export default function AdminHorizontalCalendar({
                         title={`${apt.customerName} — ${servicesLabel} (${apt.time}) • Taşımak için basılı tutun`}
                         className="admin-light-keep flex flex-col justify-center overflow-hidden rounded-lg px-2 py-1 text-left transition active:scale-[0.99] cursor-pointer"
                       >
-                        {/* Satır 1: Kalın Müşteri Adı */}
+                        {/* Satır 1: Kalın Müşteri Adı (+ Erken Gelebilir ⚡ İşareti) */}
                         <div
                           style={{
                             color: isBlocked
@@ -883,6 +883,14 @@ export default function AdminHorizontalCalendar({
                         >
                           {isBlocked && (
                             <Lock className="h-3 w-3 shrink-0 opacity-75" />
+                          )}
+                          {!isBlocked && apt.canComeEarly && (
+                            <span
+                              title="Erken saat boşalırsa gelebilir"
+                              className="inline-flex shrink-0 items-center justify-center rounded bg-amber-400/25 p-0.5 text-amber-600 dark:text-amber-400"
+                            >
+                              <Zap className="h-2.5 w-2.5 fill-current" />
+                            </span>
                           )}
                           <span className="truncate">
                             {isBlocked

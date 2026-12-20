@@ -2266,29 +2266,47 @@ export default function AdminDashboardPage() {
     const apt = dragConfirmModal.appointment;
     const newTime = dragConfirmModal.targetTime;
     const targetBarberId = dragConfirmModal.targetBarberId;
+    const targetBarber = targetBarberId
+      ? realBarbers.find((b) => b.id === targetBarberId)
+      : undefined;
+    const isBarberChanged = Boolean(targetBarber && targetBarber.id !== apt.barberId);
+    const isTimeChanged = apt.time !== newTime;
     const strictDate = toStrictIsoDate(currentTimelineDayId);
     const dayMeta = resolveDayMetadata(strictDate);
 
     void runWithUpdatingLock(apt.id, () => {
-      if (targetBarberId && targetBarberId !== apt.barberId) {
-        const targetBarber = realBarbers.find((b) => b.id === targetBarberId);
-        if (targetBarber) {
-          updateAppointmentBarber(
-            apt.id,
-            targetBarber.id,
-            targetBarber.name,
-            targetBarber.chairName
-          );
-        }
+      if (isBarberChanged && targetBarber) {
+        updateAppointmentBarber(
+          apt.id,
+          targetBarber.id,
+          targetBarber.name,
+          targetBarber.chairName
+        );
       }
-      shiftAppointmentToEarlySlot(apt.id, newTime, strictDate, dayMeta.chipLabel);
+      if (isTimeChanged) {
+        shiftAppointmentToEarlySlot(apt.id, newTime, strictDate, dayMeta.chipLabel);
+      }
       setDragConfirmModal({ isOpen: false, appointment: null, targetTime: "" });
 
-      triggerToast(
-        "Randevu Saati Güncellendi! ⏰",
-        `${apt.customerName} adlı müşterinin randevusu saat ${newTime} olarak taşındı. Eski saat (${apt.time}) anında boşa çıkarıldı.`,
-        "success"
-      );
+      if (isBarberChanged && isTimeChanged && targetBarber) {
+        triggerToast(
+          "Usta & Saat Güncellendi! 💈⏰",
+          `${apt.customerName} randevusu ${targetBarber.name} ustaya ve saat ${newTime} dilimine taşındı.`,
+          "success"
+        );
+      } else if (isBarberChanged && targetBarber) {
+        triggerToast(
+          "Usta Değiştirildi! 💈",
+          `${apt.customerName} (${apt.time}) randevusu ${apt.barberName} ➔ ${targetBarber.name} olarak aktarıldı.`,
+          "success"
+        );
+      } else {
+        triggerToast(
+          "Randevu Saati Güncellendi! ⏰",
+          `${apt.customerName} adlı müşterinin randevusu saat ${newTime} olarak taşındı. Eski saat (${apt.time}) anında boşa çıkarıldı.`,
+          "success"
+        );
+      }
     });
   };
 
@@ -5166,6 +5184,26 @@ export default function AdminDashboardPage() {
                                   ? "Kapalı / Mola"
                                   : apt.customerName}
                               </span>
+                              {apt.canComeEarly && !apt.isBlockedSlot && (
+                                <span
+                                  style={
+                                    isDark
+                                      ? {
+                                          backgroundColor: "rgba(245,158,11,0.22)",
+                                          color: "#fcd34d",
+                                        }
+                                      : {
+                                          backgroundColor: "#FEF3C7",
+                                          color: "#B45309",
+                                        }
+                                  }
+                                  title="Erken saat boşalırsa gelebilir"
+                                  className="admin-light-keep inline-flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-bold"
+                                >
+                                  <Zap className="h-2.5 w-2.5 fill-current" />
+                                  <span>Erken</span>
+                                </span>
+                              )}
                               {apt.status === "pending" && !apt.isBlockedSlot && (
                                 <span
                                   style={
@@ -8352,9 +8390,19 @@ export default function AdminDashboardPage() {
           )}
 
           {/* ===================================================================== */}
-          {/* SÜRÜKLE - BIRAK SAAT DEĞİŞİKLİĞİ ONAY MODALI                         */}
+          {/* SÜRÜKLE - BIRAK SAAT & USTA DEĞİŞİKLİĞİ ONAY MODALI                   */}
           {/* ===================================================================== */}
-          {dragConfirmModal.isOpen && dragConfirmModal.appointment && (
+          {dragConfirmModal.isOpen && dragConfirmModal.appointment && (() => {
+            const modalApt = dragConfirmModal.appointment;
+            const targetBarber = dragConfirmModal.targetBarberId
+              ? realBarbers.find((b) => b.id === dragConfirmModal.targetBarberId)
+              : undefined;
+            const isBarberChanged = Boolean(
+              targetBarber && targetBarber.id !== modalApt.barberId
+            );
+            const isTimeChanged = modalApt.time !== dragConfirmModal.targetTime;
+
+            return (
             <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
               <motion.div
                 initial={{ opacity: 0, scale: 0.95 }}
@@ -8364,14 +8412,24 @@ export default function AdminDashboardPage() {
               >
                 <div className="flex items-center gap-3 mb-4">
                   <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-500/20 text-amber-400 border border-amber-500/30">
-                    <Clock className="h-6 w-6 stroke-[2.5]" />
+                    {isBarberChanged ? (
+                      <Scissors className="h-6 w-6 stroke-[2.3]" />
+                    ) : (
+                      <Clock className="h-6 w-6 stroke-[2.5]" />
+                    )}
                   </div>
                   <div>
                     <h3 className="text-base font-black text-[#fdf8f5]">
-                      🔄 Saat Değişikliği Onayı
+                      {isBarberChanged && isTimeChanged
+                        ? "💈 Usta & Saat Değişikliği Onayı"
+                        : isBarberChanged
+                        ? "💈 Usta Değişikliği Onayı"
+                        : "🔄 Saat Değişikliği Onayı"}
                     </h3>
                     <p className="text-xs text-stone-400 font-medium">
-                      Randevu saatini taşımak üzeresiniz
+                      {isBarberChanged
+                        ? "Randevuyu başka bir ustaya aktarmak üzeresiniz"
+                        : "Randevu saatini taşımak üzeresiniz"}
                     </p>
                   </div>
                 </div>
@@ -8380,36 +8438,84 @@ export default function AdminDashboardPage() {
                   <div className="flex items-center justify-between text-xs font-bold text-stone-300">
                     <span>Müşteri:</span>
                     <span className="text-sm font-black text-[#fdf8f5]">
-                      {dragConfirmModal.appointment.customerName}
+                      {modalApt.customerName}
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-xs font-bold text-stone-300">
                     <span>İşlem:</span>
                     <span className="text-xs font-extrabold text-[#dfc39e]">
-                      {dragConfirmModal.appointment.services?.map((s) => s.name).join(", ") || "Hizmet"} ({dragConfirmModal.appointment.totalDuration || 30} dk)
+                      {modalApt.services?.map((s) => s.name).join(", ") || "Hizmet"} ({modalApt.totalDuration || 30} dk)
                     </span>
                   </div>
-                  <div className="mt-2 flex items-center justify-center gap-3 rounded-xl bg-white/5 p-3 text-center border border-white/10">
-                    <div className="text-center">
-                      <span className="block text-[10px] font-bold text-stone-400 uppercase">Eski Saat</span>
-                      <span className="text-sm font-black text-rose-300 line-through">
-                        {dragConfirmModal.appointment.time}
-                      </span>
+
+                  {isBarberChanged && targetBarber && (
+                    <div className="mt-2 flex items-center justify-center gap-3 rounded-xl bg-amber-500/10 p-3 text-center border border-amber-500/30">
+                      <div className="text-center min-w-0">
+                        <span className="block text-[10px] font-bold text-stone-400 uppercase">Eski Usta</span>
+                        <span className="text-xs sm:text-sm font-black text-rose-300 line-through truncate block">
+                          {(modalApt.barberName || "Personel").replace(/\s*\(.*?\)/, "")}
+                        </span>
+                      </div>
+                      <span className="text-amber-400 text-lg font-black">➔</span>
+                      <div className="text-center min-w-0">
+                        <span className="block text-[10px] font-bold text-stone-400 uppercase">Yeni Usta</span>
+                        <span className="text-sm sm:text-base font-black text-amber-300 truncate block">
+                          {targetBarber.name.replace(/\s*\(.*?\)/, "")}
+                        </span>
+                      </div>
                     </div>
-                    <span className="text-emerald-400 text-lg font-black">➔</span>
-                    <div className="text-center">
-                      <span className="block text-[10px] font-bold text-stone-400 uppercase">Yeni Saat</span>
-                      <span className="text-base font-black text-emerald-400">
-                        {dragConfirmModal.targetTime}
-                      </span>
+                  )}
+
+                  {isTimeChanged && (
+                    <div className="mt-2 flex items-center justify-center gap-3 rounded-xl bg-white/5 p-3 text-center border border-white/10">
+                      <div className="text-center">
+                        <span className="block text-[10px] font-bold text-stone-400 uppercase">Eski Saat</span>
+                        <span className="text-sm font-black text-rose-300 line-through">
+                          {modalApt.time}
+                        </span>
+                      </div>
+                      <span className="text-emerald-400 text-lg font-black">➔</span>
+                      <div className="text-center">
+                        <span className="block text-[10px] font-bold text-stone-400 uppercase">Yeni Saat</span>
+                        <span className="text-base font-black text-emerald-400">
+                          {dragConfirmModal.targetTime}
+                        </span>
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
 
                 <p className="text-xs text-stone-400 text-center mb-5">
-                  &quot;{dragConfirmModal.appointment.customerName}&quot; adlı müşterinin randevusu{" "}
-                  <strong className="text-white font-bold">{dragConfirmModal.appointment.time}</strong> saatinden{" "}
-                  ➔ <strong className="text-emerald-300 font-bold">{dragConfirmModal.targetTime}</strong> saatine taşınacaktır. Emin misiniz?
+                  &quot;{modalApt.customerName}&quot; adlı müşterinin randevusu{" "}
+                  {isBarberChanged && targetBarber ? (
+                    <>
+                      <strong className="text-white font-bold">
+                        {(modalApt.barberName || "Personel").replace(/\s*\(.*?\)/, "")}
+                      </strong>{" "}
+                      ustadan ➔{" "}
+                      <strong className="text-amber-300 font-bold">
+                        {targetBarber.name.replace(/\s*\(.*?\)/, "")}
+                      </strong>{" "}
+                      ustaya
+                      {isTimeChanged ? (
+                        <>
+                          {" "}ve{" "}
+                          <strong className="text-emerald-300 font-bold">
+                            {dragConfirmModal.targetTime}
+                          </strong>{" "}
+                          saatine
+                        </>
+                      ) : (
+                        <> (Saat {modalApt.time})</>
+                      )}{" "}
+                      aktarılacaktır. Emin misiniz?
+                    </>
+                  ) : (
+                    <>
+                      <strong className="text-white font-bold">{modalApt.time}</strong> saatinden{" "}
+                      ➔ <strong className="text-emerald-300 font-bold">{dragConfirmModal.targetTime}</strong> saatine taşınacaktır. Emin misiniz?
+                    </>
+                  )}
                 </p>
 
                 <div className="flex justify-end gap-2.5">
@@ -8427,12 +8533,13 @@ export default function AdminDashboardPage() {
                     onClick={handleConfirmDragReschedule}
                     className="flex-1 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 px-4 py-3 text-xs font-black text-[#06150f] shadow-lg shadow-emerald-500/25 transition hover:brightness-110 active:scale-95"
                   >
-                    Evet, Taşı
+                    {isBarberChanged ? "Evet, Aktar" : "Evet, Taşı"}
                   </button>
                 </div>
               </motion.div>
             </div>
-          )}
+            );
+          })()}
 
           {/* ===================================================================== */}
           {/* HIZLI QR KOD (KAREKOD) MODALI                                         */}
