@@ -16,6 +16,7 @@ import {
   UserPlus,
   X,
 } from "lucide-react";
+import { useTheme } from "@/context/ThemeContext";
 import type {
   Appointment,
   Barber,
@@ -29,6 +30,15 @@ import {
   resolveBarberServices,
   resolveBarberWorkingHours,
 } from "@/data/mockData";
+import {
+  fetchShopCustomers,
+  type CustomerRecord,
+} from "@/lib/customers";
+import {
+  formatPhoneDisplay,
+  hasValidCustomerPhone,
+  stripInvisiblePhoneChars,
+} from "@/lib/whatsapp";
 
 function getServicePriceForBarber(
   service: Service,
@@ -50,15 +60,6 @@ function getServicePriceForBarber(
     ? service.price
     : 0;
 }
-import {
-  fetchShopCustomers,
-  type CustomerRecord,
-} from "@/lib/customers";
-import {
-  formatPhoneDisplay,
-  hasValidCustomerPhone,
-  stripInvisiblePhoneChars,
-} from "@/lib/whatsapp";
 
 export type QuickCreateMode = "registered" | "new" | "block";
 
@@ -128,8 +129,13 @@ export default function AdminQuickCreateModal({
   onCreateAppointment,
   onCreateBlock,
 }: AdminQuickCreateModalProps) {
+  const { theme } = useTheme();
+  const isDark = theme === "dark";
+
   const [mode, setMode] = useState<QuickCreateMode>(initialMode);
-  const [dateIso, setDateIso] = useState<string>(initialDateIso || todayIso);
+  const [dateIso, setDateIso] = useState<string>(
+    initialDateIso && initialDateIso >= todayIso ? initialDateIso : todayIso
+  );
   const [barberId, setBarberId] = useState<string>(
     initialBarberId || barbers[0]?.id || ""
   );
@@ -155,11 +161,13 @@ export default function AdminQuickCreateModal({
 
   const submitLockRef = useRef(false);
 
-  // Modal açıldığında başlangıç değerlerini senkronize et
+  // Modal açıldığında başlangıç değerlerini senkronize et (geçmiş tarih seçiliyse bugüne çek)
   useEffect(() => {
     if (!open) return;
     setMode(initialMode);
-    setDateIso(initialDateIso || todayIso);
+    const safeDate =
+      initialDateIso && initialDateIso >= todayIso ? initialDateIso : todayIso;
+    setDateIso(safeDate);
     const defaultBarber =
       (initialBarberId && barbers.some((b) => b.id === initialBarberId)
         ? initialBarberId
@@ -169,7 +177,14 @@ export default function AdminQuickCreateModal({
       barbers.find((b) => b.id === defaultBarber) || barbers[0];
     const availSrvs = resolveBarberServices(targetBarber, services);
     setSelectedServiceIds(availSrvs[0] ? [availSrvs[0].id] : []);
-    setSelectedTime(initialTime || "");
+
+    // Eğer başlangıç saati geçmişteyse asla ön-seçim yapma
+    const isInitialTimePast =
+      safeDate === todayIso &&
+      Boolean(initialTime) &&
+      timeToMinutes(initialTime || "00:00") + 30 <= nowMinutes;
+    setSelectedTime(isInitialTimePast ? "" : initialTime || "");
+
     setCustomerName("");
     setCustomerPhone("");
     setSelectedCustomer(null);
@@ -177,7 +192,7 @@ export default function AdminQuickCreateModal({
     setSendWhatsApp(true);
     setErrorMsg("");
 
-    if (initialTime) {
+    if (initialTime && !isInitialTimePast) {
       setBlockEndTime(minutesToTime(timeToMinutes(initialTime) + 60));
     } else {
       setBlockEndTime("13:00");
@@ -190,6 +205,7 @@ export default function AdminQuickCreateModal({
     initialTime,
     initialBarberId,
     todayIso,
+    nowMinutes,
     barbers,
     services,
   ]);
@@ -283,8 +299,11 @@ export default function AdminQuickCreateModal({
     );
   }, [selectedBarber, shopSettings, dayMeta.dayOfWeek]);
 
+  // KESİN GEÇMİŞ SAAT FİLTRESİ: Geçmiş tarihlere veya bugün geçmiş saatlere ASLA slot açılmaz
   const availableSlots = useMemo(() => {
     if (!selectedBarber || isDayClosed) return [];
+    if (!dateIso || dateIso < todayIso) return [];
+
     const allDaySlots = getSlotsForDay(dateIso, selectedBarber.id);
     const rawSlots = allDaySlots.filter((s) => s.state === "available");
     const duration = Number(totalDuration) || 30;
@@ -299,18 +318,15 @@ export default function AdminQuickCreateModal({
 
     return rawSlots.filter((slot) => {
       const slotM = timeToMinutes(slot.time);
-      // Eğer takvimde boş bir hücreye doğrudan tıklanmışsa (initialTime === slot.time) ve dolu değilse seçime izin ver
-      const isClickedInitialSlot =
-        Boolean(initialTime) &&
-        slot.time === initialTime &&
-        dateIso === initialDateIso;
-
-      if (isToday && !isClickedInitialSlot && slotM + step <= nowMinutes) {
+      // 1. Bugün geçmiş saatleri KESİN engelle (hiçbir istisna yok)
+      if (isToday && slotM + step <= nowMinutes) {
         return false;
       }
+      // 2. Kapanış saatini aşıyor mu?
       if (slotM + duration > closeM) {
         return false;
       }
+      // 3. Ardışık tüm slotlar boş mu?
       if (slotCount > 1) {
         for (let i = 1; i < slotCount; i++) {
           const nextTime = minutesToTime(slotM + i * step);
@@ -331,8 +347,6 @@ export default function AdminQuickCreateModal({
     shopSettings,
     todayIso,
     nowMinutes,
-    initialTime,
-    initialDateIso,
   ]);
 
   useEffect(() => {
@@ -373,6 +387,11 @@ export default function AdminQuickCreateModal({
     if (submitLockRef.current) return;
     setErrorMsg("");
 
+    if (!dateIso || dateIso < todayIso) {
+      setErrorMsg("Geçmiş bir tarihe randevu veya mola eklenemez.");
+      return;
+    }
+
     if (mode === "block") {
       const startTime = selectedTime || initialTime || "12:00";
       if (timeToMinutes(blockEndTime) <= timeToMinutes(startTime)) {
@@ -405,6 +424,21 @@ export default function AdminQuickCreateModal({
       setErrorMsg("Lütfen uygun bir randevu saati seçin.");
       return;
     }
+
+    // Ekstra güvenlik: submit anında geçmiş saat kontrolü
+    const resolvedHours = resolveBarberWorkingHours(
+      selectedBarber,
+      shopSettings
+    );
+    const step = Math.max(15, resolvedHours.slotInterval || 30);
+    if (
+      dateIso === todayIso &&
+      timeToMinutes(selectedTime) + step <= nowMinutes
+    ) {
+      setErrorMsg("Geçmiş bir saate randevu eklenemez. Lütfen ileri bir saat seçin.");
+      return;
+    }
+
     if (!selectedBarber) {
       setErrorMsg("Personel bulunamadı.");
       return;
@@ -482,24 +516,43 @@ export default function AdminQuickCreateModal({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-[130] flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-[2px] p-0 sm:p-4"
+      className="fixed inset-0 z-[130] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-[2px] p-0 sm:p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        style={{ backgroundColor: "#FFFFFF", borderColor: "#E2E8F0" }}
-        className="admin-light-keep relative flex max-h-[92vh] w-full sm:max-w-lg flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl border shadow-2xl"
+        style={
+          isDark
+            ? { backgroundColor: "#161519", borderColor: "rgba(223,195,158,0.22)" }
+            : { backgroundColor: "#FFFFFF", borderColor: "#E2E8F0" }
+        }
+        className="admin-light-keep relative flex max-h-[88dvh] w-full sm:max-w-lg flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl border shadow-2xl"
       >
         {/* Üst Başlık */}
-        <div className="flex items-center justify-between border-b border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3.5">
+        <div
+          style={
+            isDark
+              ? { backgroundColor: "#111013", borderColor: "rgba(255,255,255,0.08)" }
+              : { backgroundColor: "#F8FAFC", borderColor: "#E2E8F0" }
+          }
+          className="admin-light-keep shrink-0 flex items-center justify-between border-b px-4 py-3"
+        >
           <div>
-            <h3 className="text-sm sm:text-base font-extrabold text-[#0F172A]">
+            <h3
+              className={`text-sm sm:text-base font-extrabold ${
+                isDark ? "text-[#fdf8f5]" : "text-[#0F172A]"
+              }`}
+            >
               {mode === "registered"
                 ? "Kayıtlı Müşteri Randevusu"
                 : mode === "block"
                 ? "Saati Kapat / Mola Ekle"
                 : "Yeni Müşteri Randevusu"}
             </h3>
-            <p className="text-[11px] font-medium text-[#64748B]">
+            <p
+              className={`text-[11px] font-medium ${
+                isDark ? "text-stone-400" : "text-[#64748B]"
+              }`}
+            >
               {dayMeta.fullDate}
               {selectedTime ? ` • Saat ${selectedTime}` : ""}
               {selectedBarber ? ` • ${selectedBarber.name}` : ""}
@@ -508,17 +561,34 @@ export default function AdminQuickCreateModal({
           <button
             type="button"
             onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-full border border-[#E2E8F0] bg-white text-[#475569] hover:bg-slate-100 hover:text-[#0F172A] transition cursor-pointer"
+            style={
+              isDark
+                ? { backgroundColor: "#1f1d22", borderColor: "rgba(255,255,255,0.12)", color: "#fdf8f5" }
+                : { backgroundColor: "#FFFFFF", borderColor: "#E2E8F0", color: "#475569" }
+            }
+            className="admin-light-keep flex h-8 w-8 items-center justify-center rounded-full border transition cursor-pointer"
             aria-label="Kapat"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Mod Seçici Sekmeler */}
-        <div className="border-b border-[#E2E8F0] bg-white px-4 py-2">
+        {/* Mod Seçici Sekmeler (1. Kayıtlı Müşteri | 2. Yeni Müşteri | 3. Mola/Kapat) */}
+        <div
+          style={
+            isDark
+              ? { backgroundColor: "#161519", borderColor: "rgba(255,255,255,0.08)" }
+              : { backgroundColor: "#FFFFFF", borderColor: "#E2E8F0" }
+          }
+          className="admin-light-keep shrink-0 border-b px-4 py-2"
+        >
           <div
-            className={`grid gap-1.5 rounded-xl bg-[#F1F5F9] p-1 ${
+            style={
+              isDark
+                ? { backgroundColor: "#0e0d10" }
+                : { backgroundColor: "#F1F5F9" }
+            }
+            className={`admin-light-keep grid gap-1.5 rounded-xl p-1 ${
               allowBlockTab ? "grid-cols-3" : "grid-cols-2"
             }`}
           >
@@ -530,14 +600,26 @@ export default function AdminQuickCreateModal({
               }}
               style={
                 mode === "registered"
-                  ? { backgroundColor: "#FFFFFF", color: "#0F172A" }
-                  : { backgroundColor: "transparent", color: "#64748B" }
+                  ? isDark
+                    ? { backgroundColor: "#dfc39e", color: "#1a110b" }
+                    : { backgroundColor: "#FFFFFF", color: "#0F172A" }
+                  : {
+                      backgroundColor: "transparent",
+                      color: isDark ? "#a8a29e" : "#64748B",
+                    }
               }
               className="admin-light-keep flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-bold transition cursor-pointer"
             >
-              <UserCheck className="h-3.5 w-3.5 text-[#10B981]" />
+              <UserCheck
+                className={`h-3.5 w-3.5 ${
+                  mode === "registered" && isDark
+                    ? "text-[#1a110b]"
+                    : "text-[#10B981]"
+                }`}
+              />
               <span>Kayıtlı Müşteri</span>
             </button>
+
             <button
               type="button"
               onClick={() => {
@@ -546,14 +628,24 @@ export default function AdminQuickCreateModal({
               }}
               style={
                 mode === "new"
-                  ? { backgroundColor: "#FFFFFF", color: "#0F172A" }
-                  : { backgroundColor: "transparent", color: "#64748B" }
+                  ? isDark
+                    ? { backgroundColor: "#dfc39e", color: "#1a110b" }
+                    : { backgroundColor: "#FFFFFF", color: "#0F172A" }
+                  : {
+                      backgroundColor: "transparent",
+                      color: isDark ? "#a8a29e" : "#64748B",
+                    }
               }
-              className="admin-light-keep flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-bold shadow-none transition cursor-pointer"
+              className="admin-light-keep flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-bold transition cursor-pointer"
             >
-              <UserPlus className="h-3.5 w-3.5 text-[#10B981]" />
+              <UserPlus
+                className={`h-3.5 w-3.5 ${
+                  mode === "new" && isDark ? "text-[#1a110b]" : "text-[#10B981]"
+                }`}
+              />
               <span>Yeni Müşteri</span>
             </button>
+
             {allowBlockTab && (
               <button
                 type="button"
@@ -563,457 +655,659 @@ export default function AdminQuickCreateModal({
                 }}
                 style={
                   mode === "block"
-                    ? { backgroundColor: "#FFFFFF", color: "#0F172A" }
-                    : { backgroundColor: "transparent", color: "#64748B" }
+                    ? isDark
+                      ? { backgroundColor: "#dfc39e", color: "#1a110b" }
+                      : { backgroundColor: "#FFFFFF", color: "#0F172A" }
+                    : {
+                        backgroundColor: "transparent",
+                        color: isDark ? "#a8a29e" : "#64748B",
+                      }
                 }
                 className="admin-light-keep flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-bold transition cursor-pointer"
               >
-                <Lock className="h-3.5 w-3.5 text-amber-500" />
+                <Lock
+                  className={`h-3.5 w-3.5 ${
+                    mode === "block" && isDark
+                      ? "text-[#1a110b]"
+                      : "text-amber-500"
+                  }`}
+                />
                 <span>Mola / Kapat</span>
               </button>
             )}
           </div>
         </div>
 
-        {/* Form Gövdesi */}
-        <form
-          onSubmit={handleSubmit}
-          className="flex-1 overflow-y-auto px-4 py-3.5 space-y-3.5 bg-white"
-        >
-          {mode === "block" ? (
-            <>
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-[11px] font-bold text-[#475569] mb-1">
-                    Personel
-                  </label>
-                  <select
-                    value={barberId}
-                    onChange={(e) => setBarberId(e.target.value)}
-                    className="h-10 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 text-xs font-bold text-[#0F172A] outline-none"
-                  >
-                    {barbers.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-[#475569] mb-1">
-                    Tarih
-                  </label>
-                  <input
-                    type="date"
-                    value={dateIso}
-                    onChange={(e) => e.target.value && setDateIso(e.target.value)}
-                    className="h-10 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 text-xs font-bold text-[#0F172A] outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-[11px] font-bold text-[#475569] mb-1">
-                    Başlangıç Saati
-                  </label>
-                  <input
-                    type="time"
-                    value={selectedTime || initialTime || "12:00"}
-                    onChange={(e) => setSelectedTime(e.target.value)}
-                    className="h-10 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 text-xs font-bold text-[#0F172A] outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-[#475569] mb-1">
-                    Bitiş Saati
-                  </label>
-                  <input
-                    type="time"
-                    value={blockEndTime}
-                    onChange={(e) => setBlockEndTime(e.target.value)}
-                    className="h-10 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 text-xs font-bold text-[#0F172A] outline-none"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-[#475569] mb-1">
-                  Açıklama / Mola Nedeni
-                </label>
-                <input
-                  type="text"
-                  value={blockReason}
-                  onChange={(e) => setBlockReason(e.target.value)}
-                  placeholder="Örn: Yemek Molası"
-                  className="h-10 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 text-xs font-semibold text-[#0F172A] outline-none"
-                />
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {["Yemek Molası", "Kısa Mola", "Özel İş", "Kapalı"].map(
-                    (preset) => (
-                      <button
-                        key={preset}
-                        type="button"
-                        onClick={() => setBlockReason(preset)}
-                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
-                          blockReason === preset
-                            ? "border-[#10B981] bg-[#ECFDF5] text-[#065F46]"
-                            : "border-[#E2E8F0] bg-[#F8FAFC] text-[#475569] hover:bg-slate-100"
-                        }`}
-                      >
-                        {preset}
-                      </button>
-                    )
-                  )}
-                </div>
-              </div>
-            </>
-          ) : (
-            <>
-              {/* 1. Müşteri Bilgisi: Kayıtlı Müşteri Seçimi VEYA Yeni Müşteri Girişi */}
-              {mode === "registered" ? (
-                <div className="space-y-2">
-                  <label className="flex items-center justify-between text-[11px] font-bold text-[#475569]">
-                    <span>Kayıtlı Müşteri Seçin</span>
-                    <span className="text-[10px] font-semibold text-[#64748B]">
-                      {customers.length} kayıtlı müşteri
-                    </span>
-                  </label>
-
-                  {selectedCustomer ? (
-                    <div
-                      style={{
-                        backgroundColor: "#ECFDF5",
-                        borderColor: "#A7F3D0",
-                      }}
-                      className="admin-light-keep flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5"
+        {/* Form: Kaydırılabilir Gövde + Sabit Alt Footer Butonu (Asla Yarım Kalmaz) */}
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          <div
+            style={{ backgroundColor: isDark ? "#161519" : "#FFFFFF" }}
+            className="min-h-0 flex-1 overflow-y-auto px-4 py-3.5 space-y-3.5"
+          >
+            {mode === "block" ? (
+              <>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label
+                      className={`block text-[11px] font-bold mb-1 ${
+                        isDark ? "text-stone-300" : "text-[#475569]"
+                      }`}
                     >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="truncate text-xs font-extrabold text-[#064E3B]">
-                            {selectedCustomer.name}
-                          </span>
-                          {selectedCustomer.is_blocked && (
-                            <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">
-                              Engelli
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[11px] font-mono font-semibold text-[#047857]">
-                          {formatPhoneDisplay(
-                            selectedCustomer.phone ||
-                              selectedCustomer.normalized_phone
-                          ) || "Numara yok"}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedCustomer(null);
-                          setCustomerName("");
-                          setCustomerPhone("");
-                        }}
-                        className="rounded-lg border border-[#A7F3D0] bg-white px-2.5 py-1 text-[11px] font-bold text-[#065F46] hover:bg-emerald-50 cursor-pointer"
-                      >
-                        Değiştir
-                      </button>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="relative">
-                        <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#94A3B8]" />
-                        <input
-                          type="text"
-                          value={customerSearch}
-                          onChange={(e) => setCustomerSearch(e.target.value)}
-                          placeholder="Müşteri adı veya telefon ara..."
-                          className="h-10 w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] pl-9 pr-3 text-xs font-semibold text-[#0F172A] outline-none"
-                        />
-                      </div>
-
-                      <div className="max-h-40 overflow-y-auto rounded-xl border border-[#E2E8F0] divide-y divide-[#F1F5F9] bg-white">
-                        {loadingCustomers ? (
-                          <div className="p-4 text-center text-xs text-[#64748B]">
-                            Müşteriler yükleniyor...
-                          </div>
-                        ) : filteredCustomers.length === 0 ? (
-                          <div className="p-4 text-center text-xs text-[#64748B]">
-                            Eşleşen kayıtlı müşteri bulunamadı.
-                          </div>
-                        ) : (
-                          filteredCustomers.map((c) => (
-                            <button
-                              key={c.id}
-                              type="button"
-                              onClick={() => handleSelectRegisteredCustomer(c)}
-                              className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left hover:bg-[#F8FAFC] transition cursor-pointer"
-                            >
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-1.5">
-                                  <span className="truncate text-xs font-bold text-[#0F172A]">
-                                    {c.name}
-                                  </span>
-                                  {c.is_blocked && (
-                                    <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[9px] font-bold text-rose-700">
-                                      Engelli
-                                    </span>
-                                  )}
-                                </div>
-                                {c.notes && (
-                                  <p className="truncate text-[10px] text-[#64748B]">
-                                    Not: {c.notes}
-                                  </p>
-                                )}
-                              </div>
-                              <span className="shrink-0 font-mono text-[11px] font-semibold text-[#475569]">
-                                {formatPhoneDisplay(
-                                  c.phone || c.normalized_phone
-                                )}
-                              </span>
-                            </button>
-                          ))
-                        )}
-                      </div>
-                    </>
-                  )}
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="block text-[11px] font-bold text-[#475569] mb-1">
-                      Müşteri Adı Soyadı
+                      Personel
                     </label>
-                    <div className="relative">
-                      <User className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#94A3B8]" />
-                      <input
-                        type="text"
-                        value={customerName}
-                        onChange={(e) => setCustomerName(e.target.value)}
-                        placeholder="Örn: Ahmet Yılmaz"
-                        className="h-10 w-full rounded-xl border border-[#E2E8F0] bg-white pl-9 pr-3 text-xs font-semibold text-[#0F172A] outline-none"
-                      />
-                    </div>
+                    <select
+                      value={barberId}
+                      onChange={(e) => setBarberId(e.target.value)}
+                      className="h-10 w-full rounded-xl border border-[#E2E8F0] dark:border-white/15 bg-white dark:bg-[#101012] px-3 text-xs font-bold text-[#0F172A] dark:text-[#fdf8f5] outline-none"
+                    >
+                      {barbers.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.name}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                   <div>
-                    <label className="block text-[11px] font-bold text-[#475569] mb-1">
-                      Telefon (Opsiyonel)
+                    <label
+                      className={`block text-[11px] font-bold mb-1 ${
+                        isDark ? "text-stone-300" : "text-[#475569]"
+                      }`}
+                    >
+                      Tarih
                     </label>
-                    <div className="relative">
-                      <Phone className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#94A3B8]" />
-                      <input
-                        type="tel"
-                        value={customerPhone}
-                        onChange={(e) => setCustomerPhone(e.target.value)}
-                        placeholder="05XX XXX XX XX"
-                        className="h-10 w-full rounded-xl border border-[#E2E8F0] bg-white pl-9 pr-3 font-mono text-xs font-semibold text-[#0F172A] outline-none"
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* 2. Personel ve Tarih */}
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-[11px] font-bold text-[#475569] mb-1">
-                    Personel / Usta
-                  </label>
-                  <select
-                    value={barberId}
-                    onChange={(e) => setBarberId(e.target.value)}
-                    className="h-10 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 text-xs font-bold text-[#0F172A] outline-none"
-                  >
-                    {barbers.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-[#475569] mb-1">
-                    Tarih
-                  </label>
-                  <div className="relative">
-                    <Calendar className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#94A3B8]" />
                     <input
                       type="date"
                       min={todayIso}
                       value={dateIso}
-                      onChange={(e) => {
-                        if (e.target.value) {
-                          setDateIso(e.target.value);
-                        }
-                      }}
-                      className="h-10 w-full rounded-xl border border-[#E2E8F0] bg-white pl-8 pr-2 text-xs font-bold text-[#0F172A] outline-none"
+                      onChange={(e) =>
+                        e.target.value &&
+                        setDateIso(
+                          e.target.value < todayIso ? todayIso : e.target.value
+                        )
+                      }
+                      className="h-10 w-full rounded-xl border border-[#E2E8F0] dark:border-white/15 bg-white dark:bg-[#101012] px-3 text-xs font-bold text-[#0F172A] dark:text-[#fdf8f5] outline-none"
                     />
                   </div>
                 </div>
-              </div>
 
-              {/* 3. Hizmet Seçimi */}
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="flex items-center gap-1 text-[11px] font-bold text-[#475569]">
-                    <Scissors className="h-3.5 w-3.5 text-[#10B981]" />
-                    <span>Hizmet Seçimi</span>
-                  </label>
-                  <span className="text-[11px] font-extrabold text-[#059669]">
-                    {totalDuration} dk
-                    {totalPrice > 0 ? ` • ${totalPrice} ₺` : ""}
-                  </span>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label
+                      className={`block text-[11px] font-bold mb-1 ${
+                        isDark ? "text-stone-300" : "text-[#475569]"
+                      }`}
+                    >
+                      Başlangıç Saati
+                    </label>
+                    <input
+                      type="time"
+                      value={selectedTime || initialTime || "12:00"}
+                      onChange={(e) => setSelectedTime(e.target.value)}
+                      className="h-10 w-full rounded-xl border border-[#E2E8F0] dark:border-white/15 bg-white dark:bg-[#101012] px-3 text-xs font-bold text-[#0F172A] dark:text-[#fdf8f5] outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      className={`block text-[11px] font-bold mb-1 ${
+                        isDark ? "text-stone-300" : "text-[#475569]"
+                      }`}
+                    >
+                      Bitiş Saati
+                    </label>
+                    <input
+                      type="time"
+                      value={blockEndTime}
+                      onChange={(e) => setBlockEndTime(e.target.value)}
+                      className="h-10 w-full rounded-xl border border-[#E2E8F0] dark:border-white/15 bg-white dark:bg-[#101012] px-3 text-xs font-bold text-[#0F172A] dark:text-[#fdf8f5] outline-none"
+                    />
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-1.5">
-                  {availableServices.map((srv) => {
-                    const isSelected = selectedServices.some(
-                      (s) => s.id === srv.id
-                    );
-                    const price = getServicePriceForBarber(srv, selectedBarber);
-                    return (
-                      <button
-                        key={srv.id}
-                        type="button"
-                        onClick={() => toggleService(srv.id)}
+                <div>
+                  <label
+                    className={`block text-[11px] font-bold mb-1 ${
+                      isDark ? "text-stone-300" : "text-[#475569]"
+                    }`}
+                  >
+                    Açıklama / Mola Nedeni
+                  </label>
+                  <input
+                    type="text"
+                    value={blockReason}
+                    onChange={(e) => setBlockReason(e.target.value)}
+                    placeholder="Örn: Yemek Molası"
+                    className="h-10 w-full rounded-xl border border-[#E2E8F0] dark:border-white/15 bg-white dark:bg-[#101012] px-3 text-xs font-semibold text-[#0F172A] dark:text-[#fdf8f5] outline-none"
+                  />
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {["Yemek Molası", "Kısa Mola", "Özel İş", "Kapalı"].map(
+                      (preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setBlockReason(preset)}
+                          className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                            blockReason === preset
+                              ? isDark
+                                ? "border-[#dfc39e] bg-[#dfc39e]/20 text-[#dfc39e]"
+                                : "border-[#10B981] bg-[#ECFDF5] text-[#065F46]"
+                              : isDark
+                              ? "border-white/10 bg-white/5 text-stone-300 hover:bg-white/10"
+                              : "border-[#E2E8F0] bg-[#F8FAFC] text-[#475569] hover:bg-slate-100"
+                          }`}
+                        >
+                          {preset}
+                        </button>
+                      )
+                    )}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                {/* 1. Müşteri Bilgisi: Kayıtlı Müşteri Seçimi VEYA Yeni Müşteri Girişi */}
+                {mode === "registered" ? (
+                  <div className="space-y-2">
+                    <label
+                      className={`flex items-center justify-between text-[11px] font-bold ${
+                        isDark ? "text-stone-300" : "text-[#475569]"
+                      }`}
+                    >
+                      <span>Kayıtlı Müşteri Seçin</span>
+                      <span
+                        className={`text-[10px] font-semibold ${
+                          isDark ? "text-stone-400" : "text-[#64748B]"
+                        }`}
+                      >
+                        {customers.length} kayıtlı müşteri
+                      </span>
+                    </label>
+
+                    {selectedCustomer ? (
+                      <div
                         style={
-                          isSelected
+                          isDark
                             ? {
-                                backgroundColor: "#ECFDF5",
-                                borderColor: "#10B981",
+                                backgroundColor: "rgba(16,185,129,0.12)",
+                                borderColor: "rgba(16,185,129,0.35)",
                               }
                             : {
-                                backgroundColor: "#FFFFFF",
-                                borderColor: "#E2E8F0",
+                                backgroundColor: "#ECFDF5",
+                                borderColor: "#A7F3D0",
                               }
                         }
-                        className="admin-light-keep flex items-center justify-between gap-1.5 rounded-xl border px-2.5 py-2 text-left transition cursor-pointer"
+                        className="admin-light-keep flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5"
                       >
                         <div className="min-w-0">
-                          <div className="truncate text-xs font-bold text-[#0F172A]">
-                            {srv.name}
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`truncate text-xs font-extrabold ${
+                                isDark ? "text-emerald-200" : "text-[#064E3B]"
+                              }`}
+                            >
+                              {selectedCustomer.name}
+                            </span>
+                            {selectedCustomer.is_blocked && (
+                              <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-bold text-rose-600 dark:text-rose-300">
+                                Engelli
+                              </span>
+                            )}
                           </div>
-                          <div className="text-[10px] font-medium text-[#64748B]">
-                            {srv.duration || 30} dk
-                            {price > 0 ? ` • ${price} ₺` : ""}
-                          </div>
+                          <p
+                            className={`text-[11px] font-mono font-semibold ${
+                              isDark ? "text-emerald-300" : "text-[#047857]"
+                            }`}
+                          >
+                            {formatPhoneDisplay(
+                              selectedCustomer.phone ||
+                                selectedCustomer.normalized_phone
+                            ) || "Numara yok"}
+                          </p>
                         </div>
-                        <span
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedCustomer(null);
+                            setCustomerName("");
+                            setCustomerPhone("");
+                          }}
+                          className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
+                            isDark
+                              ? "border-emerald-400/40 bg-black/30 text-emerald-200"
+                              : "border-[#A7F3D0] bg-white text-[#065F46] hover:bg-emerald-50"
+                          }`}
+                        >
+                          Değiştir
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="relative">
+                          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#94A3B8]" />
+                          <input
+                            type="text"
+                            value={customerSearch}
+                            onChange={(e) => setCustomerSearch(e.target.value)}
+                            placeholder="Müşteri adı veya telefon ara..."
+                            className="h-10 w-full rounded-xl border border-[#E2E8F0] dark:border-white/15 bg-[#F8FAFC] dark:bg-[#101012] pl-9 pr-3 text-xs font-semibold text-[#0F172A] dark:text-[#fdf8f5] outline-none"
+                          />
+                        </div>
+
+                        <div
                           style={
-                            isSelected
+                            isDark
                               ? {
-                                  backgroundColor: "#10B981",
-                                  borderColor: "#10B981",
-                                  color: "#FFFFFF",
+                                  backgroundColor: "#101012",
+                                  borderColor: "rgba(255,255,255,0.1)",
                                 }
                               : {
                                   backgroundColor: "#FFFFFF",
-                                  borderColor: "#CBD5E1",
-                                  color: "transparent",
+                                  borderColor: "#E2E8F0",
                                 }
                           }
-                          className="admin-light-keep flex h-4 w-4 shrink-0 items-center justify-center rounded-full border"
+                          className="admin-light-keep max-h-36 overflow-y-auto rounded-xl border divide-y divide-[#F1F5F9] dark:divide-white/5"
                         >
-                          <Check className="h-2.5 w-2.5 stroke-[3]" />
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* 4. Saat Seçimi */}
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="flex items-center gap-1 text-[11px] font-bold text-[#475569]">
-                    <Clock className="h-3.5 w-3.5 text-[#10B981]" />
-                    <span>Randevu Saati</span>
-                  </label>
-                  <span className="text-[10px] font-bold text-[#64748B]">
-                    {availableSlots.length} müsait saat
-                  </span>
-                </div>
-
-                {availableSlots.length === 0 ? (
-                  <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs font-semibold text-amber-800">
-                    {isDayClosed
-                      ? "Seçilen gün tatil günü olarak kapalı."
-                      : "Seçilen gün ve işlem süresi için boş saat bulunamadı."}
+                          {loadingCustomers ? (
+                            <div className="p-4 text-center text-xs text-[#64748B] dark:text-stone-400">
+                              Müşteriler yükleniyor...
+                            </div>
+                          ) : filteredCustomers.length === 0 ? (
+                            <div className="p-4 text-center text-xs text-[#64748B] dark:text-stone-400">
+                              Eşleşen kayıtlı müşteri bulunamadı.
+                            </div>
+                          ) : (
+                            filteredCustomers.map((c) => (
+                              <button
+                                key={c.id}
+                                type="button"
+                                onClick={() => handleSelectRegisteredCustomer(c)}
+                                className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left hover:bg-[#F8FAFC] dark:hover:bg-white/5 transition cursor-pointer"
+                              >
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5">
+                                    <span
+                                      className={`truncate text-xs font-bold ${
+                                        isDark
+                                          ? "text-[#fdf8f5]"
+                                          : "text-[#0F172A]"
+                                      }`}
+                                    >
+                                      {c.name}
+                                    </span>
+                                    {c.is_blocked && (
+                                      <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[9px] font-bold text-rose-600 dark:text-rose-300">
+                                        Engelli
+                                      </span>
+                                    )}
+                                  </div>
+                                  {c.notes && (
+                                    <p className="truncate text-[10px] text-[#64748B] dark:text-stone-400">
+                                      Not: {c.notes}
+                                    </p>
+                                  )}
+                                </div>
+                                <span className="shrink-0 font-mono text-[11px] font-semibold text-[#475569] dark:text-[#dfc39e]">
+                                  {formatPhoneDisplay(
+                                    c.phone || c.normalized_phone
+                                  )}
+                                </span>
+                              </button>
+                            ))
+                          )}
+                        </div>
+                      </>
+                    )}
                   </div>
                 ) : (
-                  <div className="grid grid-cols-5 sm:grid-cols-6 gap-1.5 max-h-32 overflow-y-auto pr-0.5">
-                    {availableSlots.map((slot) => {
-                      const active = selectedTime === slot.time;
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label
+                        className={`block text-[11px] font-bold mb-1 ${
+                          isDark ? "text-stone-300" : "text-[#475569]"
+                        }`}
+                      >
+                        Müşteri Adı Soyadı
+                      </label>
+                      <div className="relative">
+                        <User className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#94A3B8]" />
+                        <input
+                          type="text"
+                          value={customerName}
+                          onChange={(e) => setCustomerName(e.target.value)}
+                          placeholder="Örn: Ahmet Yılmaz"
+                          className="h-10 w-full rounded-xl border border-[#E2E8F0] dark:border-white/15 bg-white dark:bg-[#101012] pl-9 pr-3 text-xs font-semibold text-[#0F172A] dark:text-[#fdf8f5] outline-none"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label
+                        className={`block text-[11px] font-bold mb-1 ${
+                          isDark ? "text-stone-300" : "text-[#475569]"
+                        }`}
+                      >
+                        Telefon (Opsiyonel)
+                      </label>
+                      <div className="relative">
+                        <Phone className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#94A3B8]" />
+                        <input
+                          type="tel"
+                          value={customerPhone}
+                          onChange={(e) => setCustomerPhone(e.target.value)}
+                          placeholder="05XX XXX XX XX"
+                          className="h-10 w-full rounded-xl border border-[#E2E8F0] dark:border-white/15 bg-white dark:bg-[#101012] pl-9 pr-3 font-mono text-xs font-semibold text-[#0F172A] dark:text-[#fdf8f5] outline-none"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* 2. Personel ve Tarih */}
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label
+                      className={`block text-[11px] font-bold mb-1 ${
+                        isDark ? "text-stone-300" : "text-[#475569]"
+                      }`}
+                    >
+                      Personel / Usta
+                    </label>
+                    <select
+                      value={barberId}
+                      onChange={(e) => setBarberId(e.target.value)}
+                      className="h-10 w-full rounded-xl border border-[#E2E8F0] dark:border-white/15 bg-white dark:bg-[#101012] px-3 text-xs font-bold text-[#0F172A] dark:text-[#fdf8f5] outline-none"
+                    >
+                      {barbers.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      className={`block text-[11px] font-bold mb-1 ${
+                        isDark ? "text-stone-300" : "text-[#475569]"
+                      }`}
+                    >
+                      Tarih
+                    </label>
+                    <div className="relative">
+                      <Calendar className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#94A3B8]" />
+                      <input
+                        type="date"
+                        min={todayIso}
+                        value={dateIso}
+                        onChange={(e) => {
+                          if (e.target.value) {
+                            setDateIso(
+                              e.target.value < todayIso
+                                ? todayIso
+                                : e.target.value
+                            );
+                          }
+                        }}
+                        className="h-10 w-full rounded-xl border border-[#E2E8F0] dark:border-white/15 bg-white dark:bg-[#101012] pl-8 pr-2 text-xs font-bold text-[#0F172A] dark:text-[#fdf8f5] outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3. Hizmet Seçimi */}
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label
+                      className={`flex items-center gap-1 text-[11px] font-bold ${
+                        isDark ? "text-stone-300" : "text-[#475569]"
+                      }`}
+                    >
+                      <Scissors
+                        className={`h-3.5 w-3.5 ${
+                          isDark ? "text-[#dfc39e]" : "text-[#10B981]"
+                        }`}
+                      />
+                      <span>Hizmet Seçimi</span>
+                    </label>
+                    <span
+                      className={`text-[11px] font-extrabold ${
+                        isDark ? "text-[#dfc39e]" : "text-[#059669]"
+                      }`}
+                    >
+                      {totalDuration} dk
+                      {totalPrice > 0 ? ` • ${totalPrice} ₺` : ""}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {availableServices.map((srv) => {
+                      const isSelected = selectedServices.some(
+                        (s) => s.id === srv.id
+                      );
+                      const price = getServicePriceForBarber(
+                        srv,
+                        selectedBarber
+                      );
                       return (
                         <button
-                          key={slot.time}
+                          key={srv.id}
                           type="button"
-                          onClick={() => setSelectedTime(slot.time)}
+                          onClick={() => toggleService(srv.id)}
                           style={
-                            active
+                            isSelected
+                              ? isDark
+                                ? {
+                                    backgroundColor: "rgba(223,195,158,0.14)",
+                                    borderColor: "#dfc39e",
+                                  }
+                                : {
+                                    backgroundColor: "#ECFDF5",
+                                    borderColor: "#10B981",
+                                  }
+                              : isDark
                               ? {
-                                  backgroundColor: "#10B981",
-                                  borderColor: "#059669",
-                                  color: "#FFFFFF",
+                                  backgroundColor: "#101012",
+                                  borderColor: "rgba(255,255,255,0.1)",
                                 }
                               : {
-                                  backgroundColor: "#F8FAFC",
+                                  backgroundColor: "#FFFFFF",
                                   borderColor: "#E2E8F0",
-                                  color: "#0F172A",
                                 }
                           }
-                          className="admin-light-keep rounded-lg border py-1.5 text-center font-mono text-xs font-bold transition cursor-pointer"
+                          className="admin-light-keep flex items-center justify-between gap-1.5 rounded-xl border px-2.5 py-2 text-left transition cursor-pointer"
                         >
-                          {slot.time}
+                          <div className="min-w-0">
+                            <div
+                              className={`truncate text-xs font-bold ${
+                                isDark ? "text-[#fdf8f5]" : "text-[#0F172A]"
+                              }`}
+                            >
+                              {srv.name}
+                            </div>
+                            <div
+                              className={`text-[10px] font-medium ${
+                                isDark ? "text-stone-400" : "text-[#64748B]"
+                              }`}
+                            >
+                              {srv.duration || 30} dk
+                              {price > 0 ? ` • ${price} ₺` : ""}
+                            </div>
+                          </div>
+                          <span
+                            style={
+                              isSelected
+                                ? isDark
+                                  ? {
+                                      backgroundColor: "#dfc39e",
+                                      borderColor: "#dfc39e",
+                                      color: "#1a110b",
+                                    }
+                                  : {
+                                      backgroundColor: "#10B981",
+                                      borderColor: "#10B981",
+                                      color: "#FFFFFF",
+                                    }
+                                : {
+                                    backgroundColor: "transparent",
+                                    borderColor: isDark
+                                      ? "rgba(255,255,255,0.25)"
+                                      : "#CBD5E1",
+                                    color: "transparent",
+                                  }
+                            }
+                            className="admin-light-keep flex h-4 w-4 shrink-0 items-center justify-center rounded-full border"
+                          >
+                            <Check className="h-2.5 w-2.5 stroke-[3]" />
+                          </span>
                         </button>
                       );
                     })}
                   </div>
-                )}
-              </div>
-
-              {/* 5. WhatsApp Onay Mesajı Anahtarı */}
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2.5">
-                <div className="flex items-center gap-2 min-w-0">
-                  <MessageCircle className="h-4 w-4 shrink-0 text-[#16A34A]" />
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-[#0F172A]">
-                      WhatsApp Onay Mesajı Gönder
-                    </div>
-                    <p className="truncate text-[10px] text-[#64748B]">
-                      Telefon girildiyse onay ve iptal linki otomatik iletilir
-                    </p>
-                  </div>
                 </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={sendWhatsApp}
-                  onClick={() => setSendWhatsApp((v) => !v)}
-                  style={{
-                    backgroundColor: sendWhatsApp ? "#10B981" : "#CBD5E1",
-                  }}
-                  className="admin-light-keep relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer"
+
+                {/* 4. Saat Seçimi */}
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label
+                      className={`flex items-center gap-1 text-[11px] font-bold ${
+                        isDark ? "text-stone-300" : "text-[#475569]"
+                      }`}
+                    >
+                      <Clock className="h-3.5 w-3.5 text-[#10B981]" />
+                      <span>Uygun Saatler</span>
+                    </label>
+                    <span
+                      className={`text-[10px] font-bold ${
+                        isDark ? "text-stone-400" : "text-[#64748B]"
+                      }`}
+                    >
+                      {availableSlots.length} müsait saat
+                    </span>
+                  </div>
+
+                  {availableSlots.length === 0 ? (
+                    <div
+                      className={`rounded-xl border px-3 py-2.5 text-xs font-semibold ${
+                        isDark
+                          ? "border-amber-500/30 bg-amber-500/10 text-amber-300"
+                          : "border-amber-200 bg-amber-50 text-amber-800"
+                      }`}
+                    >
+                      {isDayClosed
+                        ? "Seçilen gün tatil günü olarak kapalı."
+                        : "Seçilen gün ve işlem süresi için ileri tarihli boş saat kalmadı."}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-5 sm:grid-cols-6 gap-1.5 max-h-32 overflow-y-auto pr-0.5">
+                      {availableSlots.map((slot) => {
+                        const active = selectedTime === slot.time;
+                        return (
+                          <button
+                            key={slot.time}
+                            type="button"
+                            onClick={() => setSelectedTime(slot.time)}
+                            style={
+                              active
+                                ? {
+                                    backgroundColor: "#10B981",
+                                    borderColor: "#059669",
+                                    color: "#FFFFFF",
+                                  }
+                                : isDark
+                                ? {
+                                    backgroundColor: "#101012",
+                                    borderColor: "rgba(255,255,255,0.12)",
+                                    color: "#fdf8f5",
+                                  }
+                                : {
+                                    backgroundColor: "#F8FAFC",
+                                    borderColor: "#E2E8F0",
+                                    color: "#0F172A",
+                                  }
+                            }
+                            className="admin-light-keep rounded-lg border py-1.5 text-center font-mono text-xs font-bold transition cursor-pointer"
+                          >
+                            {slot.time}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* 5. WhatsApp Onay Mesajı Anahtarı */}
+                <div
+                  style={
+                    isDark
+                      ? {
+                          backgroundColor: "#101012",
+                          borderColor: "rgba(255,255,255,0.1)",
+                        }
+                      : { backgroundColor: "#F8FAFC", borderColor: "#E2E8F0" }
+                  }
+                  className="admin-light-keep flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5"
                 >
-                  <span
-                    className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                      sendWhatsApp ? "translate-x-6" : "translate-x-1"
-                    }`}
-                  />
-                </button>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <MessageCircle className="h-4 w-4 shrink-0 text-[#16A34A]" />
+                    <div className="min-w-0">
+                      <div
+                        className={`text-xs font-bold ${
+                          isDark ? "text-[#fdf8f5]" : "text-[#0F172A]"
+                        }`}
+                      >
+                        WhatsApp Onay Mesajı Gönder
+                      </div>
+                      <p
+                        className={`truncate text-[10px] ${
+                          isDark ? "text-stone-400" : "text-[#64748B]"
+                        }`}
+                      >
+                        Telefon girildiyse onay ve iptal linki otomatik iletilir
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={sendWhatsApp}
+                    onClick={() => setSendWhatsApp((v) => !v)}
+                    style={{
+                      backgroundColor: sendWhatsApp
+                        ? "#10B981"
+                        : isDark
+                        ? "#3f3f46"
+                        : "#CBD5E1",
+                    }}
+                    className="admin-light-keep relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer"
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                        sendWhatsApp ? "translate-x-6" : "translate-x-1"
+                      }`}
+                    />
+                  </button>
+                </div>
+              </>
+            )}
+
+            {errorMsg && (
+              <div className="flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs font-bold text-rose-600 dark:text-rose-300">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-rose-500" />
+                <span>{errorMsg}</span>
               </div>
-            </>
-          )}
+            )}
+          </div>
 
-          {errorMsg && (
-            <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700">
-              <AlertTriangle className="h-4 w-4 shrink-0 text-rose-500" />
-              <span>{errorMsg}</span>
-            </div>
-          )}
-
-          {/* Kaydet Butonu */}
-          <div className="pt-1 pb-2 sm:pb-0">
+          {/* SABİT ALT FOOTER: Kaydet Butonu (iOS / Mobil Safe-Area Korumalı — Asla Yarım Kalmaz) */}
+          <div
+            style={
+              isDark
+                ? {
+                    backgroundColor: "#111013",
+                    borderColor: "rgba(255,255,255,0.1)",
+                  }
+                : { backgroundColor: "#FFFFFF", borderColor: "#E2E8F0" }
+            }
+            className="admin-light-keep shrink-0 border-t px-4 pt-3 pb-[calc(0.9rem+env(safe-area-inset-bottom))]"
+          >
             <button
               type="submit"
               disabled={
@@ -1024,7 +1318,7 @@ export default function AdminQuickCreateModal({
                 backgroundColor: mode === "block" ? "#F59E0B" : "#16A34A",
                 color: "#FFFFFF",
               }}
-              className="admin-light-keep flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-extrabold shadow-sm transition hover:opacity-95 active:scale-[0.99] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+              className="admin-light-keep flex h-12 w-full items-center justify-center gap-2 rounded-xl text-sm font-extrabold shadow-sm transition hover:opacity-95 active:scale-[0.99] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
             >
               {mode === "block" ? (
                 <span>Saati Kapat / Molayı Kaydet</span>

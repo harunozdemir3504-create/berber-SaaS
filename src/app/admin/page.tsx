@@ -126,6 +126,7 @@ type AppointmentFilterTab = "active" | "early_backup" | "history";
 type AdminDayViewMode = "today" | "tomorrow" | "calendar" | "all";
 type OtherSubTab =
   | "hub"
+  | "appointments_list"
   | "customers"
   | "services"
   | "schedule"
@@ -261,6 +262,7 @@ export default function AdminDashboardPage() {
     refreshFromCloud,
   } = useBarber();
   const { theme, toggleTheme } = useTheme();
+  const isDark = theme === "dark";
 
   // Gerçek Zamanlı Canlı Tarih (new Date() - Türkiye Saati, Bugün + Önümüzdeki 7 Gün)
   const liveDays = useMemo(() => getLiveDaysMetadata(7), []);
@@ -428,6 +430,7 @@ export default function AdminDashboardPage() {
     isOpen: boolean;
     appointment: Appointment | null;
     targetTime: string;
+    targetBarberId?: string;
   }>({
     isOpen: false,
     appointment: null,
@@ -2180,14 +2183,104 @@ export default function AdminDashboardPage() {
     setDraggedApt(null);
   };
 
+  const handleHorizontalMoveRequest = useCallback(
+    (apt: Appointment, targetBarberId: string, targetTime: string) => {
+      const strictDate = toStrictIsoDate(currentTimelineDayId);
+      const todayIso = toStrictIsoDate(todayDay.id);
+      if (
+        strictDate < todayIso ||
+        (strictDate === todayIso && timeToMinutes(targetTime) + 30 <= nowMinutes)
+      ) {
+        triggerToast(
+          "Geçmiş Saate Taşınamaz! ⚠️",
+          "Geçmiş bir tarih veya saate randevu taşıyamazsınız.",
+          "warning"
+        );
+        return;
+      }
+
+      if (apt.time === targetTime && apt.barberId === targetBarberId) {
+        return;
+      }
+
+      const duration = Number(apt.totalDuration) || 30;
+      const slotCount = Math.ceil(duration / 30);
+      const startM = timeToMinutes(targetTime);
+      const endM = startM + duration;
+      const blockedEndM = startM + slotCount * 30;
+      const targetBarber = realBarbers.find((b) => b.id === targetBarberId);
+      const resolvedHours = resolveBarberWorkingHours(targetBarber, shopSettings);
+      const closeM = timeToMinutes(resolvedHours.closeTime || "21:00");
+
+      if (endM > closeM) {
+        triggerToast(
+          "Kapanış Saati Sınırı! ⚠️",
+          `Bu randevu (${duration} dk) kapanış saatini (${resolvedHours.closeTime}) aştığı için ${targetTime} saatine taşınamaz.`,
+          "warning"
+        );
+        return;
+      }
+
+      const hasCollision = appointments.some((a) => {
+        if (a.id === apt.id) return false;
+        if (a.status === "cancelled" || a.status === "no_show") return false;
+        if (getAppointmentIsoDate(a) !== strictDate) return false;
+        if (
+          targetBarberId !== "any" &&
+          a.barberId !== "any" &&
+          a.barberId !== targetBarberId
+        ) {
+          return false;
+        }
+        const aStartM = timeToMinutes(a.time);
+        const aDur = Number(a.totalDuration) || 30;
+        const aSlotCount = Math.ceil(aDur / 30);
+        const aEndM = Math.max(
+          timeToMinutes(a.endTime || minutesToTime(aStartM + aDur)),
+          aStartM + aSlotCount * 30
+        );
+        return startM < aEndM && blockedEndM > aStartM;
+      });
+
+      if (hasCollision) {
+        triggerToast(
+          "Çakışma Uyarısı! ⚠️",
+          `${targetTime} saat diliminde başka bir randevu veya mola bulunduğu için bu saate taşınamaz.`,
+          "warning"
+        );
+        return;
+      }
+
+      setDragConfirmModal({
+        isOpen: true,
+        appointment: apt,
+        targetTime,
+        targetBarberId,
+      });
+    },
+    [currentTimelineDayId, todayDay.id, nowMinutes, realBarbers, shopSettings, appointments]
+  );
+
   const handleConfirmDragReschedule = () => {
     if (!dragConfirmModal.appointment || !dragConfirmModal.targetTime) return;
     const apt = dragConfirmModal.appointment;
     const newTime = dragConfirmModal.targetTime;
+    const targetBarberId = dragConfirmModal.targetBarberId;
     const strictDate = toStrictIsoDate(currentTimelineDayId);
     const dayMeta = resolveDayMetadata(strictDate);
 
     void runWithUpdatingLock(apt.id, () => {
+      if (targetBarberId && targetBarberId !== apt.barberId) {
+        const targetBarber = realBarbers.find((b) => b.id === targetBarberId);
+        if (targetBarber) {
+          updateAppointmentBarber(
+            apt.id,
+            targetBarber.id,
+            targetBarber.name,
+            targetBarber.chairName
+          );
+        }
+      }
       shiftAppointmentToEarlySlot(apt.id, newTime, strictDate, dayMeta.chipLabel);
       setDragConfirmModal({ isOpen: false, appointment: null, targetTime: "" });
 
@@ -3144,10 +3237,23 @@ export default function AdminDashboardPage() {
   return (
     <AdminPinGate>
       <div className="admin-page-theme relative mx-auto max-w-5xl px-3 pb-28 pt-16 sm:px-6 sm:pt-18 touch-manipulation select-none">
-        {/* SABİT TEK SATIR ÜST BAR (STICKY TOP HEADER) */}
-        <header className="admin-light-keep fixed inset-x-0 top-0 z-40 border-b border-[#E2E8F0] bg-white/95 backdrop-blur-md">
+        {/* SABİT TEK SATIR ÜST BAR (STICKY TOP HEADER — LIGHT & VIP DARK MODE) */}
+        <header
+          style={
+            isDark
+              ? {
+                  backgroundColor: "rgba(17,16,19,0.95)",
+                  borderColor: "rgba(223,195,158,0.18)",
+                }
+              : {
+                  backgroundColor: "rgba(255,255,255,0.96)",
+                  borderColor: "#E2E8F0",
+                }
+          }
+          className="admin-light-keep fixed inset-x-0 top-0 z-40 border-b backdrop-blur-md"
+        >
           <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-2 px-3 sm:px-6">
-            {/* Sol: Menü / Geri İkonu (+ Masaüstünde Dükkan Adı) */}
+            {/* Sol: Menü / Geri İkonu (+ Dükkan Adı) */}
             <div className="flex items-center gap-2.5 min-w-0">
               {bottomTab !== "calendar" ? (
                 <button
@@ -3160,8 +3266,21 @@ export default function AdminDashboardPage() {
                     }
                   }}
                   aria-label="Geri Dön"
-                  title="Takvime Dön"
-                  className="admin-light-keep flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#E2E8F0] bg-white text-[#0F172A] hover:bg-[#F8FAFC] transition active:scale-95 cursor-pointer"
+                  title="Geri Dön"
+                  style={
+                    isDark
+                      ? {
+                          backgroundColor: "#1a1816",
+                          borderColor: "rgba(255,255,255,0.12)",
+                          color: "#fdf8f5",
+                        }
+                      : {
+                          backgroundColor: "#FFFFFF",
+                          borderColor: "#E2E8F0",
+                          color: "#0F172A",
+                        }
+                  }
+                  className="admin-light-keep flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition active:scale-95 cursor-pointer"
                 >
                   <ArrowLeft className="h-4 w-4 stroke-[2.3]" />
                 </button>
@@ -3174,7 +3293,20 @@ export default function AdminDashboardPage() {
                   }}
                   aria-label="Yönetim Menüsü"
                   title="Salon Ayarları ve Menü"
-                  className="admin-light-keep flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#E2E8F0] bg-white text-[#0F172A] hover:bg-[#F8FAFC] transition active:scale-95 cursor-pointer"
+                  style={
+                    isDark
+                      ? {
+                          backgroundColor: "#1a1816",
+                          borderColor: "rgba(255,255,255,0.12)",
+                          color: "#fdf8f5",
+                        }
+                      : {
+                          backgroundColor: "#FFFFFF",
+                          borderColor: "#E2E8F0",
+                          color: "#0F172A",
+                        }
+                  }
+                  className="admin-light-keep flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition active:scale-95 cursor-pointer"
                 >
                   <Menu className="h-4 w-4 stroke-[2.3]" />
                 </button>
@@ -3185,7 +3317,11 @@ export default function AdminDashboardPage() {
                 onClick={() => setBottomTab("calendar")}
                 className="min-w-0 overflow-hidden text-left cursor-pointer"
               >
-                <span className="block truncate text-xs sm:text-sm font-extrabold tracking-tight text-[#0F172A]">
+                <span
+                  className={`block truncate text-xs sm:text-sm font-extrabold tracking-tight ${
+                    isDark ? "text-[#fdf8f5]" : "text-[#0F172A]"
+                  }`}
+                >
                   {currentShop.name}
                 </span>
               </button>
@@ -3233,7 +3369,18 @@ export default function AdminDashboardPage() {
                   onClick={() => setIsShopMenuOpen((prev) => !prev)}
                   aria-label="Dükkan Profili"
                   title="Dükkan Profili ve Hızlı İşlemler"
-                  className="admin-light-keep flex h-9 w-9 items-center justify-center rounded-full border border-[#E2E8F0] bg-white p-0.5 transition hover:border-[#10B981] active:scale-95 cursor-pointer"
+                  style={
+                    isDark
+                      ? {
+                          backgroundColor: "#1a1816",
+                          borderColor: "rgba(223,195,158,0.3)",
+                        }
+                      : {
+                          backgroundColor: "#FFFFFF",
+                          borderColor: "#E2E8F0",
+                        }
+                  }
+                  className="admin-light-keep flex h-9 w-9 items-center justify-center rounded-full border p-0.5 transition active:scale-95 cursor-pointer"
                 >
                   <ShopLogo
                     shopName={currentShop.name}
@@ -3247,24 +3394,55 @@ export default function AdminDashboardPage() {
 
                 {isShopMenuOpen && (
                   <div
-                    style={{
-                      backgroundColor: "#FFFFFF",
-                      borderColor: "#E2E8F0",
-                    }}
-                    className="admin-light-keep absolute right-0 top-full mt-2 w-56 overflow-hidden rounded-2xl border shadow-xl shadow-slate-900/10 z-[120]"
+                    style={
+                      isDark
+                        ? {
+                            backgroundColor: "#161519",
+                            borderColor: "rgba(223,195,158,0.22)",
+                          }
+                        : {
+                            backgroundColor: "#FFFFFF",
+                            borderColor: "#E2E8F0",
+                          }
+                    }
+                    className="admin-light-keep absolute right-0 top-full mt-2 w-56 overflow-hidden rounded-2xl border shadow-2xl z-[120]"
                   >
-                    <div className="border-b border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2.5">
-                      <p className="truncate text-xs font-extrabold text-[#0F172A]">
+                    <div
+                      style={
+                        isDark
+                          ? {
+                              backgroundColor: "#101012",
+                              borderColor: "rgba(255,255,255,0.08)",
+                            }
+                          : {
+                              backgroundColor: "#F8FAFC",
+                              borderColor: "#E2E8F0",
+                            }
+                      }
+                      className="admin-light-keep border-b px-3.5 py-2.5"
+                    >
+                      <p
+                        className={`truncate text-xs font-extrabold ${
+                          isDark ? "text-[#fdf8f5]" : "text-[#0F172A]"
+                        }`}
+                      >
                         {currentShop.name}
                       </p>
-                      <p className="truncate text-[10px] font-medium text-[#64748B]">
+                      <p
+                        className={`truncate text-[10px] font-medium ${
+                          isDark ? "text-stone-400" : "text-[#64748B]"
+                        }`}
+                      >
                         {lastSyncedTimeLabel
                           ? `Canlı Senkron: ${lastSyncedTimeLabel}`
                           : "Yönetici Paneli"}
                       </p>
                     </div>
 
-                    <div className="p-1.5 space-y-0.5 bg-white">
+                    <div
+                      style={{ backgroundColor: isDark ? "#161519" : "#FFFFFF" }}
+                      className="p-1.5 space-y-0.5"
+                    >
                       <button
                         type="button"
                         onClick={async () => {
@@ -3287,7 +3465,11 @@ export default function AdminDashboardPage() {
                             setIsManualRefreshing(false);
                           }
                         }}
-                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-[#334155] hover:bg-[#F8FAFC] cursor-pointer"
+                        className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold cursor-pointer ${
+                          isDark
+                            ? "text-[#fdf8f5] hover:bg-white/5"
+                            : "text-[#334155] hover:bg-[#F8FAFC]"
+                        }`}
                       >
                         <RefreshCw
                           className={`h-3.5 w-3.5 text-[#10B981] ${
@@ -3303,7 +3485,11 @@ export default function AdminDashboardPage() {
                           setIsShopMenuOpen(false);
                           setIsQuickQrModalOpen(true);
                         }}
-                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-[#334155] hover:bg-[#F8FAFC] cursor-pointer"
+                        className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold cursor-pointer ${
+                          isDark
+                            ? "text-[#fdf8f5] hover:bg-white/5"
+                            : "text-[#334155] hover:bg-[#F8FAFC]"
+                        }`}
                       >
                         <QrCode className="h-3.5 w-3.5 text-[#10B981]" />
                         <span>QR Kod & Randevu Linki</span>
@@ -3316,9 +3502,13 @@ export default function AdminDashboardPage() {
                           setOtherSubTab("hub");
                           setBottomTab("other");
                         }}
-                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-[#334155] hover:bg-[#F8FAFC] cursor-pointer"
+                        className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold cursor-pointer ${
+                          isDark
+                            ? "text-[#fdf8f5] hover:bg-white/5"
+                            : "text-[#334155] hover:bg-[#F8FAFC]"
+                        }`}
                       >
-                        <Settings className="h-3.5 w-3.5 text-[#64748B]" />
+                        <Settings className="h-3.5 w-3.5 text-[#dfc39e] dark:text-[#dfc39e]" />
                         <span>Salon Ayarları & Ciro</span>
                       </button>
 
@@ -3327,9 +3517,13 @@ export default function AdminDashboardPage() {
                         target="_blank"
                         rel="noopener noreferrer"
                         onClick={() => setIsShopMenuOpen(false)}
-                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-[#334155] hover:bg-[#F8FAFC]"
+                        className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold ${
+                          isDark
+                            ? "text-[#fdf8f5] hover:bg-white/5"
+                            : "text-[#334155] hover:bg-[#F8FAFC]"
+                        }`}
                       >
-                        <ExternalLink className="h-3.5 w-3.5 text-[#64748B]" />
+                        <ExternalLink className="h-3.5 w-3.5 text-[#64748B] dark:text-stone-400" />
                         <span>Müşteri Vitrinini Aç</span>
                       </Link>
 
@@ -3339,21 +3533,29 @@ export default function AdminDashboardPage() {
                           setIsShopMenuOpen(false);
                           toggleTheme();
                         }}
-                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-[#334155] hover:bg-[#F8FAFC] cursor-pointer"
+                        className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold cursor-pointer ${
+                          isDark
+                            ? "text-[#fdf8f5] hover:bg-white/5"
+                            : "text-[#334155] hover:bg-[#F8FAFC]"
+                        }`}
                       >
                         {theme === "dark" ? (
-                          <Sun className="h-3.5 w-3.5 text-amber-500" />
+                          <Sun className="h-3.5 w-3.5 text-[#dfc39e]" />
                         ) : (
                           <Moon className="h-3.5 w-3.5 text-[#64748B]" />
                         )}
                         <span>
                           {theme === "dark"
                             ? "Aydınlık Moda Geç"
-                            : "Koyu Moda Geç"}
+                            : "Gece Moduna Geç"}
                         </span>
                       </button>
 
-                      <div className="my-1 border-t border-[#F1F5F9]" />
+                      <div
+                        className={`my-1 border-t ${
+                          isDark ? "border-white/10" : "border-[#F1F5F9]"
+                        }`}
+                      />
 
                       <button
                         type="button"
@@ -3367,7 +3569,7 @@ export default function AdminDashboardPage() {
                               : "/admin";
                           }
                         }}
-                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50 cursor-pointer"
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
                       >
                         <LogOut className="h-3.5 w-3.5" />
                         <span>Güvenli Çıkış Yap</span>
@@ -3565,10 +3767,26 @@ export default function AdminDashboardPage() {
         </AnimatePresence>
 
         {/* ===================================================================== */}
-        {/* SEKME 1: 📅 RANDEVULAR (VARSAYILAN ANA EKRAN — GÜN GÜN AYRIMLI)      */}
+        {/* RANDEVU LİSTESİ (DİĞER MENÜSÜNE ENTEGRE — BEKLEYEN / YEDEK / GEÇMİŞ) */}
         {/* ===================================================================== */}
-        {bottomTab === "appointments" && (
+        {(bottomTab === "appointments" ||
+          (bottomTab === "other" && otherSubTab === "appointments_list")) && (
           <div className="space-y-2">
+            {bottomTab === "other" && (
+              <div className="flex items-center justify-between gap-2 pb-1">
+                <button
+                  type="button"
+                  onClick={() => setOtherSubTab("hub")}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] dark:border-white/15 bg-white dark:bg-[#141416] px-3 py-1.5 text-xs font-extrabold text-[#0F172A] dark:text-[#fdf8f5] hover:opacity-90 cursor-pointer"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <span>Diğer Menüsüne Dön</span>
+                </button>
+                <span className="text-xs font-extrabold text-[#64748B] dark:text-[#dfc39e]">
+                  Randevu Listesi
+                </span>
+              </div>
+            )}
             {/* 1. GÜN SEÇİMİ (4'LÜ EŞİT DAĞILIM - ASLA TAŞMAZ VE KAYDIRMA GEREKTİRMEZ) */}
             <div className="grid grid-cols-4 gap-1 sm:gap-1.5">
               {/* [📅 Bugün] */}
@@ -4379,13 +4597,17 @@ export default function AdminDashboardPage() {
         )}
 
         {/* ===================================================================== */}
-        {/* ANA EKRAN: 📅 RANDEVU TAKVİMİ (LIGHT MODE & PERSONEL YATAY GRİD)      */}
+        {/* ANA EKRAN: 📅 RANDEVU TAKVİMİ (LIGHT & VIP DARK MODE — PERSONEL YATAY)*/}
         {/* ===================================================================== */}
         {bottomTab === "calendar" && (
           <div className="space-y-3">
             {/* Sayfa Başlığı + Canlı Senkron / Yenile */}
             <div className="flex items-center justify-between gap-2 pt-0.5">
-              <h1 className="text-base sm:text-lg font-extrabold tracking-tight text-[#0F172A]">
+              <h1
+                className={`text-base sm:text-lg font-extrabold tracking-tight ${
+                  isDark ? "text-[#fdf8f5]" : "text-[#0F172A]"
+                }`}
+              >
                 RANDEVU TAKVİMİ
               </h1>
               <button
@@ -4408,7 +4630,20 @@ export default function AdminDashboardPage() {
                     setIsManualRefreshing(false);
                   }
                 }}
-                className="admin-light-keep inline-flex items-center gap-1.5 rounded-full border border-[#E2E8F0] bg-white px-2.5 py-1 text-[11px] font-bold text-[#475569] hover:bg-[#F8FAFC] transition active:scale-95 cursor-pointer disabled:opacity-60"
+                style={
+                  isDark
+                    ? {
+                        backgroundColor: "#141416",
+                        borderColor: "rgba(255,255,255,0.12)",
+                        color: "#e7e5e4",
+                      }
+                    : {
+                        backgroundColor: "#FFFFFF",
+                        borderColor: "#E2E8F0",
+                        color: "#475569",
+                      }
+                }
+                className="admin-light-keep inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition active:scale-95 cursor-pointer disabled:opacity-60"
                 title="Takvimi Yenile"
               >
                 <span
@@ -4419,8 +4654,12 @@ export default function AdminDashboardPage() {
                   {lastSyncedTimeLabel ? `Canlı ${lastSyncedTimeLabel}` : "Canlı"}
                 </span>
                 <RefreshCw
-                  className={`h-3 w-3 text-[#64748B] ${
-                    isManualRefreshing ? "animate-spin text-[#10B981]" : ""
+                  className={`h-3 w-3 ${
+                    isManualRefreshing
+                      ? "animate-spin text-[#10B981]"
+                      : isDark
+                      ? "text-stone-400"
+                      : "text-[#64748B]"
                   }`}
                 />
               </button>
@@ -4430,39 +4669,61 @@ export default function AdminDashboardPage() {
             <div className="grid grid-cols-2 gap-2.5">
               {/* BUGÜN Kartı */}
               <div
-                style={{ backgroundColor: "#FFFFFF", borderColor: "#E2E8F0" }}
+                style={
+                  isDark
+                    ? {
+                        backgroundColor: "#141416",
+                        borderColor: "rgba(223,195,158,0.2)",
+                      }
+                    : { backgroundColor: "#FFFFFF", borderColor: "#E2E8F0" }
+                }
                 className="admin-light-keep rounded-2xl border p-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#64748B]">
+                  <span
+                    className={`text-[11px] font-extrabold uppercase tracking-wider ${
+                      isDark ? "text-[#dfc39e]" : "text-[#64748B]"
+                    }`}
+                  >
                     BUGÜN
                   </span>
-                  <span className="text-[10px] font-semibold text-[#94A3B8]">
+                  <span
+                    className={`text-[10px] font-semibold ${
+                      isDark ? "text-stone-400" : "text-[#94A3B8]"
+                    }`}
+                  >
                     {todayDay.dateStr}
                   </span>
                 </div>
                 <div className="mt-2 flex items-center gap-3 sm:gap-4">
                   <div>
                     <div
-                      style={{ color: "#16A34A" }}
+                      style={{ color: isDark ? "#34d399" : "#16A34A" }}
                       className="text-lg sm:text-xl font-black leading-none"
                     >
                       {calendarSummaryCounts.todayApproved}
                     </div>
-                    <div className="mt-1 text-[10px] sm:text-[11px] font-bold text-[#16A34A]">
+                    <div
+                      style={{ color: isDark ? "#6ee7b7" : "#16A34A" }}
+                      className="mt-1 text-[10px] sm:text-[11px] font-bold"
+                    >
                       Onaylanan
                     </div>
                   </div>
-                  <div className="h-7 w-px bg-[#E2E8F0]" />
+                  <div
+                    className={`h-7 w-px ${
+                      isDark ? "bg-white/10" : "bg-[#E2E8F0]"
+                    }`}
+                  />
                   <div>
                     <div
-                      style={{ color: "#EA580C" }}
+                      style={{ color: isDark ? "#fbbf24" : "#EA580C" }}
                       className="text-lg sm:text-xl font-black leading-none"
                     >
                       {calendarSummaryCounts.todayPending}
                     </div>
                     <div
-                      style={{ color: "#EA580C" }}
+                      style={{ color: isDark ? "#fcd34d" : "#EA580C" }}
                       className="mt-1 text-[10px] sm:text-[11px] font-bold"
                     >
                       Bekleyen
@@ -4473,39 +4734,61 @@ export default function AdminDashboardPage() {
 
               {/* BU HAFTA Kartı */}
               <div
-                style={{ backgroundColor: "#FFFFFF", borderColor: "#E2E8F0" }}
+                style={
+                  isDark
+                    ? {
+                        backgroundColor: "#141416",
+                        borderColor: "rgba(223,195,158,0.2)",
+                      }
+                    : { backgroundColor: "#FFFFFF", borderColor: "#E2E8F0" }
+                }
                 className="admin-light-keep rounded-2xl border p-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#64748B]">
+                  <span
+                    className={`text-[11px] font-extrabold uppercase tracking-wider ${
+                      isDark ? "text-[#dfc39e]" : "text-[#64748B]"
+                    }`}
+                  >
                     BU HAFTA
                   </span>
-                  <span className="text-[10px] font-bold text-[#475569]">
+                  <span
+                    className={`text-[10px] font-bold ${
+                      isDark ? "text-stone-300" : "text-[#475569]"
+                    }`}
+                  >
                     Toplam {calendarSummaryCounts.weekTotal}
                   </span>
                 </div>
                 <div className="mt-2 flex items-center gap-3 sm:gap-4">
                   <div>
                     <div
-                      style={{ color: "#16A34A" }}
+                      style={{ color: isDark ? "#34d399" : "#16A34A" }}
                       className="text-lg sm:text-xl font-black leading-none"
                     >
                       {calendarSummaryCounts.weekApproved}
                     </div>
-                    <div className="mt-1 text-[10px] sm:text-[11px] font-bold text-[#16A34A]">
+                    <div
+                      style={{ color: isDark ? "#6ee7b7" : "#16A34A" }}
+                      className="mt-1 text-[10px] sm:text-[11px] font-bold"
+                    >
                       Onaylanan
                     </div>
                   </div>
-                  <div className="h-7 w-px bg-[#E2E8F0]" />
+                  <div
+                    className={`h-7 w-px ${
+                      isDark ? "bg-white/10" : "bg-[#E2E8F0]"
+                    }`}
+                  />
                   <div>
                     <div
-                      style={{ color: "#EA580C" }}
+                      style={{ color: isDark ? "#fbbf24" : "#EA580C" }}
                       className="text-lg sm:text-xl font-black leading-none"
                     >
                       {calendarSummaryCounts.weekPending}
                     </div>
                     <div
-                      style={{ color: "#EA580C" }}
+                      style={{ color: isDark ? "#fcd34d" : "#EA580C" }}
                       className="mt-1 text-[10px] sm:text-[11px] font-bold"
                     >
                       Bekleyen
@@ -4520,26 +4803,46 @@ export default function AdminDashboardPage() {
               <button
                 type="button"
                 onClick={() => openQuickCreateModal({ mode: "registered" })}
-                style={{
-                  backgroundColor: "#FFFFFF",
-                  borderColor: "#10B981",
-                  color: "#059669",
-                }}
-                className="admin-light-keep flex h-11 w-full items-center justify-center gap-2 rounded-xl border px-4 text-xs sm:text-[13px] font-extrabold shadow-[0_1px_2px_rgba(16,185,129,0.08)] transition hover:bg-[#ECFDF5] active:scale-[0.99] cursor-pointer"
+                style={
+                  isDark
+                    ? {
+                        backgroundColor: "#1b1612",
+                        borderColor: "rgba(223,195,158,0.45)",
+                        color: "#dfc39e",
+                      }
+                    : {
+                        backgroundColor: "#FFFFFF",
+                        borderColor: "#10B981",
+                        color: "#059669",
+                      }
+                }
+                className="admin-light-keep flex h-11 w-full items-center justify-center gap-2 rounded-xl border px-4 text-xs sm:text-[13px] font-extrabold shadow-sm transition active:scale-[0.99] cursor-pointer"
               >
-                <UserCheck className="h-4 w-4 shrink-0 text-[#10B981]" />
+                <UserCheck
+                  className={`h-4 w-4 shrink-0 ${
+                    isDark ? "text-[#dfc39e]" : "text-[#10B981]"
+                  }`}
+                />
                 <span>Kayıtlı Müşteri Randevusu Oluştur</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => openQuickCreateModal({ mode: "new" })}
-                style={{
-                  backgroundColor: "#FFFFFF",
-                  borderColor: "#E2E8F0",
-                  color: "#0F172A",
-                }}
-                className="admin-light-keep flex h-11 w-full items-center justify-center gap-2 rounded-xl border px-4 text-xs sm:text-[13px] font-extrabold shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition hover:border-[#10B981] hover:bg-[#F8FAFC] active:scale-[0.99] cursor-pointer"
+                style={
+                  isDark
+                    ? {
+                        backgroundColor: "#141416",
+                        borderColor: "rgba(255,255,255,0.12)",
+                        color: "#fdf8f5",
+                      }
+                    : {
+                        backgroundColor: "#FFFFFF",
+                        borderColor: "#E2E8F0",
+                        color: "#0F172A",
+                      }
+                }
+                className="admin-light-keep flex h-11 w-full items-center justify-center gap-2 rounded-xl border px-4 text-xs sm:text-[13px] font-extrabold shadow-sm transition active:scale-[0.99] cursor-pointer"
               >
                 <UserPlus className="h-4 w-4 shrink-0 text-[#10B981]" />
                 <span>Yeni Müşteri Randevusu Oluştur</span>
@@ -4548,20 +4851,31 @@ export default function AdminDashboardPage() {
 
             {/* Sade Filtre ve Tarih Çubuğu */}
             <div
-              style={{ backgroundColor: "#FFFFFF", borderColor: "#E2E8F0" }}
-              className="admin-light-keep rounded-2xl border p-3 space-y-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+              style={
+                isDark
+                  ? {
+                      backgroundColor: "#141416",
+                      borderColor: "rgba(255,255,255,0.1)",
+                    }
+                  : { backgroundColor: "#FFFFFF", borderColor: "#E2E8F0" }
+              }
+              className="admin-light-keep rounded-2xl border p-3 space-y-2.5 shadow-sm"
             >
               {/* Filtre Satırı: Personel + Müşteri Arama + Görünüm Türü */}
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {/* 1. Personel Filtresi */}
                 <div>
-                  <label className="block text-[10px] font-bold uppercase tracking-wide text-[#64748B] mb-1">
+                  <label
+                    className={`block text-[10px] font-bold uppercase tracking-wide mb-1 ${
+                      isDark ? "text-stone-400" : "text-[#64748B]"
+                    }`}
+                  >
                     Personel
                   </label>
                   <select
                     value={adminStaffFilter}
                     onChange={(e) => setAdminStaffFilter(e.target.value)}
-                    className="h-9 w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 text-xs font-bold text-[#0F172A] outline-none"
+                    className="h-9 w-full rounded-xl border border-[#E2E8F0] dark:border-white/15 bg-[#F8FAFC] dark:bg-[#101012] px-2.5 text-xs font-bold text-[#0F172A] dark:text-[#fdf8f5] outline-none"
                   >
                     <option value="all">Tüm Personel</option>
                     {realBarbers.map((b) => (
@@ -4574,7 +4888,11 @@ export default function AdminDashboardPage() {
 
                 {/* 2. Görünüm Türü */}
                 <div>
-                  <label className="block text-[10px] font-bold uppercase tracking-wide text-[#64748B] mb-1">
+                  <label
+                    className={`block text-[10px] font-bold uppercase tracking-wide mb-1 ${
+                      isDark ? "text-stone-400" : "text-[#64748B]"
+                    }`}
+                  >
                     Görünüm Türü
                   </label>
                   <select
@@ -4584,7 +4902,7 @@ export default function AdminDashboardPage() {
                         e.target.value === "list" ? "list" : "horizontal"
                       )
                     }
-                    className="h-9 w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 text-xs font-bold text-[#0F172A] outline-none"
+                    className="h-9 w-full rounded-xl border border-[#E2E8F0] dark:border-white/15 bg-[#F8FAFC] dark:bg-[#101012] px-2.5 text-xs font-bold text-[#0F172A] dark:text-[#fdf8f5] outline-none"
                   >
                     <option value="horizontal">Personel Yatay</option>
                     <option value="list">Liste Görünümü</option>
@@ -4593,7 +4911,11 @@ export default function AdminDashboardPage() {
 
                 {/* 3. Müşteri Filtresi */}
                 <div className="col-span-2 sm:col-span-1">
-                  <label className="block text-[10px] font-bold uppercase tracking-wide text-[#64748B] mb-1">
+                  <label
+                    className={`block text-[10px] font-bold uppercase tracking-wide mb-1 ${
+                      isDark ? "text-stone-400" : "text-[#64748B]"
+                    }`}
+                  >
                     Müşteri Filtresi
                   </label>
                   <div className="relative">
@@ -4603,14 +4925,14 @@ export default function AdminDashboardPage() {
                       value={calendarCustomerQuery}
                       onChange={(e) => setCalendarCustomerQuery(e.target.value)}
                       placeholder="Müşteri adı veya telefon..."
-                      className="h-9 w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] pl-8 pr-7 text-xs font-semibold text-[#0F172A] outline-none"
+                      className="h-9 w-full rounded-xl border border-[#E2E8F0] dark:border-white/15 bg-[#F8FAFC] dark:bg-[#101012] pl-8 pr-7 text-xs font-semibold text-[#0F172A] dark:text-[#fdf8f5] outline-none"
                     />
                     {calendarCustomerQuery && (
                       <button
                         type="button"
                         onClick={() => setCalendarCustomerQuery("")}
                         aria-label="Aramayı Temizle"
-                        className="absolute right-2 top-1/2 -translate-y-1/2 text-[#94A3B8] hover:text-[#334155] cursor-pointer"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-[#94A3B8] hover:text-[#334155] dark:hover:text-white cursor-pointer"
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
@@ -4620,20 +4942,51 @@ export default function AdminDashboardPage() {
               </div>
 
               {/* Tarih Seçici Satırı: < | 19 Aralık 2026 Cumartesi | > | Bugün */}
-              <div className="flex items-center justify-between gap-1.5 border-t border-[#F1F5F9] pt-2.5">
-                <div className="flex flex-1 items-center justify-between gap-1 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-1.5 py-1">
+              <div
+                className={`flex items-center justify-between gap-1.5 border-t pt-2.5 ${
+                  isDark ? "border-white/10" : "border-[#F1F5F9]"
+                }`}
+              >
+                <div
+                  style={
+                    isDark
+                      ? {
+                          backgroundColor: "#101012",
+                          borderColor: "rgba(255,255,255,0.1)",
+                        }
+                      : { backgroundColor: "#F8FAFC", borderColor: "#E2E8F0" }
+                  }
+                  className="admin-light-keep flex flex-1 items-center justify-between gap-1 rounded-xl border px-1.5 py-1"
+                >
                   <button
                     type="button"
                     onClick={() => stepCalendarDate(-1)}
                     aria-label="Önceki Gün"
-                    className="admin-light-keep flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white border border-[#E2E8F0] text-[#334155] hover:bg-slate-100 active:scale-95 transition cursor-pointer"
+                    style={
+                      isDark
+                        ? {
+                            backgroundColor: "#1c1a1d",
+                            borderColor: "rgba(255,255,255,0.1)",
+                            color: "#fdf8f5",
+                          }
+                        : {
+                            backgroundColor: "#FFFFFF",
+                            borderColor: "#E2E8F0",
+                            color: "#334155",
+                          }
+                    }
+                    className="admin-light-keep flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border active:scale-95 transition cursor-pointer"
                   >
                     <ChevronLeft className="h-4 w-4 stroke-[2.4]" />
                   </button>
 
                   {/* Ortada Tarih (Tıklayınca yerel takvim açar) */}
                   <div className="relative flex-1 text-center px-1 cursor-pointer">
-                    <span className="block truncate text-xs sm:text-[13px] font-extrabold text-[#0F172A]">
+                    <span
+                      className={`block truncate text-xs sm:text-[13px] font-extrabold ${
+                        isDark ? "text-[#fdf8f5]" : "text-[#0F172A]"
+                      }`}
+                    >
                       {formatFullTurkishCalendarDate(currentTimelineDayId)}
                     </span>
                     <input
@@ -4660,20 +5013,44 @@ export default function AdminDashboardPage() {
                     type="button"
                     onClick={() => stepCalendarDate(1)}
                     aria-label="Sonraki Gün"
-                    className="admin-light-keep flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white border border-[#E2E8F0] text-[#334155] hover:bg-slate-100 active:scale-95 transition cursor-pointer"
+                    style={
+                      isDark
+                        ? {
+                            backgroundColor: "#1c1a1d",
+                            borderColor: "rgba(255,255,255,0.1)",
+                            color: "#fdf8f5",
+                          }
+                        : {
+                            backgroundColor: "#FFFFFF",
+                            borderColor: "#E2E8F0",
+                            color: "#334155",
+                          }
+                    }
+                    className="admin-light-keep flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border active:scale-95 transition cursor-pointer"
                   >
                     <ChevronRight className="h-4 w-4 stroke-[2.4]" />
                   </button>
                 </div>
 
-                {/* En Sağda Yeşil "Bugün" Butonu */}
+                {/* En Sağda Yeşil / Altın "Bugün" Butonu */}
                 <button
                   type="button"
                   onClick={() => selectCalendarIsoDate(todayDay.id)}
-                  style={{
-                    backgroundColor: isTimelineToday ? "#059669" : "#10B981",
-                    color: "#FFFFFF",
-                  }}
+                  style={
+                    isDark
+                      ? {
+                          backgroundColor: isTimelineToday
+                            ? "#dfc39e"
+                            : "#10B981",
+                          color: isTimelineToday ? "#1a110b" : "#FFFFFF",
+                        }
+                      : {
+                          backgroundColor: isTimelineToday
+                            ? "#059669"
+                            : "#10B981",
+                          color: "#FFFFFF",
+                        }
+                  }
                   className="admin-light-keep h-10 shrink-0 rounded-xl px-3.5 text-xs font-extrabold shadow-sm transition hover:opacity-95 active:scale-95 cursor-pointer"
                 >
                   Bugün
@@ -4689,6 +5066,8 @@ export default function AdminDashboardPage() {
                 shopSettings={shopSettings}
                 dayAppointments={selectedDayCalendarAppointments}
                 customerSearchQuery={calendarCustomerQuery}
+                selectedDateIso={toStrictIsoDate(currentTimelineDayId)}
+                todayIso={todayIsoStr}
                 isSelectedDateToday={isTimelineToday}
                 nowMinutes={nowMinutes}
                 onSelectAppointment={(apt) => setSelectedDetailApt(apt)}
@@ -4701,22 +5080,39 @@ export default function AdminDashboardPage() {
                     allowBlockTab: true,
                   })
                 }
+                onRequestMoveAppointment={handleHorizontalMoveRequest}
+                onOpenReschedulePicker={(apt) => setMobileRescheduleApt(apt)}
               />
             ) : (
               <div className="space-y-2">
                 {filteredCalendarListAppointments.length === 0 ? (
                   <div
-                    style={{
-                      backgroundColor: "#FFFFFF",
-                      borderColor: "#E2E8F0",
-                    }}
+                    style={
+                      isDark
+                        ? {
+                            backgroundColor: "#141416",
+                            borderColor: "rgba(255,255,255,0.1)",
+                          }
+                        : {
+                            backgroundColor: "#FFFFFF",
+                            borderColor: "#E2E8F0",
+                          }
+                    }
                     className="admin-light-keep rounded-2xl border p-8 text-center"
                   >
-                    <CalendarIcon className="mx-auto h-8 w-8 text-[#94A3B8]" />
-                    <p className="mt-2 text-sm font-extrabold text-[#0F172A]">
+                    <CalendarIcon className="mx-auto h-8 w-8 text-[#94A3B8] dark:text-[#dfc39e]" />
+                    <p
+                      className={`mt-2 text-sm font-extrabold ${
+                        isDark ? "text-[#fdf8f5]" : "text-[#0F172A]"
+                      }`}
+                    >
                       Bu tarihte kayıtlı randevu bulunmuyor
                     </p>
-                    <p className="mt-0.5 text-xs text-[#64748B]">
+                    <p
+                      className={`mt-0.5 text-xs ${
+                        isDark ? "text-stone-400" : "text-[#64748B]"
+                      }`}
+                    >
                       Yukarıdaki butonlardan hızlıca yeni randevu ekleyebilirsiniz.
                     </p>
                   </div>
@@ -4736,25 +5132,40 @@ export default function AdminDashboardPage() {
                         key={apt.id}
                         type="button"
                         onClick={() => setSelectedDetailApt(apt)}
-                        style={{
-                          backgroundColor: "#FFFFFF",
-                          borderColor: "#E2E8F0",
-                        }}
-                        className="admin-light-keep flex w-full items-center justify-between gap-3 rounded-2xl border p-3 text-left shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:border-[#CBD5E1] transition cursor-pointer"
+                        style={
+                          isDark
+                            ? {
+                                backgroundColor: "#141416",
+                                borderColor: "rgba(255,255,255,0.1)",
+                              }
+                            : {
+                                backgroundColor: "#FFFFFF",
+                                borderColor: "#E2E8F0",
+                              }
+                        }
+                        className="admin-light-keep flex w-full items-center justify-between gap-3 rounded-2xl border p-3 text-left shadow-sm transition cursor-pointer"
                       >
                         <div className="flex min-w-0 items-center gap-3">
                           <div
-                            style={{
-                              backgroundColor: apt.isBlockedSlot
-                                ? "#F1F5F9"
-                                : palette.blockBg,
-                              borderColor: apt.isBlockedSlot
-                                ? "#CBD5E1"
-                                : palette.blockBorder,
-                              color: apt.isBlockedSlot
-                                ? "#475569"
-                                : palette.blockTitle,
-                            }}
+                            style={
+                              isDark
+                                ? {
+                                    backgroundColor: "rgba(223,195,158,0.14)",
+                                    borderColor: "rgba(223,195,158,0.35)",
+                                    color: "#dfc39e",
+                                  }
+                                : {
+                                    backgroundColor: apt.isBlockedSlot
+                                      ? "#F1F5F9"
+                                      : palette.blockBg,
+                                    borderColor: apt.isBlockedSlot
+                                      ? "#CBD5E1"
+                                      : palette.blockBorder,
+                                    color: apt.isBlockedSlot
+                                      ? "#475569"
+                                      : palette.blockTitle,
+                                  }
+                            }
                             className="admin-light-keep shrink-0 rounded-xl border px-2.5 py-1.5 text-center font-mono text-xs font-extrabold"
                           >
                             {apt.time}
@@ -4762,30 +5173,46 @@ export default function AdminDashboardPage() {
 
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
-                              <span className="truncate text-xs sm:text-sm font-extrabold text-[#0F172A]">
+                              <span
+                                className={`truncate text-xs sm:text-sm font-extrabold ${
+                                  isDark ? "text-[#fdf8f5]" : "text-[#0F172A]"
+                                }`}
+                              >
                                 {apt.isBlockedSlot
                                   ? "Kapalı / Mola"
                                   : apt.customerName}
                               </span>
                               {apt.status === "pending" && !apt.isBlockedSlot && (
                                 <span
-                                  style={{
-                                    backgroundColor: "#FEF3C7",
-                                    color: "#B45309",
-                                  }}
+                                  style={
+                                    isDark
+                                      ? {
+                                          backgroundColor:
+                                            "rgba(245,158,11,0.2)",
+                                          color: "#fcd34d",
+                                        }
+                                      : {
+                                          backgroundColor: "#FEF3C7",
+                                          color: "#B45309",
+                                        }
+                                  }
                                   className="admin-light-keep shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold"
                                 >
                                   Bekleyen
                                 </span>
                               )}
                             </div>
-                            <div className="mt-0.5 truncate text-[11px] font-medium text-[#64748B]">
+                            <div
+                              className={`mt-0.5 truncate text-[11px] font-medium ${
+                                isDark ? "text-stone-400" : "text-[#64748B]"
+                              }`}
+                            >
                               {srvLabel} • {apt.barberName?.replace(/\s*\(.*?\)/, "")}
                             </div>
                           </div>
                         </div>
 
-                        <ChevronRight className="h-4 w-4 shrink-0 text-[#94A3B8]" />
+                        <ChevronRight className="h-4 w-4 shrink-0 text-[#94A3B8] dark:text-stone-500" />
                       </button>
                     );
                   })
@@ -5216,7 +5643,34 @@ export default function AdminDashboardPage() {
           <div className="space-y-4">
             {otherSubTab === "hub" ? (
               <div className="flex flex-col gap-2.5">
-                {/* 1. Ciro, Randevu Özeti & Hakediş (En Üstte) */}
+                {/* 0. Randevu Listesi (Bekleyen / Yedek / Geçmiş) — Diğer Menüsüne Entegre */}
+                <button
+                  type="button"
+                  onClick={() => setOtherSubTab("appointments_list")}
+                  className="group flex min-h-[64px] w-full items-center justify-between gap-3 rounded-2xl border border-sky-500/40 dark:border-sky-400/35 bg-gradient-to-r from-sky-50/90 via-white to-emerald-50/50 dark:from-[#121c26] dark:via-[#15171a] dark:to-[#141917] px-4 py-3 text-left shadow-sm transition-all hover:border-sky-500 active:scale-[0.99] cursor-pointer"
+                >
+                  <div className="flex min-w-0 items-center gap-3.5">
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 to-blue-600 text-white shadow-sm">
+                      <CalendarDays className="h-5 w-5 stroke-[2.2]" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                        <span className="text-sm sm:text-[15px] font-black text-stone-900 dark:text-[#fdf8f5]">
+                          Randevular (Liste & Geçmiş)
+                        </span>
+                        <span className="inline-flex items-center rounded-full bg-emerald-600 dark:bg-emerald-500/25 px-2.5 py-0.5 text-[11px] font-black text-white dark:text-emerald-300">
+                          Bugün {todayPendingCount}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 truncate text-xs font-medium text-stone-600 dark:text-stone-400">
+                        Bekleyen, erken gelebilir yedek liste ve geçmiş randevu detayları
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronRight className="h-5 w-5 shrink-0 text-stone-400 dark:text-stone-500 transition-transform group-hover:translate-x-0.5 group-hover:text-sky-600 dark:group-hover:text-sky-400" />
+                </button>
+
+                {/* 1. Ciro, Randevu Özeti & Hakediş */}
                 <button
                   type="button"
                   onClick={() => setOtherSubTab("stats_blacklist")}
@@ -7516,13 +7970,24 @@ export default function AdminDashboardPage() {
         <PwaInstallBanner mode="admin" />
 
         {/* ===================================================================== */}
-        {/* SABİT ALT NAVİGASYON BARI (CLEAN LIGHT MODE — 4 SEKME)               */}
+        {/* SABİT ALT NAVİGASYON BARI (LIGHT & VIP DARK MODE — 3 SADE SEKME)     */}
         {/* ===================================================================== */}
         <nav
           aria-label="Berber Alt Menü"
-          className="admin-light-keep fixed inset-x-0 bottom-0 z-40 border-t border-[#E2E8F0] bg-white/95 px-2 py-1.5 backdrop-blur-md shadow-[0_-4px_16px_rgba(15,23,42,0.04)]"
+          style={
+            isDark
+              ? {
+                  backgroundColor: "rgba(14,11,9,0.96)",
+                  borderColor: "rgba(223,195,158,0.28)",
+                }
+              : {
+                  backgroundColor: "rgba(255,255,255,0.96)",
+                  borderColor: "#E2E8F0",
+                }
+          }
+          className="admin-light-keep fixed inset-x-0 bottom-0 z-40 border-t px-2 pt-1.5 pb-[calc(0.45rem+env(safe-area-inset-bottom))] backdrop-blur-md shadow-[0_-4px_16px_rgba(15,23,42,0.06)]"
         >
-          <div className="mx-auto grid max-w-xl grid-cols-4 gap-1.5">
+          <div className="mx-auto grid max-w-xl grid-cols-3 gap-2">
             {/* 1. 📅 Takvim (Personel Yatay) */}
             <button
               type="button"
@@ -7534,9 +7999,14 @@ export default function AdminDashboardPage() {
                 setBottomTab("calendar");
               }}
               style={
-                bottomTab === "calendar" && calendarViewType === "horizontal"
-                  ? { backgroundColor: "#ECFDF5", color: "#059669" }
-                  : { backgroundColor: "transparent", color: "#64748B" }
+                bottomTab === "calendar"
+                  ? isDark
+                    ? { backgroundColor: "#dfc39e", color: "#1a110b" }
+                    : { backgroundColor: "#ECFDF5", color: "#059669" }
+                  : {
+                      backgroundColor: "transparent",
+                      color: isDark ? "#a8a29e" : "#64748B",
+                    }
               }
               className="admin-light-keep flex flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-1.5 text-xs font-extrabold transition cursor-pointer"
             >
@@ -7544,34 +8014,25 @@ export default function AdminDashboardPage() {
               <span className="truncate text-[11px]">Takvim</span>
             </button>
 
-            {/* 2. 📋 Liste */}
+            {/* 2. ➕ Hızlı Ekle */}
             <button
               type="button"
-              onClick={() => setBottomTab("appointments")}
-              style={
-                bottomTab === "appointments" ||
-                (bottomTab === "calendar" && calendarViewType === "list")
-                  ? { backgroundColor: "#ECFDF5", color: "#059669" }
-                  : { backgroundColor: "transparent", color: "#64748B" }
+              onClick={() =>
+                openQuickCreateModal({ mode: "registered", allowBlockTab: true })
               }
+              style={{
+                backgroundColor: isDark
+                  ? "rgba(16,185,129,0.16)"
+                  : "#ECFDF5",
+                color: isDark ? "#34d399" : "#16A34A",
+              }}
               className="admin-light-keep flex flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-1.5 text-xs font-extrabold transition cursor-pointer"
-            >
-              <CalendarDays className="h-4 w-4" />
-              <span className="truncate text-[11px]">Randevular</span>
-            </button>
-
-            {/* 3. ➕ Hızlı Ekle */}
-            <button
-              type="button"
-              onClick={() => openQuickCreateModal({ mode: "registered", allowBlockTab: true })}
-              style={{ backgroundColor: "transparent", color: "#16A34A" }}
-              className="admin-light-keep flex flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-1.5 text-xs font-extrabold transition hover:bg-[#ECFDF5] cursor-pointer"
             >
               <Plus className="h-4 w-4 stroke-[2.6]" />
               <span className="truncate text-[11px]">Hızlı Ekle</span>
             </button>
 
-            {/* 4. ⚙️ Ayarlar / Diğer */}
+            {/* 3. ⚙️ Diğer (Randevular + Ciro + Müşteriler + Ayarlar) */}
             <button
               type="button"
               onClick={() => {
@@ -7579,14 +8040,19 @@ export default function AdminDashboardPage() {
                 setBottomTab("other");
               }}
               style={
-                bottomTab === "other"
-                  ? { backgroundColor: "#ECFDF5", color: "#059669" }
-                  : { backgroundColor: "transparent", color: "#64748B" }
+                bottomTab === "other" || bottomTab === "appointments"
+                  ? isDark
+                    ? { backgroundColor: "#dfc39e", color: "#1a110b" }
+                    : { backgroundColor: "#ECFDF5", color: "#059669" }
+                  : {
+                      backgroundColor: "transparent",
+                      color: isDark ? "#a8a29e" : "#64748B",
+                    }
               }
               className="admin-light-keep flex flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-1.5 text-xs font-extrabold transition cursor-pointer"
             >
               <Settings className="h-4 w-4" />
-              <span className="truncate text-[11px]">Ayarlar</span>
+              <span className="truncate text-[11px]">Diğer</span>
             </button>
           </div>
         </nav>

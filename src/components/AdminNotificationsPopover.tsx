@@ -11,6 +11,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { useTheme } from "@/context/ThemeContext";
 import type { AdminAlert, Appointment, Barber } from "@/data/mockData";
 
 export interface NotificationFeedItem {
@@ -94,6 +95,8 @@ export default function AdminNotificationsPopover({
   onSelectAppointment,
   onClearAllAlerts,
 }: AdminNotificationsPopoverProps) {
+  const { theme } = useTheme();
+  const isDark = theme === "dark";
   const [isOpen, setIsOpen] = useState(false);
   const [seenIds, setSeenIds] = useState<Set<string>>(() => new Set());
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -295,15 +298,41 @@ export default function AdminNotificationsPopover({
         onClick={() => setIsOpen((prev) => !prev)}
         aria-label="Son Bildirimler"
         title="Son Bildirimler"
-        className={`admin-light-keep relative flex h-9 w-9 items-center justify-center rounded-full border transition-all active:scale-95 cursor-pointer ${
-          isOpen
-            ? "border-[#10B981] bg-[#ECFDF5] text-[#059669]"
-            : "border-[#E2E8F0] bg-white text-[#334155] hover:bg-[#F8FAFC] hover:border-[#CBD5E1]"
-        }`}
+        style={
+          isDark
+            ? isOpen
+              ? {
+                  backgroundColor: "rgba(223,195,158,0.18)",
+                  borderColor: "#dfc39e",
+                  color: "#dfc39e",
+                }
+              : {
+                  backgroundColor: "#1a1816",
+                  borderColor: "rgba(255,255,255,0.12)",
+                  color: "#fdf8f5",
+                }
+            : isOpen
+            ? {
+                backgroundColor: "#ECFDF5",
+                borderColor: "#10B981",
+                color: "#059669",
+              }
+            : {
+                backgroundColor: "#FFFFFF",
+                borderColor: "#E2E8F0",
+                color: "#334155",
+              }
+        }
+        className="admin-light-keep relative flex h-9 w-9 items-center justify-center rounded-full border transition-all active:scale-95 cursor-pointer"
       >
         <Bell className="h-4 w-4 stroke-[2.2]" />
         {unreadCount > 0 && (
-          <span className="admin-light-keep absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#EF4444] px-1 text-[10px] font-extrabold leading-none text-white ring-2 ring-white">
+          <span
+            style={{
+              boxShadow: isDark ? "0 0 0 2px #141416" : "0 0 0 2px #FFFFFF",
+            }}
+            className="admin-light-keep absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#EF4444] px-1 text-[10px] font-extrabold leading-none text-white"
+          >
             {unreadCount > 9 ? "9+" : unreadCount}
           </span>
         )}
@@ -311,21 +340,52 @@ export default function AdminNotificationsPopover({
 
       {isOpen && (
         <div
-          style={{
-            backgroundColor: "#FFFFFF",
-            borderColor: "#E2E8F0",
-          }}
-          className="admin-light-keep fixed left-3 right-3 top-14 z-[120] sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[370px] overflow-hidden rounded-2xl border shadow-xl shadow-slate-900/10"
+          style={
+            isDark
+              ? {
+                  backgroundColor: "#161519",
+                  borderColor: "rgba(223,195,158,0.22)",
+                }
+              : {
+                  backgroundColor: "#FFFFFF",
+                  borderColor: "#E2E8F0",
+                }
+          }
+          className="admin-light-keep fixed left-3 right-3 top-14 z-[120] sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[370px] overflow-hidden rounded-2xl border shadow-2xl"
         >
           {/* Üst Başlık */}
-          <div className="flex items-center justify-between border-b border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2.5">
+          <div
+            style={
+              isDark
+                ? {
+                    backgroundColor: "#101012",
+                    borderColor: "rgba(255,255,255,0.08)",
+                  }
+                : {
+                    backgroundColor: "#F8FAFC",
+                    borderColor: "#E2E8F0",
+                  }
+            }
+            className="admin-light-keep flex items-center justify-between border-b px-3.5 py-2.5"
+          >
             <div className="flex items-center gap-2">
-              <span className="text-xs font-extrabold tracking-tight text-[#0F172A]">
+              <span
+                className={`text-xs font-extrabold tracking-tight ${
+                  isDark ? "text-[#fdf8f5]" : "text-[#0F172A]"
+                }`}
+              >
                 Son Bildirimler
               </span>
               {unreadCount > 0 && (
                 <span
-                  style={{ backgroundColor: "#DCFCE7", color: "#15803D" }}
+                  style={
+                    isDark
+                      ? {
+                          backgroundColor: "rgba(16,185,129,0.2)",
+                          color: "#6ee7b7",
+                        }
+                      : { backgroundColor: "#DCFCE7", color: "#15803D" }
+                  }
                   className="admin-light-keep rounded-full px-2 py-0.5 text-[10px] font-bold"
                 >
                   {unreadCount} yeni
@@ -338,7 +398,11 @@ export default function AdminNotificationsPopover({
                 <button
                   type="button"
                   onClick={handleMarkAllRead}
-                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-[#059669] hover:bg-[#ECFDF5] transition cursor-pointer"
+                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                    isDark
+                      ? "text-emerald-300 hover:bg-emerald-500/15"
+                      : "text-[#059669] hover:bg-[#ECFDF5]"
+                  }`}
                   title="Tümünü okundu işaretle"
                 >
                   <CheckCheck className="h-3.5 w-3.5" />
@@ -349,7 +413,11 @@ export default function AdminNotificationsPopover({
                 <button
                   type="button"
                   onClick={handleClearFeed}
-                  className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-[11px] font-medium text-[#64748B] hover:bg-slate-100 hover:text-[#0F172A] transition cursor-pointer"
+                  className={`inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-[11px] font-medium transition cursor-pointer ${
+                    isDark
+                      ? "text-stone-400 hover:bg-white/10 hover:text-white"
+                      : "text-[#64748B] hover:bg-slate-100 hover:text-[#0F172A]"
+                  }`}
                   title="Uyarıları temizle"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
@@ -358,7 +426,11 @@ export default function AdminNotificationsPopover({
               <button
                 type="button"
                 onClick={() => setIsOpen(false)}
-                className="flex h-7 w-7 items-center justify-center rounded-lg text-[#64748B] hover:bg-slate-100 hover:text-[#0F172A] transition cursor-pointer"
+                className={`flex h-7 w-7 items-center justify-center rounded-lg transition cursor-pointer ${
+                  isDark
+                    ? "text-stone-400 hover:bg-white/10 hover:text-white"
+                    : "text-[#64748B] hover:bg-slate-100 hover:text-[#0F172A]"
+                }`}
                 aria-label="Kapat"
               >
                 <X className="h-4 w-4" />
@@ -367,14 +439,25 @@ export default function AdminNotificationsPopover({
           </div>
 
           {/* Bildirim Listesi */}
-          <div className="max-h-[340px] overflow-y-auto divide-y divide-[#F1F5F9] bg-white">
+          <div
+            style={{ backgroundColor: isDark ? "#161519" : "#FFFFFF" }}
+            className="max-h-[340px] overflow-y-auto divide-y divide-[#F1F5F9] dark:divide-white/5"
+          >
             {feedItems.length === 0 ? (
               <div className="px-4 py-8 text-center">
-                <Bell className="mx-auto h-7 w-7 text-[#94A3B8]" />
-                <p className="mt-2 text-xs font-bold text-[#334155]">
+                <Bell className="mx-auto h-7 w-7 text-[#94A3B8] dark:text-stone-500" />
+                <p
+                  className={`mt-2 text-xs font-bold ${
+                    isDark ? "text-[#fdf8f5]" : "text-[#334155]"
+                  }`}
+                >
                   Henüz bildirim yok
                 </p>
-                <p className="mt-0.5 text-[11px] text-[#64748B]">
+                <p
+                  className={`mt-0.5 text-[11px] ${
+                    isDark ? "text-stone-400" : "text-[#64748B]"
+                  }`}
+                >
                   Yeni randevular ve iptaller anlık olarak burada görünür.
                 </p>
               </div>
@@ -398,19 +481,37 @@ export default function AdminNotificationsPopover({
                       setIsOpen(false);
                     }}
                     style={{
-                      backgroundColor: isUnread ? "#F8FAFC" : "#FFFFFF",
+                      backgroundColor: isDark
+                        ? isUnread
+                          ? "#1d1b20"
+                          : "#161519"
+                        : isUnread
+                        ? "#F8FAFC"
+                        : "#FFFFFF",
                     }}
-                    className="admin-light-keep flex w-full items-start gap-3 px-3.5 py-2.5 text-left transition hover:bg-[#F1F5F9]/70 cursor-pointer"
+                    className="admin-light-keep flex w-full items-start gap-3 px-3.5 py-2.5 text-left transition hover:brightness-95 cursor-pointer"
                   >
                     {/* Sol Durum İkonu (Yeşil = Yeni Randevu, Kırmızı = İptal) */}
                     <span
                       style={{
-                        backgroundColor: isCancelled
+                        backgroundColor: isDark
+                          ? isCancelled
+                            ? "rgba(244,63,94,0.18)"
+                            : isReschedule
+                            ? "rgba(245,158,11,0.18)"
+                            : "rgba(16,185,129,0.18)"
+                          : isCancelled
                           ? "#FEE2E2"
                           : isReschedule
                           ? "#FEF3C7"
                           : "#DCFCE7",
-                        color: isCancelled
+                        color: isDark
+                          ? isCancelled
+                            ? "#fda4af"
+                            : isReschedule
+                            ? "#fcd34d"
+                            : "#6ee7b7"
+                          : isCancelled
                           ? "#DC2626"
                           : isReschedule
                           ? "#D97706"
@@ -430,10 +531,18 @@ export default function AdminNotificationsPopover({
                     {/* Orta Bilgi Satırları */}
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="truncate text-xs font-extrabold text-[#0F172A]">
+                        <span
+                          className={`truncate text-xs font-extrabold ${
+                            isDark ? "text-[#fdf8f5]" : "text-[#0F172A]"
+                          }`}
+                        >
                           {item.customerName}
                         </span>
-                        <span className="shrink-0 flex items-center gap-1 text-[10px] font-medium text-[#64748B]">
+                        <span
+                          className={`shrink-0 flex items-center gap-1 text-[10px] font-medium ${
+                            isDark ? "text-stone-400" : "text-[#64748B]"
+                          }`}
+                        >
                           {isUnread && (
                             <span
                               style={{ backgroundColor: "#10B981" }}
@@ -444,10 +553,16 @@ export default function AdminNotificationsPopover({
                         </span>
                       </div>
 
-                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[#475569]">
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px]">
                         <span
                           style={{
-                            color: isCancelled
+                            color: isDark
+                              ? isCancelled
+                                ? "#fda4af"
+                                : isReschedule
+                                ? "#fcd34d"
+                                : "#6ee7b7"
+                              : isCancelled
                               ? "#DC2626"
                               : isReschedule
                               ? "#B45309"
@@ -461,14 +576,24 @@ export default function AdminNotificationsPopover({
                             ? "Saat Değişti"
                             : "Yeni Randevu"}
                         </span>
-                        <span className="text-[#CBD5E1]">•</span>
-                        <span className="font-semibold text-[#334155] truncate">
+                        <span className="text-[#CBD5E1] dark:text-stone-600">
+                          •
+                        </span>
+                        <span
+                          className={`font-semibold truncate ${
+                            isDark ? "text-[#dfc39e]" : "text-[#334155]"
+                          }`}
+                        >
                           {item.barberName}
                         </span>
                       </div>
 
-                      <div className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-[#64748B]">
-                        <Clock className="h-3 w-3 shrink-0 text-[#94A3B8]" />
+                      <div
+                        className={`mt-0.5 flex items-center gap-1 text-[11px] font-medium ${
+                          isDark ? "text-stone-400" : "text-[#64748B]"
+                        }`}
+                      >
+                        <Clock className="h-3 w-3 shrink-0 opacity-70" />
                         <span>{item.dateTimeLabel}</span>
                       </div>
                     </div>
