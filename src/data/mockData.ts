@@ -168,6 +168,8 @@ export interface Appointment {
   isBlacklisted?: boolean; // No-Show kara listesindeki müşteri
   cancel_token?: string; // Tek tıkla güvenli iptal bağlantısı için rastgele token (eski kayıtlarda opsiyonel)
   manualConfirmationSent?: boolean; // Manuel randevuda anlık WhatsApp onayı gönderildiyse hatırlatma cron çakışmasını önler
+  createdAtMs?: number; // Çakışmasız oluşturulma zaman damgası (geriye dönük uyumlu)
+  updatedAt?: number; // Randevu bazlı güvenli birleştirme (merge) zaman damgası
 }
 
 export interface WaitlistEntry {

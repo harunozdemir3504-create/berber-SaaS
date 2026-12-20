@@ -65,6 +65,7 @@ import {
   formatPhoneDisplay,
   buildWhatsAppUrl,
   hasValidCustomerPhone,
+  stripInvisiblePhoneChars,
   minutesToTime,
   timeToMinutes,
   getShopBookingUrl,
@@ -1344,8 +1345,11 @@ export default function AdminDashboardPage() {
     setQuickServiceIds([id]);
   };
 
+  const quickSubmittingLockRef = useRef<boolean>(false);
+
   const handleSaveQuickAdd = (e: React.FormEvent) => {
     e.preventDefault();
+    if (quickSubmittingLockRef.current) return;
     setQuickError("");
 
     if (isQuickDayClosed) {
@@ -1365,9 +1369,15 @@ export default function AdminDashboardPage() {
       return;
     }
 
+    quickSubmittingLockRef.current = true;
+    setTimeout(() => {
+      quickSubmittingLockRef.current = false;
+    }, 350);
+
     const finalName = quickName.trim() || "Misafir";
-    // KESİN KURAL: Müşteri telefonu boşsa ASLA dükkanın numarasını veya sahte numara atama! Boş string kaydedilir.
-    const finalPhone = quickPhone.trim() ? quickPhone.trim() : "";
+    // KESİN KURAL: Müşteri telefonu boşsa ASLA dükkanın numarasını veya sahte numara atama! iPhone görünmez karakterlerini temizle.
+    const cleanedQuickPhone = stripInvisiblePhoneChars(quickPhone);
+    const finalPhone = cleanedQuickPhone ? cleanedQuickPhone : "";
     const strictQuickDate = toStrictIsoDate(quickSelectedDay.isoDate || quickSelectedDay.id);
     const safeDuration = Number(quickTotalDuration) || 30;
     const startMinutes = timeToMinutes(quickTime);
@@ -1411,6 +1421,7 @@ export default function AdminDashboardPage() {
       void fetch("/api/manual-booking-whatsapp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        keepalive: true,
         body: JSON.stringify({
           shopSlug: currentShop.slug,
           shopName: currentShop.name,
@@ -1424,6 +1435,7 @@ export default function AdminDashboardPage() {
           servicesSummary,
           cancelToken: created.cancel_token,
           origin: currentOrigin,
+          appointment: created,
         }),
       })
         .then((r) => r.json().catch(() => null))

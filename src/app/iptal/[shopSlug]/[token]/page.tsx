@@ -14,12 +14,12 @@ import {
   Loader2,
   ShieldAlert,
   ArrowRight,
+  Armchair,
 } from "lucide-react";
 
 type CancelPageState =
   | "loading"
   | "active"
-  | "confirming"
   | "cancelling"
   | "cancelled"
   | "already_cancelled"
@@ -47,23 +47,23 @@ export default function CancelAppointmentPage() {
   const [appointment, setAppointment] = useState<AppointmentSummary | null>(null);
   const [errorMessage, setErrorMessage] = useState<string>("");
 
-  // GET isteği yalnızca salt okunur bilgi çeker — WhatsApp link önizlemesi asla iptal yapmaz
+  // GET isteği YALNIZCA salt okunur bilgi çeker — WhatsApp ve iOS link önizleme botları asla iptal yapamaz
   useEffect(() => {
     if (!shopSlug || !token) {
       setState("invalid");
       return;
     }
 
-    let cancelled = false;
+    let aborted = false;
     setState("loading");
 
     void fetch(
       `/api/cancel-appointment?shopSlug=${encodeURIComponent(shopSlug)}&token=${encodeURIComponent(token)}`,
-      { cache: "no-store" }
+      { method: "GET", cache: "no-store" }
     )
       .then((res) => res.json())
       .then((data) => {
-        if (cancelled) return;
+        if (aborted) return;
         if (!data?.ok) {
           setErrorMessage(data?.error || "Randevu bilgileri alınamadı.");
           setState("error");
@@ -84,24 +84,30 @@ export default function CancelAppointmentPage() {
         }
       })
       .catch(() => {
-        if (cancelled) return;
+        if (aborted) return;
         setErrorMessage("Sunucuya bağlanılamadı. Lütfen tekrar deneyin.");
         setState("error");
       });
 
     return () => {
-      cancelled = true;
+      aborted = true;
     };
   }, [shopSlug, token]);
 
+  // Gerçek iptal işlemi YALNIZCA kullanıcının onay butonuna basıp POST göndermesiyle gerçekleşir
   const handleConfirmCancel = async () => {
+    if (state === "cancelling") return;
     setState("cancelling");
     setErrorMessage("");
     try {
       const res = await fetch("/api/cancel-appointment", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ shopSlug, token }),
+        body: JSON.stringify({
+          shopSlug,
+          token,
+          confirmCancel: true,
+        }),
       });
       const data = await res.json().catch(() => null);
 
@@ -112,6 +118,10 @@ export default function CancelAppointmentPage() {
         return;
       }
 
+      if (data?.status === "already_cancelled") {
+        setState("already_cancelled");
+        return;
+      }
       if (data?.status === "past") {
         setState("past");
         return;
@@ -121,7 +131,9 @@ export default function CancelAppointmentPage() {
         return;
       }
 
-      setErrorMessage(data?.error || "Randevu iptal edilemedi. Lütfen tekrar deneyin.");
+      setErrorMessage(
+        data?.error || "Randevu iptal edilemedi. Lütfen tekrar deneyin."
+      );
       setState("active");
     } catch {
       setErrorMessage("Bağlantı hatası oluştu. Lütfen tekrar deneyin.");
@@ -135,10 +147,12 @@ export default function CancelAppointmentPage() {
         {/* Üst Başlık */}
         <div className="text-center border-b border-white/10 pb-4">
           <span className="inline-flex items-center rounded-full border border-[#c88a53]/45 bg-[#c88a53]/15 px-3 py-1 text-[11px] font-black uppercase tracking-wider text-[#e6ccb2]">
-            {shopName || "Randevu İptal İşlemi"}
+            {shopName || "Randevu İptal Onayı"}
           </span>
           <h1 className="mt-2.5 text-xl font-black text-[#fdf8f5]">
-            Randevu İptal Ekranı
+            {state === "active" || state === "cancelling"
+              ? "Randevuyu İptal Etmek İstiyor musunuz?"
+              : "Randevu İptal Ekranı"}
           </h1>
         </div>
 
@@ -152,102 +166,105 @@ export default function CancelAppointmentPage() {
           </div>
         )}
 
-        {/* Aktif / Onay / İptal Ediliyor */}
-        {(state === "active" || state === "confirming" || state === "cancelling") &&
-          appointment && (
-            <div className="mt-5 space-y-5">
-              <div className="rounded-2xl border border-white/10 bg-[#120e0b] p-4 space-y-2.5 text-sm">
-                <div className="flex items-center gap-2.5">
-                  <User className="h-4 w-4 shrink-0 text-[#c88a53]" />
-                  <span className="text-xs text-[#e6ccb2]/70">Müşteri:</span>
-                  <span className="font-extrabold text-white">
-                    {appointment.customerName}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2.5">
-                  <CalendarDays className="h-4 w-4 shrink-0 text-[#c88a53]" />
-                  <span className="text-xs text-[#e6ccb2]/70">Tarih:</span>
-                  <span className="font-extrabold text-white">
-                    {appointment.dateLabel}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2.5">
-                  <Clock className="h-4 w-4 shrink-0 text-[#c88a53]" />
-                  <span className="text-xs text-[#e6ccb2]/70">Saat:</span>
-                  <span className="font-extrabold text-emerald-400">
-                    {appointment.time}
-                  </span>
-                </div>
-                {appointment.servicesSummary && (
-                  <div className="flex items-center gap-2.5">
-                    <Scissors className="h-4 w-4 shrink-0 text-[#c88a53]" />
-                    <span className="text-xs text-[#e6ccb2]/70">Hizmet:</span>
-                    <span className="font-bold text-[#fdf8f5]">
-                      {appointment.servicesSummary}
-                    </span>
-                  </div>
-                )}
+        {/* Aktif Onay Ekranı / İptal Ediliyor */}
+        {(state === "active" || state === "cancelling") && appointment && (
+          <div className="mt-5 space-y-5">
+            <div className="rounded-2xl border border-white/10 bg-[#120e0b] p-4 space-y-2.5 text-sm">
+              <div className="flex items-center gap-2.5">
+                <User className="h-4 w-4 shrink-0 text-[#c88a53]" />
+                <span className="text-xs text-[#e6ccb2]/70">Müşteri:</span>
+                <span className="font-extrabold text-white">
+                  {appointment.customerName}
+                </span>
               </div>
-
-              {errorMessage && (
-                <div className="rounded-xl border border-rose-500/40 bg-rose-950/40 p-3 text-xs font-bold text-rose-300">
-                  {errorMessage}
+              <div className="flex items-center gap-2.5">
+                <CalendarDays className="h-4 w-4 shrink-0 text-[#c88a53]" />
+                <span className="text-xs text-[#e6ccb2]/70">Tarih:</span>
+                <span className="font-extrabold text-white">
+                  {appointment.dateLabel}
+                </span>
+              </div>
+              <div className="flex items-center gap-2.5">
+                <Clock className="h-4 w-4 shrink-0 text-[#c88a53]" />
+                <span className="text-xs text-[#e6ccb2]/70">Saat:</span>
+                <span className="font-extrabold text-emerald-400">
+                  {appointment.time}
+                </span>
+              </div>
+              {appointment.barberName && (
+                <div className="flex items-center gap-2.5">
+                  <Armchair className="h-4 w-4 shrink-0 text-[#c88a53]" />
+                  <span className="text-xs text-[#e6ccb2]/70">Usta:</span>
+                  <span className="font-bold text-[#fdf8f5]">
+                    {appointment.barberName}
+                  </span>
                 </div>
               )}
-
-              {state === "active" && (
-                <button
-                  type="button"
-                  onClick={() => setState("confirming")}
-                  className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-rose-600 to-rose-500 px-4 py-3.5 text-sm font-black text-white shadow-lg shadow-rose-600/25 transition hover:brightness-110 active:scale-[0.99] cursor-pointer"
-                >
-                  <XCircle className="h-4 w-4" />
-                  <span>Randevuyu İptal Et</span>
-                </button>
-              )}
-
-              {(state === "confirming" || state === "cancelling") && (
-                <div className="rounded-2xl border border-rose-500/40 bg-rose-950/25 p-4 space-y-3">
-                  <div className="flex items-start gap-2.5">
-                    <AlertTriangle className="h-5 w-5 shrink-0 text-rose-400 mt-0.5" />
-                    <div>
-                      <p className="text-sm font-black text-rose-200">
-                        Emin misiniz?
-                      </p>
-                      <p className="mt-0.5 text-xs text-rose-200/80">
-                        Bu randevu iptal edilecek ve saat dilimi diğer müşteriler için boşa çıkarılacaktır.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      disabled={state === "cancelling"}
-                      onClick={() => setState("active")}
-                      className="rounded-xl border border-white/15 bg-[#120e0b] py-2.5 text-xs font-bold text-[#e6ccb2] hover:bg-white/5 disabled:opacity-50 cursor-pointer"
-                    >
-                      Vazgeç
-                    </button>
-                    <button
-                      type="button"
-                      disabled={state === "cancelling"}
-                      onClick={() => void handleConfirmCancel()}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-rose-600 py-2.5 text-xs font-black text-white hover:bg-rose-500 disabled:opacity-60 cursor-pointer"
-                    >
-                      {state === "cancelling" ? (
-                        <>
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          <span>İptal Ediliyor...</span>
-                        </>
-                      ) : (
-                        <span>Evet, İptal Et</span>
-                      )}
-                    </button>
-                  </div>
+              {appointment.servicesSummary && (
+                <div className="flex items-center gap-2.5">
+                  <Scissors className="h-4 w-4 shrink-0 text-[#c88a53]" />
+                  <span className="text-xs text-[#e6ccb2]/70">Hizmet:</span>
+                  <span className="font-bold text-[#fdf8f5]">
+                    {appointment.servicesSummary}
+                  </span>
                 </div>
               )}
             </div>
-          )}
+
+            {errorMessage && (
+              <div className="rounded-xl border border-rose-500/40 bg-rose-950/40 p-3 text-xs font-bold text-rose-300">
+                {errorMessage}
+              </div>
+            )}
+
+            <div className="rounded-2xl border border-rose-500/40 bg-rose-950/25 p-4 space-y-3.5">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="h-5 w-5 shrink-0 text-rose-400 mt-0.5" />
+                <div>
+                  <p className="text-sm font-black text-rose-200">
+                    Randevuyu İptal Etmek İstiyor musunuz?
+                  </p>
+                  <p className="mt-0.5 text-xs text-rose-200/80">
+                    Onayladığınızda randevunuz iptal edilecek ve saat dilimi diğer müşteriler için boşa çıkarılacaktır.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {resolvedSlug ? (
+                  <Link
+                    href={`/s/${encodeURIComponent(resolvedSlug)}`}
+                    className={`inline-flex items-center justify-center rounded-xl border border-white/15 bg-[#120e0b] py-3 text-xs font-bold text-[#e6ccb2] hover:bg-white/5 ${
+                      state === "cancelling" ? "pointer-events-none opacity-50" : ""
+                    }`}
+                  >
+                    Vazgeç
+                  </Link>
+                ) : null}
+                <button
+                  type="button"
+                  disabled={state === "cancelling"}
+                  onClick={() => void handleConfirmCancel()}
+                  className={`inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-rose-600 to-rose-500 px-4 py-3 text-xs font-black text-white shadow-lg shadow-rose-600/25 transition hover:brightness-110 disabled:opacity-60 cursor-pointer ${
+                    resolvedSlug ? "" : "sm:col-span-2"
+                  }`}
+                >
+                  {state === "cancelling" ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <span>İptal Ediliyor...</span>
+                    </>
+                  ) : (
+                    <>
+                      <XCircle className="h-4 w-4" />
+                      <span>Evet, Randevuyu İptal Et</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Başarıyla İptal Edildi */}
         {(state === "cancelled" || state === "already_cancelled") && (

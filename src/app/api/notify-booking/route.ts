@@ -3,14 +3,14 @@ import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import {
   buildWhatsAppUrl,
   formatPhoneForWhatsApp,
+  stripInvisiblePhoneChars,
   DEFAULT_SHOP_WHATSAPP_PHONE,
 } from "@/lib/whatsapp";
 import {
   EvolutionSendResult,
   getEvolutionConfig,
   matchesShopIdentifier,
-  resolveBookingWhatsAppInstance,
-  sendEvolutionMessage,
+  sendBookingWhatsAppWithFallback,
 } from "@/lib/evolution";
 import {
   renderBookingConfirmationTemplate,
@@ -39,12 +39,15 @@ export async function POST(request: Request) {
       createdAtIso,
     } = body || {};
 
+    const cleanShopPhoneRaw = stripInvisiblePhoneChars(shopPhone);
+    const cleanCustomerPhoneRaw = stripInvisiblePhoneChars(customerPhone);
+
     const formattedShopPhone = formatPhoneForWhatsApp(
-      shopPhone,
+      cleanShopPhoneRaw,
       DEFAULT_SHOP_WHATSAPP_PHONE
     );
     const formattedCustomerPhone = formatPhoneForWhatsApp(
-      customerPhone,
+      cleanCustomerPhoneRaw,
       DEFAULT_SHOP_WHATSAPP_PHONE
     );
 
@@ -67,23 +70,23 @@ export async function POST(request: Request) {
         servicesSummary,
         totalPrice,
         customerName,
-        customerPhone,
+        customerPhone: cleanCustomerPhoneRaw,
         formattedCustomerPhone,
         formattedShopPhone,
       },
       whatsappLinks: {
         notifyBarberUrl: buildWhatsAppUrl(
-          shopPhone,
+          cleanShopPhoneRaw,
           customerToBarberMessage,
           DEFAULT_SHOP_WHATSAPP_PHONE
         ),
         approveCustomerUrl: buildWhatsAppUrl(
-          customerPhone,
+          cleanCustomerPhoneRaw,
           barberApprovalMessage,
           DEFAULT_SHOP_WHATSAPP_PHONE
         ),
         remindCustomerUrl: buildWhatsAppUrl(
-          customerPhone,
+          cleanCustomerPhoneRaw,
           barberReminderMessage,
           DEFAULT_SHOP_WHATSAPP_PHONE
         ),
@@ -109,8 +112,6 @@ export async function POST(request: Request) {
       .filter((line): line is string => line !== null)
       .join("\n");
 
-    // İlgili dükkanın Evolution API WhatsApp otomasyonu aktifse (whatsappEnabled === true ve whatsappInstanceName doluysa)
-    // doğrudan dükkanın kendi hattından gönder; değilse sessizce atla.
     let whatsappResult: EvolutionSendResult = {
       ok: false,
       skipped: true,
@@ -132,13 +133,7 @@ export async function POST(request: Request) {
         : [];
 
       const shop = shops.find((s) => matchesShopIdentifier(s, String(shopSlug)));
-      const resolvedWa = resolveBookingWhatsAppInstance(
-        shop,
-        barberId ? String(barberId) : undefined,
-        barberName ? String(barberName) : undefined
-      );
-
-      if (shop && resolvedWa.instanceName) {
+      if (shop) {
         const customConfirmationTpl =
           resolveShopBookingConfirmationTemplate(shop).trim();
         const finalConfirmationMessage = customConfirmationTpl
@@ -152,16 +147,18 @@ export async function POST(request: Request) {
             })
           : customerInfoMessage;
 
-        whatsappResult = await sendEvolutionMessage(
-          resolvedWa.instanceName,
-          customerPhone,
-          finalConfirmationMessage
-        );
+        // Otomatik 2 kez retry + usta hattı kopuksa dükkan ana hattına fallback
+        whatsappResult = await sendBookingWhatsAppWithFallback({
+          shop,
+          barberId: barberId ? String(barberId) : undefined,
+          barberName: barberName ? String(barberName) : undefined,
+          toPhone: cleanCustomerPhoneRaw,
+          text: finalConfirmationMessage,
+          contextLabel: "online-notify-booking",
+        });
       }
     }
 
-    // Eğer ortam değişkeninde harici bir Webhook URL (WhatsApp Business API, Make, Zapier, n8n, Telegram vb.)
-    // tanımlanmışsa arka planda otomatik olarak tetiklenir.
     const externalWebhookUrl =
       process.env.BOOKING_WEBHOOK_URL || process.env.WHATSAPP_WEBHOOK_URL;
 
@@ -182,6 +179,7 @@ export async function POST(request: Request) {
       payload: webhookPayload,
     });
   } catch (error) {
+    console.error("[Notify Booking Exception]:", error);
     return NextResponse.json(
       { ok: false, error: (error as Error)?.message || "Invalid payload" },
       { status: 400 }

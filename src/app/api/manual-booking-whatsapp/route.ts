@@ -3,12 +3,15 @@ import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import {
   getEvolutionConfig,
   matchesShopIdentifier,
-  resolveBookingWhatsAppInstance,
-  sendEvolutionMessage,
+  sendBookingWhatsAppWithFallback,
 } from "@/lib/evolution";
 import { getAppointmentCancelUrl } from "@/lib/siteConfig";
-import { hasValidCustomerPhone } from "@/lib/whatsapp";
-import type { TenantShop } from "@/data/mockData";
+import {
+  hasValidCustomerPhone,
+  stripInvisiblePhoneChars,
+} from "@/lib/whatsapp";
+import { ensureAppointmentMergedOnServer } from "@/lib/appStateSync";
+import type { Appointment, TenantShop } from "@/data/mockData";
 
 export const dynamic = "force-dynamic";
 
@@ -109,6 +112,7 @@ export async function POST(request: Request) {
       servicesSummary,
       cancelToken,
       origin,
+      appointment,
     } = (body || {}) as {
       shopSlug?: string;
       shopName?: string;
@@ -123,9 +127,22 @@ export async function POST(request: Request) {
       servicesSummary?: string;
       cancelToken?: string;
       origin?: string;
+      appointment?: Appointment;
     };
 
-    if (!shopSlug || !hasValidCustomerPhone(customerPhone)) {
+    const cleanedPhone = stripInvisiblePhoneChars(customerPhone);
+
+    // iOS Safari'de berber kayıttan hemen sonra ekranı kilitlerse dahi randevunun app_state'e güvenli birleştirilmesini sağla
+    if (shopSlug && appointment && typeof appointment.id === "string") {
+      await ensureAppointmentMergedOnServer({
+        shopSlug: String(shopSlug),
+        appointment,
+      }).catch((mergeErr) => {
+        console.warn("[Manual Booking WA] Randevu sunucu birleştirme uyarısı:", mergeErr);
+      });
+    }
+
+    if (!shopSlug || !hasValidCustomerPhone(cleanedPhone)) {
       return NextResponse.json({
         ok: false,
         sent: false,
@@ -185,23 +202,6 @@ export async function POST(request: Request) {
       });
     }
 
-    // Randevunun atandığı ustanın kendi whatsappInstance'ı varsa onu, yoksa dükkan ana hattını kullan
-    const resolvedWa = resolveBookingWhatsAppInstance(
-      shop,
-      barberId,
-      barberName
-    );
-    const instanceName = resolvedWa.instanceName;
-
-    if (!instanceName) {
-      return NextResponse.json({
-        ok: false,
-        sent: false,
-        skipped: true,
-        reason: "shop_whatsapp_disabled",
-      });
-    }
-
     const safeOrigin =
       typeof origin === "string" && /^https?:\/\//i.test(origin.trim())
         ? origin.trim()
@@ -239,22 +239,32 @@ export async function POST(request: Request) {
         : null,
     ].filter((line): line is string => Boolean(line));
 
-    const sendRes = await sendEvolutionMessage(
-      instanceName,
-      customerPhone,
-      messageLines.join("\n\n")
-    );
+    // Sunucu tarafında güvenli await + 2 kez retry + usta hattı kopuksa dükkan ana hattına fallback
+    const sendRes = await sendBookingWhatsAppWithFallback({
+      shop,
+      barberId,
+      barberName,
+      toPhone: cleanedPhone,
+      text: messageLines.join("\n\n"),
+      contextLabel: "manual-booking-whatsapp",
+    });
 
     return NextResponse.json({
       ok: sendRes.ok,
       sent: sendRes.ok,
+      instanceName: sendRes.instanceName,
+      toPhone: sendRes.toPhone,
+      attempts: sendRes.attempts,
+      usedFallback: sendRes.usedFallback,
+      primaryInstance: sendRes.primaryInstance,
+      primaryError: sendRes.primaryError,
       skipped: sendRes.skipped,
       blocked: sendRes.blocked,
       reason: sendRes.reason,
       error: sendRes.error,
     });
   } catch (err) {
-    console.warn("[Manual Booking WA Exception]:", err);
+    console.error("[Manual Booking WA Exception]:", err);
     return NextResponse.json({
       ok: false,
       sent: false,

@@ -30,6 +30,7 @@ import {
   minutesToTime,
   timeToMinutes,
   hasValidCustomerPhone,
+  stripInvisiblePhoneChars,
 } from "@/context/BarberContext";
 import CustomerAutocompleteFields from "@/components/CustomerAutocompleteFields";
 
@@ -272,8 +273,9 @@ export default function QuickBookingModal({
 
     // İsim boşsa esnaf dostu varsayılan: "Misafir Müşteri"
     const finalName = customerName.trim() || "Misafir Müşteri";
-    // Telefon boşsa asla dükkan numarası atanmaz, boş kaydedilir
-    const finalPhone = customerPhone.trim() ? customerPhone.trim() : "";
+    // Telefon boşsa asla dükkan numarası atanmaz, boş kaydedilir; iPhone görünmez karakterleri temizlenir
+    const cleanedInputPhone = stripInvisiblePhoneChars(customerPhone);
+    const finalPhone = cleanedInputPhone ? cleanedInputPhone : "";
 
     const willSendManualWa =
       sendWhatsAppConfirmation && hasValidCustomerPhone(finalPhone);
@@ -301,7 +303,7 @@ export default function QuickBookingModal({
       reminderSent: false,
       bookingSource: "phone",
       manualConfirmationSent: willSendManualWa,
-      notes: customerPhone.trim() ? "Telefon randevusu" : "Hızlı Misafir Kaydı (Telefonsuz)",
+      notes: finalPhone ? "Telefon randevusu" : "Hızlı Misafir Kaydı (Telefonsuz)",
     });
 
     if (willSendManualWa && created.cancel_token) {
@@ -311,6 +313,7 @@ export default function QuickBookingModal({
       void fetch("/api/manual-booking-whatsapp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        keepalive: true,
         body: JSON.stringify({
           shopSlug: currentShop.slug,
           shopName: currentShop.name,
@@ -324,6 +327,7 @@ export default function QuickBookingModal({
           servicesSummary,
           cancelToken: created.cancel_token,
           origin: currentOrigin,
+          appointment: created,
         }),
       }).catch((err) => {
         console.warn("[QuickBookingModal WA Dispatch Warning]:", err);

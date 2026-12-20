@@ -36,8 +36,11 @@ export default function Navbar() {
       Boolean(new URLSearchParams(window.location.search).get("shop")?.trim()));
   const isRootLandingPage = pathname === "/" && !hasUrlShop;
 
-  // Berber Yönetim Paneli (/admin) ve Ana Tanıtım Vitrini (/) kendi özel Sticky VIP Header'ını kullanır
-  if (isShopAdmin || isRootLandingPage) return null;
+  const isCancelPage =
+    pathname?.startsWith("/iptal") || pathname?.startsWith("/cancel");
+
+  // Berber Yönetim Paneli (/admin), İptal Onay Sayfası (/iptal) ve Ana Tanıtım Vitrini (/) kendi özel arayüzünü kullanır
+  if (isShopAdmin || isRootLandingPage || isCancelPage) return null;
 
   // Müşteri randevu ekranı: Minimalist lüks bar (admin / süper admin görünümü etkilenmez)
   const isCustomerView = !isShopAdmin && !isSuperAdmin;

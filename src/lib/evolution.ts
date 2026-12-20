@@ -1,6 +1,10 @@
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import { Barber, TenantShop } from "@/data/mockData";
 import { SITE_URL } from "@/lib/siteConfig";
+import {
+  normalizeTurkishPhoneTo90,
+  stripInvisiblePhoneChars,
+} from "@/lib/whatsapp";
 
 export interface EvolutionPairResult {
   ok: boolean;
@@ -39,10 +43,59 @@ export interface EvolutionSendResult {
   status?: number;
   reason?: string;
   error?: string;
+  attempts?: number;
+  usedFallback?: boolean;
+  primaryInstance?: string;
+  primaryError?: string;
+  phoneNotOnWhatsApp?: boolean;
 }
 
 const CONNECT_TIMEOUT_MS = 12000;
-const SEND_TIMEOUT_MS = 6000;
+const SEND_TIMEOUT_MS = 10000;
+const DEFAULT_SEND_MAX_RETRIES = 2; // İlk deneme + 2 otomatik tekrar deneme = toplam 3 deneme
+const INSTANCE_SEND_PACING_MS = 300; // Aynı instance üzerinde art arda hızlı mesajlar arası Baileys soket koruması
+
+function sleepEvolution(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// Aynı Evolution instance üzerinde art arda gelen paralel gönderim isteklerini sıraya alan kuyruk
+const globalForEvoSendQueues = globalThis as unknown as {
+  __vipBarberEvoSendQueues?: Map<string, Promise<void>>;
+};
+
+const evoInstanceSendQueues: Map<string, Promise<void>> =
+  globalForEvoSendQueues.__vipBarberEvoSendQueues ??
+  (globalForEvoSendQueues.__vipBarberEvoSendQueues = new Map<
+    string,
+    Promise<void>
+  >());
+
+async function enqueueInstanceSend<T>(
+  instanceName: string,
+  task: () => Promise<T>
+): Promise<T> {
+  const key = instanceName.trim().toLowerCase();
+  const prev = evoInstanceSendQueues.get(key) || Promise.resolve();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const chained = prev.catch(() => {}).then(() => gate);
+  evoInstanceSendQueues.set(key, chained);
+
+  await prev.catch(() => {});
+  try {
+    return await task();
+  } finally {
+    setTimeout(() => {
+      release();
+      if (evoInstanceSendQueues.get(key) === chained) {
+        evoInstanceSendQueues.delete(key);
+      }
+    }, INSTANCE_SEND_PACING_MS);
+  }
+}
 
 export function getEvolutionConfig(): {
   baseUrl: string;
@@ -61,31 +114,13 @@ export function getEvolutionConfig(): {
 }
 
 /**
- * Telefon numarasındaki boşluk, tire, parantez, + vb. tüm karakterleri temizler.
- * Başında 0 varsa siler, 90 yoksa başına 90 ekler -> "905XXXXXXXXX"
+ * iPhone rehberinden kopyalanan görünmez Unicode karakterlerini, boşluk, tire, parantez, + vb.
+ * tüm karakterleri temizler (`phone.replace(/\D/g, '')`) ve `905XXXXXXXXX` formatına garanti çevirir.
  */
 export function normalizeEvolutionPhone(
   rawPhone?: string | null
 ): string | null {
-  if (!rawPhone) return null;
-  let digits = String(rawPhone).replace(/\D/g, "");
-  if (!digits || digits.length < 10) return null;
-
-  if (digits.startsWith("0090")) {
-    digits = digits.slice(2);
-  }
-  if (digits.startsWith("900") && digits.length === 13) {
-    digits = "90" + digits.slice(3);
-  }
-  if (digits.startsWith("0")) {
-    digits = digits.replace(/^0+/, "");
-  }
-  if (digits.length < 10) return null;
-
-  if (!digits.startsWith("90")) {
-    digits = `90${digits}`;
-  }
-  return digits;
+  return normalizeTurkishPhoneTo90(rawPhone);
 }
 
 /**
@@ -743,14 +778,30 @@ export async function disconnectInstance(
   }
 }
 
+function isRetryableEvolutionStatus(status?: number): boolean {
+  if (!status) return true; // Timeout / ağ kopması
+  return (
+    status === 408 ||
+    status === 425 ||
+    status === 429 ||
+    (status >= 500 && status <= 599)
+  );
+}
+
 /**
- * POST /message/sendText/{instanceName} ile dükkanın kendi WhatsApp hattından mesaj gönderir.
- * WAHA_ALLOWED_PHONES güvenlik kilidini denetler ve hata durumunda sistemi çökertmez.
+ * POST /message/sendText/{instanceName} ile dükkanın veya ustanın WhatsApp hattından mesaj gönderir.
+ * - WAHA_ALLOWED_PHONES güvenlik kilidini denetler.
+ * - Aynı instance üzerindeki paralel istekleri sıraya alarak Baileys soket çakışmasını önler.
+ * - Gönderim başarısız olursa (timeout, ağ hatası, 408, 425, 429, 5xx) 1.5 - 2 saniye bekleyerek
+ *   varsayılan olarak en az 2 kez otomatik tekrar dener (retry).
  */
 export async function sendEvolutionMessage(
   instanceName: string,
   toPhone: string | null | undefined,
-  text: string
+  text: string,
+  options?: {
+    maxRetries?: number;
+  }
 ): Promise<EvolutionSendResult> {
   const cleanInstance = (instanceName || "").trim();
   if (!cleanInstance) {
@@ -771,7 +822,7 @@ export async function sendEvolutionMessage(
     };
   }
 
-  const rawTarget = String(toPhone || "").trim();
+  const rawTarget = stripInvisiblePhoneChars(toPhone);
   const lowerTarget = rawTarget.toLowerCase();
   const isRawJid =
     (lowerTarget.endsWith("@lid") || lowerTarget.endsWith("@s.whatsapp.net")) &&
@@ -780,6 +831,9 @@ export async function sendEvolutionMessage(
   // @lid veya @s.whatsapp.net JID geldiyse telefon normalizasyonunu (90 ekleme / rakam ayıklama) atla
   const cleanPhone = isRawJid ? rawTarget : normalizeEvolutionPhone(rawTarget);
   if (!cleanPhone) {
+    console.warn(
+      `[Evolution] Geçersiz telefon numarası atlandı (instance=${cleanInstance}, raw="${String(toPhone || "")}")`
+    );
     return {
       ok: false,
       instanceName: cleanInstance,
@@ -813,87 +867,142 @@ export async function sendEvolutionMessage(
     };
   }
 
-  try {
-    let res = await evolutionFetch(
-      `/message/sendText/${encodeURIComponent(cleanInstance)}`,
-      {
-        method: "POST",
-        body: JSON.stringify({
-          number: cleanPhone,
-          text: trimmedText,
-        }),
-      },
-      SEND_TIMEOUT_MS
-    );
+  const maxRetries =
+    typeof options?.maxRetries === "number" && options.maxRetries >= 0
+      ? Math.min(4, Math.floor(options.maxRetries))
+      : DEFAULT_SEND_MAX_RETRIES;
+  const totalAttempts = maxRetries + 1;
 
-    // Evolution API v1 geriye dönük uyumluluk (textMessage.text bekliyorsa)
-    if (res.status === 400) {
-      const errBody = await res.text().catch(() => "");
-      if (errBody.includes("textMessage")) {
-        res = await evolutionFetch(
-          `/message/sendText/${encodeURIComponent(cleanInstance)}`,
-          {
-            method: "POST",
-            body: JSON.stringify({
-              number: cleanPhone,
-              textMessage: { text: trimmedText },
-            }),
-          },
-          SEND_TIMEOUT_MS
-        );
-      } else {
-        console.warn(
-          `[Evolution] Mesaj gönderilemedi (HTTP 400, instance=${cleanInstance}) -> ${cleanPhone}:`,
-          errBody.slice(0, 200)
-        );
-        return {
-          ok: false,
-          instanceName: cleanInstance,
-          toPhone: cleanPhone,
-          status: 400,
-          error: "HTTP 400",
-        };
+  let lastResult: EvolutionSendResult = {
+    ok: false,
+    instanceName: cleanInstance,
+    toPhone: cleanPhone,
+    error: "Evolution gönderimi başlatılamadı",
+  };
+
+  for (let attempt = 1; attempt <= totalAttempts; attempt++) {
+    const singleAttemptResult = await enqueueInstanceSend(
+      cleanInstance,
+      async (): Promise<EvolutionSendResult> => {
+        try {
+          let res = await evolutionFetch(
+            `/message/sendText/${encodeURIComponent(cleanInstance)}`,
+            {
+              method: "POST",
+              body: JSON.stringify({
+                number: cleanPhone,
+                text: trimmedText,
+              }),
+            },
+            SEND_TIMEOUT_MS
+          );
+
+          // Evolution API v1 geriye dönük uyumluluk (textMessage.text bekliyorsa)
+          if (res.status === 400) {
+            const errBody = await res.text().catch(() => "");
+            if (errBody.includes("textMessage")) {
+              res = await evolutionFetch(
+                `/message/sendText/${encodeURIComponent(cleanInstance)}`,
+                {
+                  method: "POST",
+                  body: JSON.stringify({
+                    number: cleanPhone,
+                    textMessage: { text: trimmedText },
+                  }),
+                },
+                SEND_TIMEOUT_MS
+              );
+            } else {
+              const lowerErr = errBody.toLowerCase();
+              const isPhoneNotRegistered =
+                lowerErr.includes('"exists":false') ||
+                lowerErr.includes('"exists": false');
+              console.warn(
+                `[Evolution] Mesaj gönderilemedi (HTTP 400, deneme=${attempt}/${totalAttempts}, instance=${cleanInstance}) -> ${cleanPhone}:`,
+                errBody.slice(0, 260)
+              );
+              return {
+                ok: false,
+                instanceName: cleanInstance,
+                toPhone: cleanPhone,
+                status: 400,
+                attempts: attempt,
+                phoneNotOnWhatsApp: isPhoneNotRegistered,
+                error: `HTTP 400${errBody ? `: ${errBody.slice(0, 160)}` : ""}`,
+              };
+            }
+          }
+
+          if (!res.ok) {
+            const errText = await res.text().catch(() => "");
+            console.warn(
+              `[Evolution] Mesaj gönderilemedi (HTTP ${res.status}, deneme=${attempt}/${totalAttempts}, instance=${cleanInstance}) -> ${cleanPhone}:`,
+              errText.slice(0, 260)
+            );
+            return {
+              ok: false,
+              instanceName: cleanInstance,
+              toPhone: cleanPhone,
+              status: res.status,
+              attempts: attempt,
+              error: `HTTP ${res.status}${errText ? `: ${errText.slice(0, 160)}` : ""}`,
+            };
+          }
+
+          return {
+            ok: true,
+            instanceName: cleanInstance,
+            toPhone: cleanPhone,
+            status: res.status,
+            attempts: attempt,
+          };
+        } catch (error) {
+          const isAbort =
+            error instanceof Error && error.name === "AbortError";
+          const msg = isAbort
+            ? `Timeout (${SEND_TIMEOUT_MS}ms)`
+            : error instanceof Error
+              ? error.message
+              : "Unknown Evolution error";
+          console.warn(
+            `[Evolution] Bağlantı/gönderim hatası (deneme=${attempt}/${totalAttempts}, instance=${cleanInstance}, phone=${cleanPhone}): ${msg}`
+          );
+          return {
+            ok: false,
+            instanceName: cleanInstance,
+            toPhone: cleanPhone,
+            attempts: attempt,
+            error: msg,
+          };
+        }
       }
-    }
-
-    if (!res.ok) {
-      const errText = await res.text().catch(() => "");
-      console.warn(
-        `[Evolution] Mesaj gönderilemedi (HTTP ${res.status}, instance=${cleanInstance}) -> ${cleanPhone}:`,
-        errText.slice(0, 200)
-      );
-      return {
-        ok: false,
-        instanceName: cleanInstance,
-        toPhone: cleanPhone,
-        status: res.status,
-        error: `HTTP ${res.status}`,
-      };
-    }
-
-    return {
-      ok: true,
-      instanceName: cleanInstance,
-      toPhone: cleanPhone,
-      status: res.status,
-    };
-  } catch (error) {
-    const isAbort = error instanceof Error && error.name === "AbortError";
-    const msg = isAbort
-      ? `Timeout (${SEND_TIMEOUT_MS}ms)`
-      : error instanceof Error
-        ? error.message
-        : "Unknown Evolution error";
-    console.warn(
-      `[Evolution] Bağlantı/gönderim uyarısı (instance=${cleanInstance}, phone=${cleanPhone}): ${msg}`
     );
-    return {
-      ok: false,
-      instanceName: cleanInstance,
-      toPhone: cleanPhone,
-      error: msg,
-    };
+
+    if (singleAttemptResult.ok) {
+      return singleAttemptResult;
+    }
+
+    lastResult = singleAttemptResult;
+
+    // Tekrar denenebilir bir hata değilse (örn. 400/404 veya WhatsApp'ta kayıtlı olmayan numara) döngüden çık
+    if (
+      singleAttemptResult.phoneNotOnWhatsApp ||
+      !isRetryableEvolutionStatus(singleAttemptResult.status)
+    ) {
+      break;
+    }
+
+    if (attempt < totalAttempts) {
+      // 1.5 - 2.0 saniye arası bekleme (1. retry ~1600ms, 2. retry ~2000ms)
+      const retryDelayMs = attempt === 1 ? 1600 : 2000;
+      console.warn(
+        `[Evolution Retry] ${retryDelayMs}ms sonra tekrar denenecek (deneme ${attempt + 1}/${totalAttempts}, instance=${cleanInstance}, phone=${cleanPhone})...`
+      );
+      await sleepEvolution(retryDelayMs);
+    }
   }
+
+  return lastResult;
 }
 
 /**
@@ -1085,9 +1194,10 @@ export function isShopMainWhatsAppEnabled(shop?: TenantShop | null): boolean {
 }
 
 /**
- * Randevu için gönderim yapılacak Evolution API instance adını çözer:
- * 1) Randevunun atandığı ustanın kendi `whatsappInstance` tanımı varsa doğrudan onu döner.
- * 2) Yoksa dükkanın ana WhatsApp hattı aktif ve tanımlıysa dükkanın ana instance'ını döner.
+ * Randevu için gönderim yapılacak birincil ve yedek (fallback) Evolution API instance adlarını çözer:
+ * 1) Randevunun atandığı ustanın kendi `whatsappInstance` tanımı varsa birincil olarak onu döner;
+ *    dükkanın ana `whatsappInstanceName` tanımı varsa onu da `fallbackInstanceName` olarak hazır tutar.
+ * 2) Ustanın özel hattı yoksa dükkanın ana WhatsApp hattı aktif ve tanımlıysa onu döner.
  * 3) Aksi halde boş string döner (gönderim sessizce atlanır).
  */
 export function resolveBookingWhatsAppInstance(
@@ -1096,6 +1206,8 @@ export function resolveBookingWhatsAppInstance(
   barberName?: string | null
 ): {
   instanceName: string;
+  fallbackInstanceName?: string;
+  shopMainInstance?: string;
   source: "barber" | "shop" | "none";
   barber?: Barber;
 } {
@@ -1124,24 +1236,32 @@ export function resolveBookingWhatsAppInstance(
     );
   }
 
-  const barberInstance = (matchedBarber?.whatsappInstance || "").trim();
-  if (barberInstance) {
-    return {
-      instanceName: barberInstance,
-      source: "barber",
-      barber: matchedBarber,
-    };
-  }
-
   const shopMainInstance = (
     shop.whatsappInstanceName ||
     shop.shopSettings?.whatsappInstanceName ||
     ""
   ).trim();
 
+  const barberInstance = (matchedBarber?.whatsappInstance || "").trim();
+  if (barberInstance) {
+    const fallbackCandidate =
+      shopMainInstance &&
+      shopMainInstance.toLowerCase() !== barberInstance.toLowerCase()
+        ? shopMainInstance
+        : undefined;
+    return {
+      instanceName: barberInstance,
+      fallbackInstanceName: fallbackCandidate,
+      shopMainInstance: shopMainInstance || undefined,
+      source: "barber",
+      barber: matchedBarber,
+    };
+  }
+
   if (isShopMainWhatsAppEnabled(shop) && shopMainInstance) {
     return {
       instanceName: shopMainInstance,
+      shopMainInstance,
       source: "shop",
       barber: matchedBarber,
     };
@@ -1149,8 +1269,188 @@ export function resolveBookingWhatsAppInstance(
 
   return {
     instanceName: "",
+    shopMainInstance: shopMainInstance || undefined,
     source: "none",
     barber: matchedBarber,
+  };
+}
+
+/**
+ * Randevu onay, iptal ve hatırlatma mesajlarını otomatik retry + usta hattından dükkan ana hattına
+ * güvenli fallback korumasıyla gönderir:
+ * - Ustanın özel `whatsappInstance` hattı bağlı değilse veya hata verirse detaylı şekilde loglar
+ *   ve sessizce düşmek yerine dükkanın ana `whatsappInstanceName` hattından göndermeyi dener.
+ */
+export async function sendBookingWhatsAppWithFallback(params: {
+  shop: TenantShop | null | undefined;
+  barberId?: string | null;
+  barberName?: string | null;
+  toPhone: string | null | undefined;
+  text: string;
+  contextLabel?: string;
+}): Promise<EvolutionSendResult> {
+  const label = params.contextLabel || "booking-whatsapp";
+  const shop = params.shop;
+  if (!shop) {
+    return {
+      ok: false,
+      skipped: true,
+      reason: "shop_not_found",
+    };
+  }
+
+  const resolved = resolveBookingWhatsAppInstance(
+    shop,
+    params.barberId,
+    params.barberName
+  );
+
+  if (!resolved.instanceName) {
+    return {
+      ok: false,
+      skipped: true,
+      reason: "shop_whatsapp_disabled",
+    };
+  }
+
+  // Senaryo 1: Gönderim doğrudan dükkanın ana hattından yapılıyorsa (2 kez otomatik retry ile gönder)
+  if (resolved.source !== "barber") {
+    return sendEvolutionMessage(
+      resolved.instanceName,
+      params.toPhone,
+      params.text,
+      { maxRetries: DEFAULT_SEND_MAX_RETRIES }
+    );
+  }
+
+  // Senaryo 2: Ustanın özel whatsappInstance hattı tanımlıysa
+  const barberInstance = resolved.instanceName;
+  const fallbackInstance = resolved.fallbackInstanceName;
+
+  // Önce 1. denemeyi usta hattından hızlıca yap (bağlıysa ekstra durum sorgusu gecikmesi olmadan anında gider)
+  const firstTry = await sendEvolutionMessage(
+    barberInstance,
+    params.toPhone,
+    params.text,
+    { maxRetries: 0 }
+  );
+
+  if (firstTry.ok) {
+    return firstTry;
+  }
+
+  // Güvenlik kilidi, geçersiz telefon, boş metin veya müşterinin numarası WhatsApp'ta kayıtlı değilse fallback gereksizdir
+  if (
+    firstTry.blocked ||
+    firstTry.skipped ||
+    firstTry.phoneNotOnWhatsApp
+  ) {
+    return firstTry;
+  }
+
+  let primaryFinalResult = firstTry;
+  let barberDisconnectedState: string | null = null;
+
+  // Geçici olabilecek bir hata alındıysa (timeout / 429 / 5xx) ustanın hattı gerçekten bağlı mı ("open") kontrol et
+  if (isRetryableEvolutionStatus(firstTry.status)) {
+    const barberStatus = await getInstanceStatus(barberInstance);
+    if (barberStatus.connected) {
+      // Usta hattı açık, geçici ağ/yoğunluk hatası -> 1.5 - 2 sn bekleyerek 2 kez daha usta hattında retry yap
+      await sleepEvolution(1600);
+      const retryRes = await sendEvolutionMessage(
+        barberInstance,
+        params.toPhone,
+        params.text,
+        { maxRetries: 1 } // 2. deneme + gerekirse 2000ms bekleyip 3. deneme = toplam 3 deneme
+      );
+      if (retryRes.ok) {
+        return {
+          ...retryRes,
+          attempts: (retryRes.attempts || 1) + 1,
+        };
+      }
+      primaryFinalResult = {
+        ...retryRes,
+        attempts: (retryRes.attempts || 1) + 1,
+      };
+    } else {
+      barberDisconnectedState = barberStatus.state || "disconnected";
+    }
+  } else {
+    // HTTP 400 / 404 vb. -> Usta instance'ı bağlı değil veya silinmiş
+    barberDisconnectedState = `http_${firstTry.status || "error"}`;
+  }
+
+  const primaryErrDetail = `${primaryFinalResult.error || primaryFinalResult.reason || "unknown"}${
+    barberDisconnectedState ? ` [state=${barberDisconnectedState}]` : ""
+  }`;
+
+  console.error(
+    `[Evolution Barber Instance Error - ${label}] shop=${shop.slug}, barber=${
+      resolved.barber?.name || params.barberName || params.barberId || "-"
+    }, barberInstance=${barberInstance}, phone=${
+      primaryFinalResult.toPhone || String(params.toPhone || "")
+    } -> Hata: ${primaryErrDetail}`
+  );
+
+  // Dükkanın ana WhatsApp hattına (whatsappInstanceName) güvenli fallback
+  if (!fallbackInstance) {
+    console.error(
+      `[Evolution Fallback Unavailable - ${label}] shop=${shop.slug}: Usta hattı (${barberInstance}) başarısız oldu ve dükkanda tanımlı ayrı bir ana whatsappInstanceName bulunamadı.`
+    );
+    return {
+      ...primaryFinalResult,
+      primaryInstance: barberInstance,
+      primaryError: primaryErrDetail,
+    };
+  }
+
+  // Ana hat dükkanda aktif mi veya Evolution üzerinde açık ("open") durumda mı kontrol et
+  let canUseShopFallback = isShopMainWhatsAppEnabled(shop);
+  if (!canUseShopFallback) {
+    const mainStatus = await getInstanceStatus(fallbackInstance);
+    canUseShopFallback = mainStatus.connected;
+  }
+
+  if (!canUseShopFallback) {
+    console.error(
+      `[Evolution Fallback Inactive - ${label}] shop=${shop.slug}: Usta hattı (${barberInstance}) başarısız oldu; dükkan ana hattı (${fallbackInstance}) aktif/bağlı olmadığı için fallback yapılamadı.`
+    );
+    return {
+      ...primaryFinalResult,
+      primaryInstance: barberInstance,
+      primaryError: primaryErrDetail,
+    };
+  }
+
+  console.warn(
+    `[Evolution Fallback Triggered - ${label}] shop=${shop.slug}: Usta hattı (${barberInstance}) başarısız (${primaryErrDetail}) -> Dükkan ana WhatsApp hattına (${fallbackInstance}) fallback yapılıyor...`
+  );
+
+  const fallbackRes = await sendEvolutionMessage(
+    fallbackInstance,
+    params.toPhone,
+    params.text,
+    { maxRetries: DEFAULT_SEND_MAX_RETRIES }
+  );
+
+  if (fallbackRes.ok) {
+    console.log(
+      `[Evolution Fallback Success - ${label}] shop=${shop.slug}: Mesaj dükkan ana hattı (${fallbackInstance}) üzerinden başarıyla iletildi -> ${fallbackRes.toPhone}`
+    );
+  } else {
+    console.error(
+      `[Evolution Fallback Failed - ${label}] shop=${shop.slug}: Dükkan ana hattı (${fallbackInstance}) üzerinden gönderim de başarısız oldu -> ${
+        fallbackRes.error || fallbackRes.reason || "unknown"
+      }`
+    );
+  }
+
+  return {
+    ...fallbackRes,
+    usedFallback: true,
+    primaryInstance: barberInstance,
+    primaryError: primaryErrDetail,
   };
 }
 

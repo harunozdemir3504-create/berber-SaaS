@@ -188,10 +188,11 @@ export async function triggerAutomaticBookingNotification(
       // ignore BroadcastChannel errors
     }
 
-    // 2. Arka plan Webhook / API çağrısı (kullanıcı ekstra tuşa basmadan otomatik çalışır)
+    // 2. Arka plan Webhook / API çağrısı (iOS Safari'de sayfa arka plana atılsa bile keepalive ile yarıda kesilmez)
     fetch("/api/notify-booking", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      keepalive: true,
       body: JSON.stringify({
         ...payload,
         formattedShopPhone: formatPhoneForWhatsApp(

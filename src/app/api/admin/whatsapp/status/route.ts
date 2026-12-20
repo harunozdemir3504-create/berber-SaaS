@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
-import { supabase } from "@/lib/supabase";
+import {
+  atomicUpdateGlobalAppState,
+  withServerAppStateLock,
+} from "@/lib/appStateSync";
 import {
   ensureInstanceWebhook,
   getInstanceStatus,
@@ -104,7 +107,7 @@ export async function GET(request: Request) {
   }
   let nextEnabled = Boolean(targetShop.whatsappEnabled);
 
-  // Durum "open" ise dükkanda whatsappEnabled: true olarak kalıcı güncelle
+  // Durum "open" ise dükkanda whatsappEnabled: true olarak CAS korumalı kalıcı güncelle
   if (
     auth.role === "super_admin" &&
     statusResult.connected &&
@@ -112,38 +115,40 @@ export async function GET(request: Request) {
   ) {
     nextEnabled = true;
     const nowTs = Date.now();
-    const updatedShops = auth.shops.map((s) => {
-      if (!matchesShopIdentifier(s, shopId)) return s;
-      return {
-        ...s,
-        whatsappEnabled: true,
-        whatsapp_enabled: true,
-        whatsappInstanceName: instanceName,
-        shopSettings: {
-          ...s.shopSettings,
-          whatsappEnabled: true,
-          whatsapp_enabled: true,
-          whatsappInstanceName: instanceName,
-        },
-        updatedAt: nowTs,
-      };
-    });
-
-    const { error: upsertError } = await supabase!.from("app_state").upsert(
-      {
-        key: "global_state",
-        data: {
-          ...auth.globalData,
-          shops: updatedShops,
-          updatedByClientId: `super-admin-wa-status-${nowTs}`,
-        },
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "key" }
+    const casOutcome = await withServerAppStateLock(() =>
+      atomicUpdateGlobalAppState((latestGlobal) => {
+        const baseShops = Array.isArray(latestGlobal.shops)
+          ? latestGlobal.shops
+          : auth.shops;
+        const updatedShops = baseShops.map((s) => {
+          if (!matchesShopIdentifier(s, shopId)) return s;
+          return {
+            ...s,
+            whatsappEnabled: true,
+            whatsapp_enabled: true,
+            whatsappInstanceName: instanceName,
+            shopSettings: {
+              ...s.shopSettings,
+              whatsappEnabled: true,
+              whatsapp_enabled: true,
+              whatsappInstanceName: instanceName,
+            },
+            updatedAt: Math.max(Number(s.updatedAt) || 0, nowTs),
+          };
+        });
+        return {
+          nextData: {
+            ...latestGlobal,
+            shops: updatedShops,
+            updatedByClientId: `super-admin-wa-status-${nowTs}`,
+          },
+          result: null,
+        };
+      })
     );
 
-    if (upsertError) {
-      console.error("[Admin WhatsApp Status Upsert Error]:", upsertError);
+    if (!casOutcome.ok) {
+      console.error("[Admin WhatsApp Status Upsert Error]:", casOutcome.error);
     }
   } else if (statusResult.connected) {
     nextEnabled = true;

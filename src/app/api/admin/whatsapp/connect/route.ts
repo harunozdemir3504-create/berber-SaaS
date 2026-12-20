@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
-import { supabase } from "@/lib/supabase";
+import {
+  atomicUpdateGlobalAppState,
+  withServerAppStateLock,
+} from "@/lib/appStateSync";
 import {
   buildBarberInstanceName,
   buildShopInstanceName,
@@ -113,34 +116,39 @@ export async function POST(request: Request) {
       }
 
       const nowTs = Date.now();
-      const updatedShops = auth.shops.map((s) => {
-        if (!matchesShopIdentifier(s, shopId)) return s;
-        return {
-          ...s,
-          barbers: (s.barbers || []).map((b) =>
-            b.id === barberId ? { ...b, whatsappInstance: instanceName } : b
-          ),
-          updatedAt: nowTs,
-        };
-      });
-
-      const { error: upsertError } = await supabase!.from("app_state").upsert(
-        {
-          key: "global_state",
-          data: {
-            ...auth.globalData,
-            shops: updatedShops,
-            updatedByClientId: `barber-wa-connect-${nowTs}`,
-          },
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "key" }
+      const casOutcome = await withServerAppStateLock(() =>
+        atomicUpdateGlobalAppState((latestGlobal) => {
+          const baseShops = Array.isArray(latestGlobal.shops)
+            ? latestGlobal.shops
+            : auth.shops;
+          const updatedShops = baseShops.map((s) => {
+            if (!matchesShopIdentifier(s, shopId)) return s;
+            return {
+              ...s,
+              barbers: (s.barbers || []).map((b) =>
+                b.id === barberId ? { ...b, whatsappInstance: instanceName } : b
+              ),
+              updatedAt: Math.max(Number(s.updatedAt) || 0, nowTs),
+            };
+          });
+          return {
+            nextData: {
+              ...latestGlobal,
+              shops: updatedShops,
+              updatedByClientId: `barber-wa-connect-${nowTs}`,
+            },
+            result: null,
+          };
+        })
       );
 
-      if (upsertError) {
-        console.error("[Barber WhatsApp Connect Upsert Error]:", upsertError);
+      if (!casOutcome.ok) {
+        console.error(
+          "[Barber WhatsApp Connect Upsert Error]:",
+          casOutcome.error
+        );
         return NextResponse.json(
-          { ok: false, error: upsertError.message },
+          { ok: false, error: casOutcome.error },
           { status: 500 }
         );
       }
@@ -202,42 +210,48 @@ export async function POST(request: Request) {
     const nextEnabled = Boolean(pairResult.alreadyConnected);
     const nowTs = Date.now();
 
-    const updatedShops = auth.shops.map((s) => {
-      if (!matchesShopIdentifier(s, shopId)) return s;
-      return {
-        ...s,
-        whatsappInstanceName: instanceName,
-        whatsappPhone: cleanPhone,
-        whatsappEnabled: nextEnabled,
-        whatsapp_enabled: nextEnabled,
-        shopSettings: {
-          ...s.shopSettings,
-          whatsappInstanceName: instanceName,
-          whatsappPhone: cleanPhone,
-          whatsappEnabled: nextEnabled,
-          whatsapp_enabled: nextEnabled,
-        },
-        updatedAt: nowTs,
-      };
-    });
+    const shopCasOutcome = await withServerAppStateLock(() =>
+      atomicUpdateGlobalAppState((latestGlobal) => {
+        const baseShops = Array.isArray(latestGlobal.shops)
+          ? latestGlobal.shops
+          : auth.shops;
+        const updatedShops = baseShops.map((s) => {
+          if (!matchesShopIdentifier(s, shopId)) return s;
+          return {
+            ...s,
+            whatsappInstanceName: instanceName,
+            whatsappPhone: cleanPhone,
+            whatsappEnabled: nextEnabled,
+            whatsapp_enabled: nextEnabled,
+            shopSettings: {
+              ...s.shopSettings,
+              whatsappInstanceName: instanceName,
+              whatsappPhone: cleanPhone,
+              whatsappEnabled: nextEnabled,
+              whatsapp_enabled: nextEnabled,
+            },
+            updatedAt: Math.max(Number(s.updatedAt) || 0, nowTs),
+          };
+        });
 
-    const { error: upsertError } = await supabase!.from("app_state").upsert(
-      {
-        key: "global_state",
-        data: {
-          ...auth.globalData,
-          shops: updatedShops,
-          updatedByClientId: `super-admin-wa-connect-${nowTs}`,
-        },
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "key" }
+        return {
+          nextData: {
+            ...latestGlobal,
+            shops: updatedShops,
+            updatedByClientId: `super-admin-wa-connect-${nowTs}`,
+          },
+          result: null,
+        };
+      })
     );
 
-    if (upsertError) {
-      console.error("[Admin WhatsApp Connect Upsert Error]:", upsertError);
+    if (!shopCasOutcome.ok) {
+      console.error(
+        "[Admin WhatsApp Connect Upsert Error]:",
+        shopCasOutcome.error
+      );
       return NextResponse.json(
-        { ok: false, error: upsertError.message },
+        { ok: false, error: shopCasOutcome.error },
         { status: 500 }
       );
     }

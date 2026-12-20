@@ -4,8 +4,12 @@ import {
   getEvolutionConfig,
   normalizeEvolutionPhone,
   resolveBookingWhatsAppInstance,
-  sendEvolutionMessage,
+  sendBookingWhatsAppWithFallback,
 } from "@/lib/evolution";
+import {
+  atomicUpdateGlobalAppState,
+  withServerAppStateLock,
+} from "@/lib/appStateSync";
 import {
   getAppointmentIsoDate,
   renderReminderTemplate,
@@ -31,6 +35,7 @@ const NO_CACHE_HEADERS = {
 
 const globalForReminders = globalThis as unknown as {
   __wahaSentReminderIds?: Map<string, number>;
+  __vipBarberActiveReminderScan?: Promise<unknown> | null;
 };
 
 const sentReminderIds: Map<string, number> =
@@ -194,12 +199,19 @@ function getRemainingMinutesUntilAppointment(
 }
 
 /**
- * Randevu oluşturulma zamanını (ms) ID'den ("apt-1733...") çıkarır.
+ * Randevu oluşturulma zamanını (ms) `createdAtMs` alanından veya ID'den ("apt-1733..." / "apt-1733...-abcd") çıkarır.
  * Mevcut app_state şemasını değiştirmeden son dakika randevularını tespit eder.
  */
 function extractAppointmentCreatedAtMs(apt: Appointment): number | null {
+  if (
+    typeof apt.createdAtMs === "number" &&
+    Number.isFinite(apt.createdAtMs) &&
+    apt.createdAtMs > 0
+  ) {
+    return apt.createdAtMs;
+  }
   if (typeof apt.id === "string") {
-    const match = apt.id.match(/^apt-(\d{13})$/);
+    const match = apt.id.match(/^apt-(\d{13})(?:-[a-z0-9]+)?$/i);
     if (match) {
       const ts = Number(match[1]);
       if (Number.isFinite(ts) && ts > 0) return ts;
@@ -221,7 +233,6 @@ async function runEvolutionReminderScan() {
   const nowDate = new Date();
   const nowMs = nowDate.getTime();
   const clock = getTurkeyClock(nowDate);
-  const nowIso = nowDate.toISOString();
 
   pruneExpiredReminderCache(nowMs);
 
@@ -500,20 +511,25 @@ async function runEvolutionReminderScan() {
         dakika: shopReminderMinutes,
       });
 
-      const evoResult = await sendEvolutionMessage(
-        aptInstanceName,
-        cleanPhone,
-        reminderMessage
-      );
+      const evoResult = await sendBookingWhatsAppWithFallback({
+        shop,
+        barberId: apt.barberId,
+        barberName: apt.barberName,
+        toPhone: cleanPhone,
+        text: reminderMessage,
+        contextLabel: "cron-whatsapp-reminder",
+      });
+      const effectiveInstanceName = evoResult.instanceName || aptInstanceName;
 
       if (!evoResult.ok) {
-        // Güvenlik kilidi engellediyse tekrar denemesin; ağ/bağlantı hatasıysa bir sonraki döngüde deneyebilsin
-        if (!evoResult.blocked) {
+        // Güvenlik kilidi engellediyse veya numara WhatsApp'ta kayıtlı değilse tekrar denemesin;
+        // ağ/bağlantı hatasıysa bir sonraki döngüde deneyebilsin
+        if (!evoResult.blocked && !evoResult.phoneNotOnWhatsApp) {
           sentReminderIds.delete(cacheKey);
         }
         failedAppointments.push({
           shopSlug: shop.slug,
-          instanceName: aptInstanceName,
+          instanceName: effectiveInstanceName,
           appointmentId: apt.id,
           customerName: apt.customerName,
           phone: cleanPhone,
@@ -533,7 +549,7 @@ async function runEvolutionReminderScan() {
       sentAppointments.push({
         shopSlug: shop.slug,
         shopName: shop.name,
-        instanceName: aptInstanceName,
+        instanceName: effectiveInstanceName,
         appointmentId: apt.id,
         customerName: apt.customerName,
         phone: cleanPhone,
@@ -547,81 +563,70 @@ async function runEvolutionReminderScan() {
     }
   }
 
-  // En az 1 randevuya hatırlatma gönderildiyse mükerrer gönderimi engellemek için Supabase'e kaydet.
-  // Eşzamanlı yeni randevu veya dükkan ayarlarını ezmemek için güncel global_state'i yeniden çekip
-  // yalnızca az önce gönderilen randevularda reminderSent: true alanını güncelle.
+  // En az 1 randevuya hatırlatma gönderildiyse mükerrer gönderimi engellemek için Supabase'e CAS korumalı kaydet.
+  // Eşzamanlı yeni randevu veya dükkan ayarlarını ASLA ezmez!
   let dbPersisted = true;
   if (newlySentMap.size > 0) {
-    const { data: latestRow, error: latestFetchErr } = await supabase
-      .from("app_state")
-      .select("key, data")
-      .eq("key", "global_state")
-      .maybeSingle();
+    const casOutcome = await withServerAppStateLock(() =>
+      atomicUpdateGlobalAppState((latestGlobal) => {
+        const baseShops: TenantShop[] = Array.isArray(latestGlobal.shops)
+          ? latestGlobal.shops
+          : shops;
 
-    const baseGlobalData =
-      !latestFetchErr && latestRow?.data
-        ? (latestRow.data as typeof globalData)
-        : globalData;
+        let anyModified = false;
+        const nowTs = Date.now();
+        const patchedShops = baseShops.map((shop) => {
+          if (!shop || !Array.isArray(shop.appointments)) return shop;
 
-    const baseShops: TenantShop[] = Array.isArray(baseGlobalData.shops)
-      ? baseGlobalData.shops
-      : shops;
+          let shopModified = false;
+          const nextAppointments = shop.appointments.map((apt) => {
+            if (!apt || !apt.id) return apt;
+            const hit = newlySentMap.get(`${shop.slug}::${apt.id}`);
+            if (!hit) return apt;
 
-    const patchedShops = baseShops.map((shop) => {
-      if (!shop || !Array.isArray(shop.appointments)) return shop;
+            shopModified = true;
+            anyModified = true;
+            return {
+              ...apt,
+              reminderSent: true,
+              reminderSentAt: apt.reminderSentAt || hit.sentAtTimeLabel,
+              reminder_sent: true,
+              reminder_sent_at: hit.sentAtIso,
+              sms_sent: true,
+              sms_sent_at: hit.sentAtIso,
+            };
+          });
 
-      let shopModified = false;
-      const nextAppointments = shop.appointments.map((apt) => {
-        if (!apt || !apt.id) return apt;
-        const hit = newlySentMap.get(`${shop.slug}::${apt.id}`);
-        if (!hit) return apt;
+          if (!shopModified) return shop;
 
-        shopModified = true;
+          return {
+            ...shop,
+            appointments: nextAppointments,
+            updatedAt: Math.max(Number(shop.updatedAt) || 0, nowTs),
+          };
+        });
+
+        if (!anyModified) {
+          return { abort: true, result: null };
+        }
+
         return {
-          ...apt,
-          reminderSent: true,
-          reminderSentAt: apt.reminderSentAt || hit.sentAtTimeLabel,
-          reminder_sent: true,
-          reminder_sent_at: hit.sentAtIso,
-          sms_sent: true,
-          sms_sent_at: hit.sentAtIso,
-        };
-      });
-
-      if (!shopModified) return shop;
-
-      return {
-        ...shop,
-        appointments: nextAppointments,
-        updatedAt: Date.now(),
-      };
-    });
-
-    const { data: upsertedRow, error: upsertError } = await supabase
-      .from("app_state")
-      .upsert(
-        {
-          key: "global_state",
-          data: {
-            ...baseGlobalData,
+          nextData: {
+            ...latestGlobal,
             shops: patchedShops,
-            updatedByClientId: `evolution-reminder-cron-${Date.now()}`,
+            updatedByClientId: `evolution-reminder-cron-${nowTs}`,
           },
-          updated_at: nowIso,
-        },
-        { onConflict: "key" }
-      )
-      .select("key, updated_at")
-      .maybeSingle();
+          result: null,
+        };
+      })
+    );
 
-    if (upsertError) {
+    if (!casOutcome.ok) {
       dbPersisted = false;
-      console.error("[Evolution Reminder Cron Supabase Upsert Error]:", {
-        message: upsertError.message,
-        code: upsertError.code,
-        details: upsertError.details,
-        hint: upsertError.hint,
-      });
+      console.error(
+        "[Evolution Reminder Cron Supabase CAS Error]:",
+        casOutcome.error
+      );
       return {
         ok: false,
         nowTR: clock.nowTR,
@@ -631,19 +636,12 @@ async function runEvolutionReminderScan() {
         failed: failedAppointments.length,
         skipReasons,
         dbPersisted,
-        reason: upsertError.message,
+        reason: casOutcome.error || "Supabase kayıt hatası",
         sentCount: sentAppointments.length,
         failedCount: failedAppointments.length,
         sentAppointments,
         failedAppointments,
       };
-    }
-
-    if (!upsertedRow) {
-      dbPersisted = false;
-      console.error(
-        "[Evolution Reminder Cron Supabase Upsert Warning]: app_state güncellendi ancak dönen satır boş (RLS veya yetki kontrolü gerekebilir)."
-      );
     }
   }
 
@@ -666,9 +664,22 @@ async function runEvolutionReminderScan() {
   };
 }
 
+async function runEvolutionReminderScanSingleFlight() {
+  if (globalForReminders.__vipBarberActiveReminderScan) {
+    return globalForReminders.__vipBarberActiveReminderScan;
+  }
+  const activePromise = runEvolutionReminderScan().finally(() => {
+    if (globalForReminders.__vipBarberActiveReminderScan === activePromise) {
+      globalForReminders.__vipBarberActiveReminderScan = null;
+    }
+  });
+  globalForReminders.__vipBarberActiveReminderScan = activePromise;
+  return activePromise;
+}
+
 export async function GET() {
   try {
-    const result = await runEvolutionReminderScan();
+    const result = await runEvolutionReminderScanSingleFlight();
     return NextResponse.json(result, { headers: NO_CACHE_HEADERS });
   } catch (error) {
     console.error("[Evolution Reminder Cron GET Exception]:", error);
@@ -689,7 +700,7 @@ export async function GET() {
 
 export async function POST() {
   try {
-    const result = await runEvolutionReminderScan();
+    const result = await runEvolutionReminderScanSingleFlight();
     return NextResponse.json(result, { headers: NO_CACHE_HEADERS });
   } catch (error) {
     console.error("[Evolution Reminder Cron POST Exception]:", error);
