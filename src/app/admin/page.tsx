@@ -3345,29 +3345,65 @@ export default function AdminDashboardPage() {
               </button>
             </div>
 
-            {/* Sağ: Yeşil Hap "WhatsApp Link" + Bildirim Zili + Dükkan Profil İkonu */}
+            {/* Sağ: Güneş / Ay Tema Değiştirici + Bildirim Zili + Dükkan Profil İkonu */}
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <button
                 type="button"
-                onClick={handleCopyOrShareShopLink}
-                style={{
-                  backgroundColor: copiedTopWaLink ? "#059669" : "#16A34A",
-                  color: "#FFFFFF",
-                }}
-                title="Dükkan randevu linkini tek dokunuşla kopyala"
-                className="admin-light-keep inline-flex h-9 items-center gap-1.5 rounded-full px-3 sm:px-3.5 text-xs font-extrabold shadow-sm transition hover:opacity-95 active:scale-95 cursor-pointer"
+                role="switch"
+                aria-checked={isDark}
+                aria-label={isDark ? "Aydınlık Moda Geç" : "Karanlık Moda Geç"}
+                title={isDark ? "Aydınlık Moda Geç" : "Karanlık Moda Geç"}
+                onClick={toggleTheme}
+                style={
+                  isDark
+                    ? {
+                        backgroundColor: "#1b1714",
+                        borderColor: "rgba(223,195,158,0.38)",
+                      }
+                    : {
+                        backgroundColor: "#F1F5F9",
+                        borderColor: "#E2E8F0",
+                      }
+                }
+                className="admin-light-keep relative inline-flex h-9 w-[66px] shrink-0 items-center justify-between rounded-full border px-1.5 shadow-inner transition-colors duration-200 active:scale-95 cursor-pointer"
               >
-                {copiedTopWaLink ? (
-                  <>
-                    <Check className="h-3.5 w-3.5 stroke-[2.8]" />
-                    <span>Kopyalandı</span>
-                  </>
-                ) : (
-                  <>
-                    <MessageCircle className="h-3.5 w-3.5 stroke-[2.3]" />
-                    <span>WhatsApp Link</span>
-                  </>
-                )}
+                {/* Kayan Aktif Daire */}
+                <span
+                  style={
+                    isDark
+                      ? {
+                          backgroundColor: "#dfc39e",
+                          transform: "translateX(28px)",
+                        }
+                      : {
+                          backgroundColor: "#FFFFFF",
+                          transform: "translateX(0px)",
+                        }
+                  }
+                  className="admin-light-keep pointer-events-none absolute left-1 top-1 h-[26px] w-[26px] rounded-full shadow-sm transition-transform duration-200 ease-out"
+                />
+
+                {/* Sol: Güneş İkonu */}
+                <span className="relative z-10 flex h-6 w-6 items-center justify-center">
+                  <Sun
+                    className={`h-3.5 w-3.5 transition-colors duration-200 ${
+                      !isDark
+                        ? "text-amber-500 stroke-[2.5]"
+                        : "text-stone-500 stroke-[2]"
+                    }`}
+                  />
+                </span>
+
+                {/* Sağ: Ay İkonu */}
+                <span className="relative z-10 flex h-6 w-6 items-center justify-center">
+                  <Moon
+                    className={`h-3.5 w-3.5 transition-colors duration-200 ${
+                      isDark
+                        ? "text-[#1a110b] stroke-[2.5]"
+                        : "text-slate-400 stroke-[2]"
+                    }`}
+                  />
+                </span>
               </button>
 
               {/* Bildirim Zili ve "Son Bildirimler" Açılır Paneli */}
