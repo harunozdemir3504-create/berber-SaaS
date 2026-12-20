@@ -126,8 +126,8 @@ type AppointmentFilterTab = "active" | "early_backup" | "history";
 type AdminDayViewMode = "today" | "tomorrow" | "calendar" | "all";
 type OtherSubTab =
   | "hub"
-  | "appointments_list"
   | "customers"
+  | "blacklist"
   | "services"
   | "schedule"
   | "whatsapp"
@@ -3767,26 +3767,10 @@ export default function AdminDashboardPage() {
         </AnimatePresence>
 
         {/* ===================================================================== */}
-        {/* RANDEVU LİSTESİ (DİĞER MENÜSÜNE ENTEGRE — BEKLEYEN / YEDEK / GEÇMİŞ) */}
+        {/* SEKME 1: 📅 RANDEVULAR                                                */}
         {/* ===================================================================== */}
-        {(bottomTab === "appointments" ||
-          (bottomTab === "other" && otherSubTab === "appointments_list")) && (
+        {bottomTab === "appointments" && (
           <div className="space-y-2">
-            {bottomTab === "other" && (
-              <div className="flex items-center justify-between gap-2 pb-1">
-                <button
-                  type="button"
-                  onClick={() => setOtherSubTab("hub")}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] dark:border-white/15 bg-white dark:bg-[#141416] px-3 py-1.5 text-xs font-extrabold text-[#0F172A] dark:text-[#fdf8f5] hover:opacity-90 cursor-pointer"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  <span>Diğer Menüsüne Dön</span>
-                </button>
-                <span className="text-xs font-extrabold text-[#64748B] dark:text-[#dfc39e]">
-                  Randevu Listesi
-                </span>
-              </div>
-            )}
             {/* 1. GÜN SEÇİMİ (4'LÜ EŞİT DAĞILIM - ASLA TAŞMAZ VE KAYDIRMA GEREKTİRMEZ) */}
             <div className="grid grid-cols-4 gap-1 sm:gap-1.5">
               {/* [📅 Bugün] */}
@@ -5643,33 +5627,6 @@ export default function AdminDashboardPage() {
           <div className="space-y-4">
             {otherSubTab === "hub" ? (
               <div className="flex flex-col gap-2.5">
-                {/* 0. Randevu Listesi (Bekleyen / Yedek / Geçmiş) — Diğer Menüsüne Entegre */}
-                <button
-                  type="button"
-                  onClick={() => setOtherSubTab("appointments_list")}
-                  className="group flex min-h-[64px] w-full items-center justify-between gap-3 rounded-2xl border border-sky-500/40 dark:border-sky-400/35 bg-gradient-to-r from-sky-50/90 via-white to-emerald-50/50 dark:from-[#121c26] dark:via-[#15171a] dark:to-[#141917] px-4 py-3 text-left shadow-sm transition-all hover:border-sky-500 active:scale-[0.99] cursor-pointer"
-                >
-                  <div className="flex min-w-0 items-center gap-3.5">
-                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 to-blue-600 text-white shadow-sm">
-                      <CalendarDays className="h-5 w-5 stroke-[2.2]" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                        <span className="text-sm sm:text-[15px] font-black text-stone-900 dark:text-[#fdf8f5]">
-                          Randevular (Liste & Geçmiş)
-                        </span>
-                        <span className="inline-flex items-center rounded-full bg-emerald-600 dark:bg-emerald-500/25 px-2.5 py-0.5 text-[11px] font-black text-white dark:text-emerald-300">
-                          Bugün {todayPendingCount}
-                        </span>
-                      </div>
-                      <p className="mt-0.5 truncate text-xs font-medium text-stone-600 dark:text-stone-400">
-                        Bekleyen, erken gelebilir yedek liste ve geçmiş randevu detayları
-                      </p>
-                    </div>
-                  </div>
-                  <ChevronRight className="h-5 w-5 shrink-0 text-stone-400 dark:text-stone-500 transition-transform group-hover:translate-x-0.5 group-hover:text-sky-600 dark:group-hover:text-sky-400" />
-                </button>
-
                 {/* 1. Ciro, Randevu Özeti & Hakediş */}
                 <button
                   type="button"
@@ -5693,11 +5650,38 @@ export default function AdminDashboardPage() {
                         </span>
                       </div>
                       <p className="mt-0.5 truncate text-xs font-medium text-stone-600 dark:text-stone-400">
-                        Günlük/haftalık/aylık ciro, randevu sayıları, usta hakedişi ve kara liste
+                        Günlük/haftalık/aylık ciro, randevu sayıları ve usta hakedişi
                       </p>
                     </div>
                   </div>
                   <ChevronRight className="h-5 w-5 shrink-0 text-stone-400 dark:text-stone-500 transition-transform group-hover:translate-x-0.5 group-hover:text-emerald-600 dark:group-hover:text-emerald-400" />
+                </button>
+
+                {/* 1B. Kara Liste (Ayrı Sekme) */}
+                <button
+                  type="button"
+                  onClick={() => setOtherSubTab("blacklist")}
+                  className="group flex min-h-[60px] w-full items-center justify-between gap-3 rounded-2xl border border-rose-500/35 bg-gradient-to-r from-rose-50/75 via-white to-rose-50/40 dark:from-[#211316] dark:via-[#171214] dark:to-[#141416] px-4 py-3 text-left shadow-sm transition-all hover:border-rose-500 active:scale-[0.99] cursor-pointer"
+                >
+                  <div className="flex min-w-0 items-center gap-3.5">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-100 dark:bg-rose-500/20 text-rose-600 dark:text-rose-400">
+                      <ShieldAlert className="h-5 w-5 stroke-[2.2]" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
+                          Kara Liste
+                        </span>
+                        <span className="inline-flex items-center rounded-full bg-rose-500/15 dark:bg-rose-500/25 px-2.5 py-0.5 text-[11px] font-black text-rose-700 dark:text-rose-300">
+                          {globalBlacklist.length} Kayıt
+                        </span>
+                      </div>
+                      <p className="mt-0.5 truncate text-xs font-medium text-stone-600 dark:text-stone-400">
+                        Randevusuna gelmeyenler, kapora şartı ve kara liste yönetimi
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronRight className="h-5 w-5 shrink-0 text-stone-400 dark:text-stone-500 transition-transform group-hover:translate-x-0.5 group-hover:text-rose-500" />
                 </button>
 
                 {/* 2. Müşteriler */}
@@ -6827,7 +6811,66 @@ export default function AdminDashboardPage() {
                   </div>
                 </div>
 
-                {/* Randevuya Gelmeyen Müşteriyi Kara Listeye Alma */}
+                {/* Yedek Liste */}
+                {waitlist.length > 0 && (
+                  <div className="rounded-2xl border border-amber-500/30 bg-white dark:bg-[#141416] p-4">
+                    <h3 className="text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
+                      Yedek Liste ({waitlist.length})
+                    </h3>
+                    <div className="mt-3 space-y-2">
+                      {waitlist.map((wl) => (
+                        <div
+                          key={wl.id}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-[#101012] p-3 text-xs"
+                        >
+                          <div>
+                            <p className="font-bold text-stone-900 dark:text-[#fdf8f5]">
+                              {wl.customerName} ({wl.requestedTime})
+                            </p>
+                            <p className="font-medium text-stone-600 dark:text-stone-400">
+                              {wl.servicesSummary} • {wl.customerPhone}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              notifyWaitlistCustomer(wl.id);
+                              triggerToast(
+                                "Yedek Müşteri Çağrıldı",
+                                `${wl.customerName} bilgilendirildi.`,
+                                "whatsapp"
+                              );
+                            }}
+                            className="rounded-lg bg-emerald-100 dark:bg-emerald-500/20 px-3 py-1.5 font-bold text-emerald-800 dark:text-emerald-300"
+                          >
+                            {wl.notified ? "Bildirildi ✓" : "Çağır"}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+              );
+            })()}
+
+            {/* 3A-2: KARA LİSTE (AYRI SEKME) */}
+            {otherSubTab === "blacklist" && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setOtherSubTab("hub")}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] dark:border-white/15 bg-white dark:bg-[#141416] px-3 py-1.5 text-xs font-extrabold text-[#0F172A] dark:text-[#fdf8f5] hover:opacity-90 cursor-pointer"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    <span>Diğer Menüsüne Dön</span>
+                  </button>
+                  <span className="text-xs font-extrabold text-rose-600 dark:text-rose-400">
+                    Ortak Kara Liste ({globalBlacklist.length})
+                  </span>
+                </div>
+
                 <div className="rounded-2xl border border-rose-500/35 bg-white dark:bg-[#141416] p-4">
                   <div className="flex items-center justify-between">
                     <h3 className="flex items-center gap-2 text-base font-black text-stone-900 dark:text-[#fdf8f5]">
@@ -6879,7 +6922,7 @@ export default function AdminDashboardPage() {
                                       apt.customerName
                                     )
                                   }
-                                  className="rounded-lg border border-amber-500/40 bg-amber-100 dark:bg-amber-500/15 px-2.5 py-1 font-bold text-amber-900 dark:text-amber-300"
+                                  className="rounded-lg border border-amber-500/40 bg-amber-100 dark:bg-amber-500/15 px-2.5 py-1 font-bold text-amber-900 dark:text-amber-300 cursor-pointer"
                                 >
                                   Kara Listeden Çıkar
                                 </button>
@@ -6887,7 +6930,7 @@ export default function AdminDashboardPage() {
                                 <button
                                   type="button"
                                   onClick={() => handleOpenNoShowModal(apt)}
-                                  className="rounded-lg border border-rose-500/40 bg-rose-100 dark:bg-rose-500/15 px-2.5 py-1 font-bold text-rose-900 dark:text-rose-300"
+                                  className="rounded-lg border border-rose-500/40 bg-rose-100 dark:bg-rose-500/15 px-2.5 py-1 font-bold text-rose-900 dark:text-rose-300 cursor-pointer"
                                 >
                                   Kara Listeye Al
                                 </button>
@@ -6902,81 +6945,46 @@ export default function AdminDashboardPage() {
                     </div>
                   )}
 
-                  <div className="mt-4 max-h-80 space-y-2 overflow-y-auto pr-1">
-                    {globalBlacklist.map((entry, idx) => (
-                      <div
-                        key={`${entry.phone}-${idx}`}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-300 dark:border-rose-500/25 bg-rose-50 dark:bg-rose-950/15 p-3 text-xs"
-                      >
-                        <div>
-                          <p className="font-bold text-stone-900 dark:text-[#fdf8f5]">
-                            {entry.name} ({entry.phone})
-                          </p>
-                          <p className="text-[11px] font-medium text-stone-600 dark:text-stone-400">
-                            {entry.missedDate} • {entry.requiredDeposit} TL
-                            Kapora Şartı
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleOpenRemoveBlacklistModal(
-                              entry.phone,
-                              entry.name
-                            )
-                          }
-                          className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-100 dark:bg-amber-500/15 px-2.5 py-1.5 font-bold text-amber-900 dark:text-amber-300"
-                        >
-                          <RotateCcw className="h-3.5 w-3.5" />
-                          <span>Çıkar</span>
-                        </button>
+                  <div className="mt-4 max-h-96 space-y-2 overflow-y-auto pr-1">
+                    {globalBlacklist.length === 0 ? (
+                      <div className="rounded-xl border border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-[#101012] p-6 text-center text-xs font-semibold text-stone-500 dark:text-stone-400">
+                        Kara listede kayıtlı müşteri bulunmuyor.
                       </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Yedek Liste */}
-                {waitlist.length > 0 && (
-                  <div className="rounded-2xl border border-amber-500/30 bg-white dark:bg-[#141416] p-4">
-                    <h3 className="text-sm font-black text-stone-900 dark:text-[#fdf8f5]">
-                      Yedek Liste ({waitlist.length})
-                    </h3>
-                    <div className="mt-3 space-y-2">
-                      {waitlist.map((wl) => (
+                    ) : (
+                      globalBlacklist.map((entry, idx) => (
                         <div
-                          key={wl.id}
-                          className="flex items-center justify-between gap-2 rounded-xl border border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-[#101012] p-3 text-xs"
+                          key={`${entry.phone}-${idx}`}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-300 dark:border-rose-500/25 bg-rose-50 dark:bg-rose-950/15 p-3 text-xs"
                         >
                           <div>
                             <p className="font-bold text-stone-900 dark:text-[#fdf8f5]">
-                              {wl.customerName} ({wl.requestedTime})
+                              {entry.name} ({entry.phone})
                             </p>
-                            <p className="font-medium text-stone-600 dark:text-stone-400">
-                              {wl.servicesSummary} • {wl.customerPhone}
+                            <p className="text-[11px] font-medium text-stone-600 dark:text-stone-400">
+                              {entry.missedDate} • {entry.requiredDeposit} TL
+                              Kapora Şartı
                             </p>
                           </div>
                           <button
                             type="button"
-                            onClick={() => {
-                              notifyWaitlistCustomer(wl.id);
-                              triggerToast(
-                                "Yedek Müşteri Çağrıldı",
-                                `${wl.customerName} bilgilendirildi.`,
-                                "whatsapp"
-                              );
-                            }}
-                            className="rounded-lg bg-emerald-100 dark:bg-emerald-500/20 px-3 py-1.5 font-bold text-emerald-800 dark:text-emerald-300"
+                            onClick={() =>
+                              handleOpenRemoveBlacklistModal(
+                                entry.phone,
+                                entry.name
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-100 dark:bg-amber-500/15 px-2.5 py-1.5 font-bold text-amber-900 dark:text-amber-300 cursor-pointer"
                           >
-                            {wl.notified ? "Bildirildi ✓" : "Çağır"}
+                            <RotateCcw className="h-3.5 w-3.5" />
+                            <span>Çıkar</span>
                           </button>
                         </div>
-                      ))}
-                    </div>
+                      ))
+                    )}
                   </div>
-                )}
+                </div>
               </div>
-              );
-            })()}
+            )}
 
             {/* 3B: USTALAR & KOLTUKLAR */}
             {otherSubTab === "barbers" && (

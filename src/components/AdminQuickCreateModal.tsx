@@ -516,7 +516,7 @@ export default function AdminQuickCreateModal({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-[130] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-[2px] p-0 sm:p-4"
+      className="fixed inset-0 z-[130] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-[2px] px-0 pt-[calc(env(safe-area-inset-top)+4rem)] pb-0 sm:p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -525,7 +525,7 @@ export default function AdminQuickCreateModal({
             ? { backgroundColor: "#161519", borderColor: "rgba(223,195,158,0.22)" }
             : { backgroundColor: "#FFFFFF", borderColor: "#E2E8F0" }
         }
-        className="admin-light-keep relative flex max-h-[88dvh] w-full sm:max-w-lg flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl border shadow-2xl"
+        className="admin-light-keep relative flex max-h-full sm:max-h-[85dvh] w-full sm:max-w-lg flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl border shadow-2xl"
       >
         {/* Üst Başlık */}
         <div
