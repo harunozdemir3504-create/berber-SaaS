@@ -12,10 +12,10 @@ interface ThemeContextType {
   isReady: boolean;
 }
 
-export const ADMIN_THEME_STORAGE_KEY = "vip_barber_admin_theme_mode";
+export const ADMIN_THEME_STORAGE_KEY = "vip_barber_admin_theme_mode_v2";
 
 const ThemeContext = createContext<ThemeContextType>({
-  theme: "dark",
+  theme: "light",
   toggleTheme: () => {},
   setTheme: () => {},
   isReady: false,
@@ -39,7 +39,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isAdminRoute =
     pathname === "/admin" || Boolean(pathname?.startsWith("/admin/"));
-  const [theme, setThemeState] = useState<ThemeMode>("dark");
+  const [theme, setThemeState] = useState<ThemeMode>("light");
   const [isReady, setIsReady] = useState(false);
 
   useEffect(() => {
@@ -47,6 +47,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       const stored = localStorage.getItem(ADMIN_THEME_STORAGE_KEY);
       if (stored === "light" || stored === "dark") {
         setThemeState(stored);
+      } else {
+        setThemeState("light");
       }
     } catch {
       // ignore storage errors

@@ -154,8 +154,8 @@ export default async function RootLayout({
                 try {
                   var pName = location.pathname || '/';
                   var isAdminPath = pName === '/admin' || pName.indexOf('/admin/') === 0;
-                  var t = localStorage.getItem('vip_barber_admin_theme_mode');
-                  if (isAdminPath && t === 'light') {
+                  var t = localStorage.getItem('vip_barber_admin_theme_mode_v2');
+                  if (isAdminPath && t !== 'dark') {
                     document.documentElement.classList.remove('dark');
                     document.documentElement.classList.add('light');
                     document.documentElement.setAttribute('data-theme', 'light');

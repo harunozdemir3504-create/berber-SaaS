@@ -41,8 +41,12 @@ import {
   Copy,
   MapPin,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   ArrowLeft,
+  Menu,
+  Search,
+  UserCheck,
   Zap,
   Sun,
   Moon,
@@ -53,6 +57,13 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { useTheme } from "@/context/ThemeContext";
+import AdminNotificationsPopover from "@/components/AdminNotificationsPopover";
+import AdminQuickCreateModal, {
+  type QuickCreateMode,
+} from "@/components/AdminQuickCreateModal";
+import AdminHorizontalCalendar, {
+  BARBER_PASTEL_THEMES,
+} from "@/components/AdminHorizontalCalendar";
 import CustomerAutocompleteFields from "@/components/CustomerAutocompleteFields";
 import CustomersCrmPanel from "@/components/CustomersCrmPanel";
 import {
@@ -135,6 +146,51 @@ const QUICK_ADD_GUNLER = [
   "Cuma",
   "Cumartesi",
 ] as const;
+
+const TR_FULL_MONTHS = [
+  "Ocak",
+  "Şubat",
+  "Mart",
+  "Nisan",
+  "Mayıs",
+  "Haziran",
+  "Temmuz",
+  "Ağustos",
+  "Eylül",
+  "Ekim",
+  "Kasım",
+  "Aralık",
+] as const;
+
+function formatFullTurkishCalendarDate(isoDate?: string | null): string {
+  const input = String(isoDate || "").trim();
+  const match = input.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (!match) return input || "";
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const dt = new Date(year, month - 1, day);
+  if (Number.isNaN(dt.getTime())) return input;
+  const monthName = TR_FULL_MONTHS[month - 1] || "";
+  const dayName = QUICK_ADD_GUNLER[dt.getDay()] || "";
+  return `${day} ${monthName} ${year} ${dayName}`.trim();
+}
+
+function addDaysToIsoDate(isoDate: string, deltaDays: number): string {
+  const match = String(isoDate || "")
+    .trim()
+    .match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (!match) return isoDate;
+  const dt = new Date(
+    Number(match[1]),
+    Number(match[2]) - 1,
+    Number(match[3]) + deltaDays
+  );
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(
+    2,
+    "0"
+  )}-${String(dt.getDate()).padStart(2, "0")}`;
+}
 
 function formatQuickShortDateWithDay(isoDate?: string | null): string {
   const input = String(isoDate || "").trim();
@@ -280,12 +336,33 @@ export default function AdminDashboardPage() {
     [nowDate]
   );
 
-  // Alt Navigasyon (3 Temiz Sekme: 📅 Randevular | ➕ Hızlı Ekle | ⚙️ Diğer)
-  const [bottomTab, setBottomTab] = useState<BottomNavTab>("appointments");
+  // Alt Navigasyon (Varsayılan ana ekran: 📅 Randevu Takvimi - Personel Yatay)
+  const [bottomTab, setBottomTab] = useState<BottomNavTab>("calendar");
   const [appointmentFilter, setAppointmentFilter] =
     useState<AppointmentFilterTab>("active");
   // Koltuk / Personel Filtresi (Tümü | Harun Usta | Ali Usta vb.)
   const [adminStaffFilter, setAdminStaffFilter] = useState<string>("all");
+  // Müşteri Arama Filtresi (Takvim ve Liste Görünümü için)
+  const [calendarCustomerQuery, setCalendarCustomerQuery] = useState<string>("");
+  // Görünüm Türü: "horizontal" (Personel Yatay - Varsayılan) veya "list" (Liste Görünümü)
+  const [calendarViewType, setCalendarViewType] = useState<"horizontal" | "list">("horizontal");
+  // Üst bar dükkan profil açılır menüsü ve WhatsApp link kopyalama durumu
+  const [isShopMenuOpen, setIsShopMenuOpen] = useState<boolean>(false);
+  const [copiedTopWaLink, setCopiedTopWaLink] = useState<boolean>(false);
+  const shopMenuRef = useRef<HTMLDivElement | null>(null);
+  // Hızlı Randevu Oluşturma Modalı (Kayıtlı Müşteri / Yeni Müşteri / Boş Saat)
+  const [quickCreateModal, setQuickCreateModal] = useState<{
+    open: boolean;
+    mode: QuickCreateMode;
+    dateIso: string;
+    time?: string;
+    barberId?: string;
+    allowBlockTab?: boolean;
+  }>({
+    open: false,
+    mode: "new",
+    dateIso: "",
+  });
   // Gün Seçici Şerit: Varsayılan olarak her zaman "Bugün" ("today") seçili gelir
   const [adminDayMode, setAdminDayMode] = useState<AdminDayViewMode>("today");
   const [selectedCalendarDayId, setSelectedCalendarDayId] = useState<string>(
@@ -738,8 +815,27 @@ export default function AdminDashboardPage() {
   const allowingExitRef = useRef<boolean>(false);
   const exitWarningTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  useEffect(() => {
+    if (!isShopMenuOpen) return;
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
+      if (
+        shopMenuRef.current &&
+        !shopMenuRef.current.contains(e.target as Node)
+      ) {
+        setIsShopMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("touchstart", handleOutside);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("touchstart", handleOutside);
+    };
+  }, [isShopMenuOpen]);
+
   const hasAnyAdminModalOpen = Boolean(
-    isQuickQrModalOpen ||
+    quickCreateModal.open ||
+      isQuickQrModalOpen ||
       isQrModalOpen ||
       dragConfirmModal.isOpen ||
       mobileRescheduleApt ||
@@ -750,6 +846,7 @@ export default function AdminDashboardPage() {
   );
 
   const adminBackStateRef = useRef({
+    quickCreateModalOpen: quickCreateModal.open,
     isQuickQrModalOpen,
     isQrModalOpen,
     dragConfirmModalOpen: dragConfirmModal.isOpen,
@@ -761,6 +858,7 @@ export default function AdminDashboardPage() {
     bottomTab,
   });
   adminBackStateRef.current = {
+    quickCreateModalOpen: quickCreateModal.open,
     isQuickQrModalOpen,
     isQrModalOpen,
     dragConfirmModalOpen: dragConfirmModal.isOpen,
@@ -791,7 +889,7 @@ export default function AdminDashboardPage() {
 
   useEffect(() => {
     if (!hydrated || typeof window === "undefined" || allowingExitRef.current) return;
-    if (hasAnyAdminModalOpen || bottomTab !== "appointments") {
+    if (hasAnyAdminModalOpen || bottomTab !== "calendar") {
       if (exitWarningTimerRef.current) {
         clearTimeout(exitWarningTimerRef.current);
         exitWarningTimerRef.current = null;
@@ -841,6 +939,11 @@ export default function AdminDashboardPage() {
       const st = adminBackStateRef.current;
 
       // 1) Açık modal/pencere varsa kapat
+      if (st.quickCreateModalOpen) {
+        setQuickCreateModal((prev) => ({ ...prev, open: false }));
+        rearmGuard();
+        return;
+      }
       if (st.isQuickQrModalOpen) {
         setIsQuickQrModalOpen(false);
         rearmGuard();
@@ -882,9 +985,9 @@ export default function AdminDashboardPage() {
         return;
       }
 
-      // 2) Ana sekme dışında bir sekmedeyse (Diğer, Takvim, Hızlı Ekle, Ciro vb.) ana sekmeye döndür
-      if (st.bottomTab !== "appointments") {
-        setBottomTab("appointments");
+      // 2) Ana sekme dışında bir sekmedeyse (Diğer, Hızlı Ekle, Ciro vb.) ana takvime döndür
+      if (st.bottomTab !== "calendar") {
+        setBottomTab("calendar");
         rearmGuard();
         return;
       }
@@ -2755,184 +2858,525 @@ export default function AdminDashboardPage() {
     dayFilteredHistoryAppointments,
   ]);
 
+  // =====================================================================
+  // YENİ LIGHT MODE RANDEVU TAKVİMİ HESAPLAMALARI VE AKSİYONLARI
+  // =====================================================================
+  const selectCalendarIsoDate = useCallback(
+    (rawIso: string) => {
+      const cleanIso = toStrictIsoDate(rawIso);
+      if (!cleanIso) return;
+      const tIso = toStrictIsoDate(todayDay.id);
+      const tmIso = toStrictIsoDate(tomorrowDay.id);
+      setSelectedCalendarDayId(cleanIso);
+      if (cleanIso === tIso) {
+        setAdminDayMode("today");
+      } else if (cleanIso === tmIso) {
+        setAdminDayMode("tomorrow");
+      } else {
+        setAdminDayMode("calendar");
+      }
+    },
+    [todayDay.id, tomorrowDay.id]
+  );
+
+  const stepCalendarDate = useCallback(
+    (deltaDays: number) => {
+      const baseIso = toStrictIsoDate(currentTimelineDayId);
+      const nextIso = addDaysToIsoDate(baseIso, deltaDays);
+      selectCalendarIsoDate(nextIso);
+    },
+    [currentTimelineDayId, selectCalendarIsoDate]
+  );
+
+  // BUGÜN ve BU HAFTA Özet Kartı Sayıları (Onaylanan vs Bekleyen)
+  const calendarSummaryCounts = useMemo(() => {
+    const todayIso = toStrictIsoDate(todayDay.id);
+    const [y, m, d] = todayIso.split("-").map(Number);
+    const refDate = new Date(y, (m || 1) - 1, d || 1);
+    const dow = refDate.getDay();
+    const diffToMonday = dow === 0 ? 6 : dow - 1;
+    const mondayDate = new Date(y, (m || 1) - 1, (d || 1) - diffToMonday);
+    const sundayDate = new Date(y, (m || 1) - 1, (d || 1) - diffToMonday + 6);
+    const fmt = (dt: Date) =>
+      `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(
+        2,
+        "0"
+      )}-${String(dt.getDate()).padStart(2, "0")}`;
+    const weekStartIso = fmt(mondayDate);
+    const weekEndIso = fmt(sundayDate);
+
+    let todayApproved = 0;
+    let todayPending = 0;
+    let weekApproved = 0;
+    let weekPending = 0;
+
+    appointments.forEach((apt) => {
+      if (apt.isBlockedSlot) return;
+      if (apt.status === "cancelled" || apt.status === "no_show") return;
+      const iso = getAppointmentIsoDate(apt);
+      if (!iso) return;
+
+      const isPending = apt.status === "pending";
+      const isApproved =
+        apt.status === "confirmed" ||
+        apt.status === "upcoming" ||
+        apt.status === "completed";
+
+      if (iso === todayIso) {
+        if (isPending) todayPending += 1;
+        else if (isApproved) todayApproved += 1;
+      }
+
+      if (iso >= weekStartIso && iso <= weekEndIso) {
+        if (isPending) weekPending += 1;
+        else if (isApproved) weekApproved += 1;
+      }
+    });
+
+    return {
+      todayApproved,
+      todayPending,
+      weekApproved,
+      weekPending,
+      weekTotal: weekApproved + weekPending,
+    };
+  }, [appointments, todayDay.id]);
+
+  // Takvimde gösterilecek ustalar (Tüm Personel veya seçili tek usta)
+  const visibleCalendarBarbers = useMemo(() => {
+    const base = realBarbers.length > 0 ? realBarbers : barbers;
+    if (adminStaffFilter === "all") return base;
+    const filtered = base.filter((b) => b.id === adminStaffFilter);
+    return filtered.length > 0 ? filtered : base;
+  }, [realBarbers, barbers, adminStaffFilter]);
+
+  // Seçili güne ait tüm randevu ve mola kayıtları
+  const selectedDayCalendarAppointments = useMemo(() => {
+    const targetIso = toStrictIsoDate(currentTimelineDayId);
+    return appointments.filter((a) => getAppointmentIsoDate(a) === targetIso);
+  }, [appointments, currentTimelineDayId]);
+
+  // Liste görünümü seçildiğinde personel + müşteri araması uygulanmış kronolojik liste
+  const filteredCalendarListAppointments = useMemo(() => {
+    const q = calendarCustomerQuery.trim().toLocaleLowerCase("tr-TR");
+    const qDigits = calendarCustomerQuery.replace(/\D/g, "");
+    return sortChronologically(
+      selectedDayCalendarAppointments.filter((a) => {
+        if (a.status === "cancelled" || a.status === "no_show") return false;
+        if (
+          adminStaffFilter !== "all" &&
+          !a.isBlockedSlot &&
+          a.barberId !== adminStaffFilter
+        ) {
+          return false;
+        }
+        if (!q && !qDigits) return true;
+        if (a.isBlockedSlot) return false;
+        const nameMatch =
+          q.length > 0 &&
+          (a.customerName || "").toLocaleLowerCase("tr-TR").includes(q);
+        const phoneMatch =
+          qDigits.length >= 2 &&
+          (a.customerPhone || "").replace(/\D/g, "").includes(qDigits);
+        return nameMatch || phoneMatch;
+      })
+    );
+  }, [
+    selectedDayCalendarAppointments,
+    adminStaffFilter,
+    calendarCustomerQuery,
+    sortChronologically,
+  ]);
+
+  const handleCopyOrShareShopLink = useCallback(async () => {
+    const url = getShopBookingUrl(currentShop.slug);
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard) {
+        await navigator.clipboard.writeText(url);
+      }
+      setCopiedTopWaLink(true);
+      triggerToast(
+        "WhatsApp Randevu Linki Kopyalandı!",
+        url,
+        "whatsapp"
+      );
+      setTimeout(() => setCopiedTopWaLink(false), 2200);
+    } catch {
+      if (typeof navigator !== "undefined" && navigator.share) {
+        try {
+          await navigator.share({
+            title: `${currentShop.name} Randevu Linki`,
+            url,
+          });
+        } catch {
+          // share cancelled
+        }
+      }
+    }
+  }, [currentShop.slug, currentShop.name]);
+
+  const openQuickCreateModal = useCallback(
+    (opts: {
+      mode: QuickCreateMode;
+      dateIso?: string;
+      time?: string;
+      barberId?: string;
+      allowBlockTab?: boolean;
+    }) => {
+      const targetDate =
+        opts.dateIso || toStrictIsoDate(currentTimelineDayId) || todayIsoStr;
+      const defaultBarber =
+        opts.barberId ||
+        (adminStaffFilter !== "all" ? adminStaffFilter : realBarbers[0]?.id);
+      setQuickCreateModal({
+        open: true,
+        mode: opts.mode,
+        dateIso: targetDate,
+        time: opts.time,
+        barberId: defaultBarber,
+        allowBlockTab: Boolean(opts.allowBlockTab),
+      });
+    },
+    [currentTimelineDayId, todayIsoStr, adminStaffFilter, realBarbers]
+  );
+
+  const handleQuickCreateModalAppointment = useCallback(
+    (
+      payload: Omit<
+        Appointment,
+        "id" | "appointmentCode" | "verificationCode"
+      >,
+      options: { sendWhatsApp: boolean; servicesSummary: string }
+    ) => {
+      const created = addAppointment(payload);
+
+      if (options.sendWhatsApp && created.cancel_token) {
+        const currentOrigin =
+          typeof window !== "undefined" ? window.location.origin : undefined;
+        void fetch("/api/manual-booking-whatsapp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          keepalive: true,
+          body: JSON.stringify({
+            shopSlug: currentShop.slug,
+            shopName: currentShop.name,
+            customerName: created.customerName,
+            customerPhone: created.customerPhone,
+            barberId: created.barberId,
+            barberName: created.barberName,
+            appointmentDate: created.date || created.dayId,
+            dateLabel: created.dateLabel,
+            time: created.time,
+            servicesSummary: options.servicesSummary,
+            cancelToken: created.cancel_token,
+            origin: currentOrigin,
+            appointment: created,
+          }),
+        })
+          .then((r) => r.json().catch(() => null))
+          .then((res) => {
+            if (res && !res.sent && !res.skipped && !res.blocked) {
+              triggerToast(
+                "Randevu Kaydedildi — WhatsApp Uyarısı",
+                "Randevu oluşturuldu ancak WhatsApp onay mesajı şu an iletilemedi.",
+                "warning"
+              );
+            }
+          })
+          .catch(() => {});
+      }
+
+      triggerToast(
+        "Randevu Oluşturuldu ✅",
+        `${created.customerName} • ${created.time} (${created.barberName})`,
+        "success"
+      );
+    },
+    [addAppointment, currentShop.slug, currentShop.name]
+  );
+
+  const handleQuickCreateModalBlock = useCallback(
+    (params: {
+      barberId: string;
+      dayId: string;
+      startTime: string;
+      endTime: string;
+      reason: string;
+    }) => {
+      const barber = realBarbers.find((b) => b.id === params.barberId);
+      const strictDate = toStrictIsoDate(params.dayId);
+      const dayMeta = resolveDayMetadata(strictDate);
+      addBlockedTimeRange({
+        dayId: strictDate,
+        dateLabel: dayMeta.chipLabel,
+        startTime: params.startTime,
+        endTime: params.endTime,
+        barberId: barber?.id || "any",
+        barberName: barber?.name || "Tüm Salon",
+        chairLabel: barber?.chairName || "Tüm Koltuklar",
+        reason: params.reason,
+      });
+      triggerToast(
+        "Saat Kapatıldı ⛔",
+        `${barber?.name || "Personel"} için ${params.startTime} - ${params.endTime} kapatıldı.`,
+        "success"
+      );
+    },
+    [realBarbers, addBlockedTimeRange]
+  );
+
+  const handleNotificationSelectAppointment = useCallback(
+    (apt: Appointment) => {
+      const aptIso = getAppointmentIsoDate(apt);
+      if (aptIso) {
+        selectCalendarIsoDate(aptIso);
+      }
+      setBottomTab("calendar");
+      if (apt.status !== "cancelled" && apt.status !== "no_show") {
+        setTimeout(() => {
+          setSelectedDetailApt(apt);
+        }, 40);
+      }
+    },
+    [selectCalendarIsoDate]
+  );
+
   return (
     <AdminPinGate>
-      <div className="admin-page-theme relative mx-auto max-w-3xl px-3 pb-32 pt-3 sm:px-6 sm:pt-5 touch-manipulation select-none">
-        {/* 👑 VIP HERO HEADER (Tema ile %100 Uyumlu Üst Alan) */}
-        <header className="-mx-3 -mt-3 sm:-mx-6 sm:-mt-5 mb-3.5 rounded-b-3xl border-b border-stone-200 dark:border-amber-500/20 bg-white dark:bg-zinc-900/90 text-slate-900 dark:text-white shadow-sm dark:shadow-xl px-3.5 pt-4 pb-4 sm:px-6 sm:pt-5 sm:pb-5">
-          {/* Üst Bar: Sol Logo + Dükkan Adı & Durumu, Sağ 3 İkon Butonu */}
-          <div className="flex items-center justify-between gap-3">
-            {/* Sol: Logo + İsim + Durum */}
-            <div className="flex items-center gap-3 min-w-0">
-              <ShopLogo
-                shopName={currentShop.name}
-                logoUrl={currentShop.logo_url}
-                isLoading={!hydrated}
-                sizeClass="h-11 w-11"
-                textClass="text-sm"
-                ringClass="ring-2 ring-amber-400"
-              />
-              <div className="min-w-0">
-                <h1 className="text-base sm:text-lg font-extrabold tracking-tight text-slate-900 dark:text-white uppercase truncate">
+      <div className="admin-page-theme relative mx-auto max-w-5xl px-3 pb-28 pt-16 sm:px-6 sm:pt-18 touch-manipulation select-none">
+        {/* SABİT TEK SATIR ÜST BAR (STICKY TOP HEADER) */}
+        <header className="admin-light-keep fixed inset-x-0 top-0 z-40 border-b border-[#E2E8F0] bg-white/95 backdrop-blur-md">
+          <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-2 px-3 sm:px-6">
+            {/* Sol: Menü / Geri İkonu (+ Masaüstünde Dükkan Adı) */}
+            <div className="flex items-center gap-2.5 min-w-0">
+              {bottomTab !== "calendar" ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (bottomTab === "other" && otherSubTab !== "hub") {
+                      setOtherSubTab("hub");
+                    } else {
+                      setBottomTab("calendar");
+                    }
+                  }}
+                  aria-label="Geri Dön"
+                  title="Takvime Dön"
+                  className="admin-light-keep flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#E2E8F0] bg-white text-[#0F172A] hover:bg-[#F8FAFC] transition active:scale-95 cursor-pointer"
+                >
+                  <ArrowLeft className="h-4 w-4 stroke-[2.3]" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOtherSubTab("hub");
+                    setBottomTab("other");
+                  }}
+                  aria-label="Yönetim Menüsü"
+                  title="Salon Ayarları ve Menü"
+                  className="admin-light-keep flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#E2E8F0] bg-white text-[#0F172A] hover:bg-[#F8FAFC] transition active:scale-95 cursor-pointer"
+                >
+                  <Menu className="h-4 w-4 stroke-[2.3]" />
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setBottomTab("calendar")}
+                className="min-w-0 overflow-hidden text-left cursor-pointer"
+              >
+                <span className="block truncate text-xs sm:text-sm font-extrabold tracking-tight text-[#0F172A]">
                   {currentShop.name}
-                </h1>
-                <div className="mt-0.5 flex items-center gap-1.5 text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
-                  <span className="relative flex h-2 w-2">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-                  </span>
-                  <span className="truncate">
-                    Dükkan Açık • {currentShop.district ? `${currentShop.district}/İzmir` : "Bayraklı/İzmir"}
-                    {lastSyncedTimeLabel ? ` • Canlı ${lastSyncedTimeLabel}` : ""}
-                  </span>
-                </div>
-              </div>
+                </span>
+              </button>
             </div>
 
-            {/* Sağ: İkon Butonlar (Yenile, Tema, Vitrin, Çıkış) */}
+            {/* Sağ: Yeşil Hap "WhatsApp Link" + Bildirim Zili + Dükkan Profil İkonu */}
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <button
                 type="button"
-                disabled={isManualRefreshing}
-                onClick={async () => {
-                  if (isManualRefreshing) return;
-                  setIsManualRefreshing(true);
-                  try {
-                    const res = await refreshFromCloud({ force: true });
-                    setLastSyncedTimeLabel(formatTrClockLabel());
-                    if (res.ok) {
-                      triggerToast(
-                        res.updated ? "Randevular Güncellendi" : "Liste Güncel",
-                        res.updated
-                          ? "Yeni randevu ve değişiklikler ekrana yansıtıldı."
-                          : `Son kontrol: ${formatTrClockLabel()} — Tüm veriler güncel.`,
-                        "success"
-                      );
-                    } else {
-                      triggerToast(
-                        "Yenileme Uyarısı",
-                        "Sunucuyla bağlantı kurulamadı, birazdan otomatik tekrar denenecek.",
-                        "warning"
-                      );
-                    }
-                  } finally {
-                    setIsManualRefreshing(false);
-                  }
+                onClick={handleCopyOrShareShopLink}
+                style={{
+                  backgroundColor: copiedTopWaLink ? "#059669" : "#16A34A",
+                  color: "#FFFFFF",
                 }}
-                title={
-                  lastSyncedTimeLabel
-                    ? `Randevuları Yenile (Son güncelleme: ${lastSyncedTimeLabel})`
-                    : "Randevuları Yenile"
-                }
-                aria-label="Randevuları Yenile"
-                className="flex h-9 sm:h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 px-2.5 sm:px-3 text-emerald-700 dark:text-emerald-300 transition-all active:scale-95 cursor-pointer shadow-sm border border-emerald-200 dark:border-emerald-500/30 disabled:opacity-60"
+                title="Dükkan randevu linkini tek dokunuşla kopyala"
+                className="admin-light-keep inline-flex h-9 items-center gap-1.5 rounded-full px-3 sm:px-3.5 text-xs font-extrabold shadow-sm transition hover:opacity-95 active:scale-95 cursor-pointer"
               >
-                <RefreshCw
-                  className={`h-4 w-4 ${isManualRefreshing ? "animate-spin" : ""}`}
-                />
-                <span className="hidden sm:inline text-xs font-extrabold">
-                  {isManualRefreshing ? "Yenileniyor" : "Yenile"}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={toggleTheme}
-                title="Tema Değiştir (Gündüz / Gece)"
-                className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-white/10 dark:hover:bg-white/20 text-stone-800 dark:text-white transition-all active:scale-95 cursor-pointer shadow-sm border border-stone-200 dark:border-white/10"
-              >
-                {theme === "dark" ? (
-                  <Sun className="h-4 w-4 text-amber-300" />
+                {copiedTopWaLink ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 stroke-[2.8]" />
+                    <span>Kopyalandı</span>
+                  </>
                 ) : (
-                  <Moon className="h-4 w-4 text-amber-500" />
+                  <>
+                    <MessageCircle className="h-3.5 w-3.5 stroke-[2.3]" />
+                    <span>WhatsApp Link</span>
+                  </>
                 )}
               </button>
 
-              <Link
-                href={`/?shop=${currentShop.slug}&preview=1`}
-                target="_blank"
-                rel="noopener noreferrer"
-                title="Müşteri Vitrini (Yeni Sekmede Aç)"
-                className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-white/10 dark:hover:bg-white/20 text-emerald-600 dark:text-emerald-300 transition-all active:scale-95 cursor-pointer shadow-sm border border-stone-200 dark:border-white/10"
-              >
-                <ExternalLink className="h-4 w-4" />
-              </Link>
+              {/* Bildirim Zili ve "Son Bildirimler" Açılır Paneli */}
+              <AdminNotificationsPopover
+                shopSlug={currentShop.slug}
+                adminAlerts={adminAlerts}
+                appointments={appointments}
+                barbers={realBarbers}
+                onSelectAppointment={handleNotificationSelectAppointment}
+                onClearAllAlerts={clearAllAdminAlerts}
+              />
 
-              <button
-                type="button"
-                onClick={() => {
-                  const targetShopSlug = currentShop?.slug;
-                  lockAdminSession(targetShopSlug);
-                  if (typeof window !== "undefined") {
-                    window.location.href = targetShopSlug
-                      ? `/s/${encodeURIComponent(targetShopSlug)}`
-                      : "/admin";
-                  }
-                }}
-                title="Güvenli Çıkış Yap"
-                className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/20 dark:hover:bg-rose-500/30 text-rose-600 dark:text-rose-300 transition-all active:scale-95 cursor-pointer shadow-sm border border-rose-200 dark:border-rose-500/30"
-              >
-                <LogOut className="h-4 w-4" />
-              </button>
+              {/* Dükkan Profil İkonu ve Hızlı Menü */}
+              <div ref={shopMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setIsShopMenuOpen((prev) => !prev)}
+                  aria-label="Dükkan Profili"
+                  title="Dükkan Profili ve Hızlı İşlemler"
+                  className="admin-light-keep flex h-9 w-9 items-center justify-center rounded-full border border-[#E2E8F0] bg-white p-0.5 transition hover:border-[#10B981] active:scale-95 cursor-pointer"
+                >
+                  <ShopLogo
+                    shopName={currentShop.name}
+                    logoUrl={currentShop.logo_url}
+                    isLoading={!hydrated}
+                    sizeClass="h-7 w-7"
+                    textClass="text-[10px]"
+                    ringClass="ring-0"
+                  />
+                </button>
+
+                {isShopMenuOpen && (
+                  <div
+                    style={{
+                      backgroundColor: "#FFFFFF",
+                      borderColor: "#E2E8F0",
+                    }}
+                    className="admin-light-keep absolute right-0 top-full mt-2 w-56 overflow-hidden rounded-2xl border shadow-xl shadow-slate-900/10 z-[120]"
+                  >
+                    <div className="border-b border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2.5">
+                      <p className="truncate text-xs font-extrabold text-[#0F172A]">
+                        {currentShop.name}
+                      </p>
+                      <p className="truncate text-[10px] font-medium text-[#64748B]">
+                        {lastSyncedTimeLabel
+                          ? `Canlı Senkron: ${lastSyncedTimeLabel}`
+                          : "Yönetici Paneli"}
+                      </p>
+                    </div>
+
+                    <div className="p-1.5 space-y-0.5 bg-white">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setIsShopMenuOpen(false);
+                          if (isManualRefreshing) return;
+                          setIsManualRefreshing(true);
+                          try {
+                            const res = await refreshFromCloud({ force: true });
+                            setLastSyncedTimeLabel(formatTrClockLabel());
+                            if (res.ok) {
+                              triggerToast(
+                                res.updated
+                                  ? "Randevular Güncellendi"
+                                  : "Takvim Güncel",
+                                `Son kontrol: ${formatTrClockLabel()}`,
+                                "success"
+                              );
+                            }
+                          } finally {
+                            setIsManualRefreshing(false);
+                          }
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-[#334155] hover:bg-[#F8FAFC] cursor-pointer"
+                      >
+                        <RefreshCw
+                          className={`h-3.5 w-3.5 text-[#10B981] ${
+                            isManualRefreshing ? "animate-spin" : ""
+                          }`}
+                        />
+                        <span>Takvimi Şimdi Yenile</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsShopMenuOpen(false);
+                          setIsQuickQrModalOpen(true);
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-[#334155] hover:bg-[#F8FAFC] cursor-pointer"
+                      >
+                        <QrCode className="h-3.5 w-3.5 text-[#10B981]" />
+                        <span>QR Kod & Randevu Linki</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsShopMenuOpen(false);
+                          setOtherSubTab("hub");
+                          setBottomTab("other");
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-[#334155] hover:bg-[#F8FAFC] cursor-pointer"
+                      >
+                        <Settings className="h-3.5 w-3.5 text-[#64748B]" />
+                        <span>Salon Ayarları & Ciro</span>
+                      </button>
+
+                      <Link
+                        href={`/?shop=${currentShop.slug}&preview=1`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => setIsShopMenuOpen(false)}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-[#334155] hover:bg-[#F8FAFC]"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5 text-[#64748B]" />
+                        <span>Müşteri Vitrinini Aç</span>
+                      </Link>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsShopMenuOpen(false);
+                          toggleTheme();
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-[#334155] hover:bg-[#F8FAFC] cursor-pointer"
+                      >
+                        {theme === "dark" ? (
+                          <Sun className="h-3.5 w-3.5 text-amber-500" />
+                        ) : (
+                          <Moon className="h-3.5 w-3.5 text-[#64748B]" />
+                        )}
+                        <span>
+                          {theme === "dark"
+                            ? "Aydınlık Moda Geç"
+                            : "Koyu Moda Geç"}
+                        </span>
+                      </button>
+
+                      <div className="my-1 border-t border-[#F1F5F9]" />
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsShopMenuOpen(false);
+                          const targetShopSlug = currentShop?.slug;
+                          lockAdminSession(targetShopSlug);
+                          if (typeof window !== "undefined") {
+                            window.location.href = targetShopSlug
+                              ? `/s/${encodeURIComponent(targetShopSlug)}`
+                              : "/admin";
+                          }
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50 cursor-pointer"
+                      >
+                        <LogOut className="h-3.5 w-3.5" />
+                        <span>Güvenli Çıkış Yap</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
-
-          {/* 2. Header'ın İçine Gömülü "Canlı Kasa ve Doluluk" Kartı (3'lü Grid) */}
-          <div className="grid grid-cols-3 gap-2 mt-3.5 pt-3 border-t border-stone-200 dark:border-white/10">
-            {/* 1. Kutu: Bugün Ciro */}
-            <div className="rounded-2xl border border-stone-200 dark:border-amber-500/20 bg-stone-50 dark:bg-zinc-800/60 p-2 sm:p-2.5 shadow-sm">
-              <div className="text-[10px] sm:text-[11px] font-bold text-amber-800 dark:text-amber-300 flex items-center gap-1 truncate">
-                <span>💰</span>
-                <span>Bugün Ciro</span>
-              </div>
-              <div className="mt-0.5 font-mono font-black text-amber-600 dark:text-amber-400 text-sm sm:text-lg tracking-tight truncate">
-                {todaySummaryMetrics.revenue.toLocaleString("tr-TR")} ₺
-              </div>
-            </div>
-
-            {/* 2. Kutu: Tıraş / Doluluk */}
-            <div className="rounded-2xl border border-stone-200 dark:border-emerald-500/20 bg-stone-50 dark:bg-zinc-800/60 p-2 sm:p-2.5 shadow-sm">
-              <div className="text-[10px] sm:text-[11px] font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1 truncate">
-                <span>✂️</span>
-                <span>Doluluk</span>
-              </div>
-              <div className="mt-0.5 font-mono font-black text-emerald-600 dark:text-emerald-400 text-sm sm:text-lg tracking-tight truncate">
-                {todaySummaryMetrics.appointmentCount}{" "}
-                <span className="text-[11px] sm:text-xs font-semibold text-emerald-700 dark:text-emerald-200">Randevu</span>
-              </div>
-            </div>
-
-            {/* 3. Kutu: Hızlı Mola Butonu */}
-            <button
-              type="button"
-              onClick={() => {
-                const defaultBarber = realBarbers[0]?.id || "";
-                const nowTr = getTurkeyNow();
-                const curH = nowTr.getHours();
-                const curM = nowTr.getMinutes();
-                const startStr = `${String(curH).padStart(2, "0")}:${curM < 30 ? "00" : "30"}`;
-                const endH = (curH + 1) % 24;
-                const endStr = `${String(endH).padStart(2, "0")}:${curM < 30 ? "00" : "30"}`;
-                setBlockModal({
-                  isOpen: true,
-                  barberId: adminStaffFilter !== "all" ? adminStaffFilter : defaultBarber,
-                  dayId: currentTimelineDayId,
-                  startTime: startStr,
-                  endTime: endStr,
-                  reason: "Mola",
-                });
-              }}
-              className="rounded-2xl border border-stone-200 dark:border-amber-500/30 bg-stone-50 hover:bg-stone-100 dark:bg-zinc-800/60 dark:hover:bg-zinc-800 p-2 sm:p-2.5 text-left transition active:scale-95 cursor-pointer shadow-sm group"
-            >
-              <div className="text-[10px] sm:text-[11px] font-bold text-stone-700 dark:text-amber-300 flex items-center gap-1 truncate">
-                <Lock className="h-3 w-3 shrink-0 text-amber-600 dark:text-amber-400" />
-                <span>Hızlı Mola</span>
-              </div>
-              <div className="mt-0.5 text-xs sm:text-sm font-black text-slate-900 group-hover:text-amber-700 dark:text-white dark:group-hover:text-amber-200 flex items-center justify-between">
-                <span className="truncate">⛔ Mola / Saat Kapat</span>
-                <span className="text-amber-600 dark:text-amber-400 text-xs font-bold sm:inline hidden">→</span>
-              </div>
-            </button>
           </div>
         </header>
         {/* QR AFİŞ MODALI */}
@@ -3935,491 +4379,419 @@ export default function AdminDashboardPage() {
         )}
 
         {/* ===================================================================== */}
-        {/* SEKME 2: 📅 TAKVİM (30 DAKİKALIK SAAT ÇİZELGESİ)                    */}
+        {/* ANA EKRAN: 📅 RANDEVU TAKVİMİ (LIGHT MODE & PERSONEL YATAY GRİD)      */}
         {/* ===================================================================== */}
         {bottomTab === "calendar" && (
-          <div className="space-y-2">
-            {/* 1. GÜN SEÇİMİ (4'LÜ EŞİT DAĞILIM - ASLA TAŞMAZ VE KAYDIRMA GEREKTİRMEZ) */}
-            <div className="grid grid-cols-4 gap-1 sm:gap-1.5">
-              {/* [📅 Bugün] */}
+          <div className="space-y-3">
+            {/* Sayfa Başlığı + Canlı Senkron / Yenile */}
+            <div className="flex items-center justify-between gap-2 pt-0.5">
+              <h1 className="text-base sm:text-lg font-extrabold tracking-tight text-[#0F172A]">
+                RANDEVU TAKVİMİ
+              </h1>
               <button
                 type="button"
-                onClick={() => setAdminDayMode("today")}
-                className={`h-9 inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-xl border px-1 sm:px-2.5 py-1 text-xs font-black transition active:scale-95 cursor-pointer ${
-                  adminDayMode === "today"
-                    ? "border-amber-400/80 bg-gradient-to-r from-[#d4af7a] via-[#e5cbb0] to-[#c69d65] text-[#1a110b] shadow-sm"
-                    : "border-stone-300 dark:border-white/10 bg-white dark:bg-[#141416] text-stone-700 dark:text-stone-300 hover:border-amber-400/50"
-                }`}
-              >
-                <span>📅 Bugün</span>
-                <span className="hidden md:inline font-semibold text-[11px] opacity-80">
-                  ({todayDay.chipLabel.replace("Bugün (", "").replace(")", "")})
-                </span>
-                <span
-                  className={`inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-black ${
-                    adminDayMode === "today"
-                      ? "bg-[#1a110b] text-[#f3e8dc]"
-                      : "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
-                  }`}
-                >
-                  {todayPendingCount}
-                </span>
-              </button>
-
-              {/* [Yarın] */}
-              <button
-                type="button"
-                onClick={() => setAdminDayMode("tomorrow")}
-                className={`h-9 inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-xl border px-1 sm:px-2.5 py-1 text-xs font-black transition active:scale-95 cursor-pointer ${
-                  adminDayMode === "tomorrow"
-                    ? "border-amber-400/80 bg-gradient-to-r from-[#d4af7a] via-[#e5cbb0] to-[#c69d65] text-[#1a110b] shadow-sm"
-                    : "border-stone-300 dark:border-white/10 bg-white dark:bg-[#141416] text-stone-700 dark:text-stone-300 hover:border-amber-400/50"
-                }`}
-              >
-                <span>Yarın</span>
-                <span className="hidden md:inline font-semibold text-[11px] opacity-80">
-                  ({tomorrowDay.chipLabel.replace("Yarın (", "").replace(")", "")})
-                </span>
-                <span
-                  className={`inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-black ${
-                    adminDayMode === "tomorrow"
-                      ? "bg-[#1a110b] text-[#f3e8dc]"
-                      : "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
-                  }`}
-                >
-                  {tomorrowPendingCount}
-                </span>
-              </button>
-
-              {/* [📆 Gün Seç] */}
-              <button
-                type="button"
-                onClick={() => setAdminDayMode("calendar")}
-                className={`h-9 inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-xl border px-1 sm:px-2.5 py-1 text-xs font-black transition active:scale-95 cursor-pointer ${
-                  adminDayMode === "calendar"
-                    ? "border-amber-400/80 bg-gradient-to-r from-[#d4af7a] via-[#e5cbb0] to-[#c69d65] text-[#1a110b] shadow-sm"
-                    : "border-stone-300 dark:border-white/10 bg-white dark:bg-[#141416] text-stone-700 dark:text-stone-300 hover:border-amber-400/50"
-                }`}
-              >
-                <span>📆 <span className="hidden sm:inline">Gün </span>Seç</span>
-                <span
-                  className={`inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-black ${
-                    adminDayMode === "calendar"
-                      ? "bg-[#1a110b] text-[#f3e8dc]"
-                      : "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
-                  }`}
-                >
-                  {otherDaysPendingCount}
-                </span>
-              </button>
-
-              {/* [🔴 Şu Ana Git] */}
-              <button
-                type="button"
-                onClick={() => {
-                  setAdminDayMode("today");
-                  setShowPastTimelineSlots(false);
-                  setTimeout(() => {
-                    currentSlotRowRef.current?.scrollIntoView({
-                      behavior: "smooth",
-                      block: "center",
-                    });
-                  }, 60);
+                disabled={isManualRefreshing}
+                onClick={async () => {
+                  if (isManualRefreshing) return;
+                  setIsManualRefreshing(true);
+                  try {
+                    const res = await refreshFromCloud({ force: true });
+                    setLastSyncedTimeLabel(formatTrClockLabel());
+                    if (res.ok) {
+                      triggerToast(
+                        res.updated ? "Takvim Güncellendi" : "Takvim Güncel",
+                        `Son kontrol: ${formatTrClockLabel()}`,
+                        "success"
+                      );
+                    }
+                  } finally {
+                    setIsManualRefreshing(false);
+                  }
                 }}
-                className="h-9 inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-xl border border-emerald-400/70 bg-emerald-500/15 hover:bg-emerald-500/25 px-1 sm:px-2.5 py-1 text-xs font-black text-emerald-700 dark:text-emerald-300 transition active:scale-95 cursor-pointer shadow-sm"
-                title="Bugünün şu anki aktif saatine odaklan"
+                className="admin-light-keep inline-flex items-center gap-1.5 rounded-full border border-[#E2E8F0] bg-white px-2.5 py-1 text-[11px] font-bold text-[#475569] hover:bg-[#F8FAFC] transition active:scale-95 cursor-pointer disabled:opacity-60"
+                title="Takvimi Yenile"
               >
-                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-ping shrink-0" />
-                <span>Şu An ({nowTimeLabel})</span>
+                <span
+                  style={{ backgroundColor: "#10B981" }}
+                  className="inline-block h-1.5 w-1.5 rounded-full"
+                />
+                <span>
+                  {lastSyncedTimeLabel ? `Canlı ${lastSyncedTimeLabel}` : "Canlı"}
+                </span>
+                <RefreshCw
+                  className={`h-3 w-3 text-[#64748B] ${
+                    isManualRefreshing ? "animate-spin text-[#10B981]" : ""
+                  }`}
+                />
               </button>
             </div>
 
-            {/* İleri Tarih Seçim Şeridi (Sadece "Gün Seç" modunda kompakt ince satır) */}
-            {adminDayMode === "calendar" && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-200 dark:border-white/10 bg-stone-100/80 dark:bg-[#101012] px-3 py-2 text-xs">
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                  {liveDays.slice(2).map((d) => {
-                    const isChosen = selectedCalendarDayId === d.id;
-                    const count = getPendingCountForDay(d.id);
-                    return (
-                      <button
-                        key={d.id}
-                        type="button"
-                        onClick={() => setSelectedCalendarDayId(d.id)}
-                        className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-black transition cursor-pointer ${
-                          isChosen
-                            ? "border-emerald-400 bg-emerald-500 text-[#06150f]"
-                            : "border-stone-300 dark:border-white/15 bg-white dark:bg-[#141416] text-stone-700 dark:text-stone-300 hover:border-emerald-400"
-                        }`}
-                      >
-                        <span>{d.chipLabel}</span>
-                        <span className="text-[10px] opacity-80">({count})</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] font-bold text-stone-500 dark:text-stone-400">Takvim:</span>
-                  <input
-                    type="date"
-                    min={todayDay.isoDate}
-                    value={selectedCalendarDayId}
-                    onChange={(e) => {
-                      if (e.target.value) {
-                        setSelectedCalendarDayId(e.target.value);
-                      }
-                    }}
-                    className="rounded-lg border border-stone-300 dark:border-white/15 bg-white dark:bg-[#181411] px-2.5 py-1 text-xs font-black text-stone-800 dark:text-[#fdf8f5] outline-none"
-                  />
-                </div>
-              </div>
-            )}
-
-            {/* 2. KOLTUK / PERSONEL FİLTRE ŞERİDİ (AYRI SATIR - ANINDA ERİŞİLEBİLİR VE GÖRÜNÜR) */}
-            {realBarbers.length > 1 && (
-              <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-stone-200 dark:border-white/10 bg-stone-100/70 dark:bg-[#141416]/70 p-1.5">
-                <div className="flex items-center gap-1 px-1.5 py-1 text-[11px] font-black uppercase tracking-wider text-amber-800 dark:text-[#dfc39e] shrink-0">
-                  <Armchair className="h-3.5 w-3.5 text-amber-600 dark:text-[#dfc39e]" />
-                  <span>Koltuk:</span>
-                </div>
-
-                {/* Koltuk: Tümü */}
-                <button
-                  type="button"
-                  onClick={() => setAdminStaffFilter("all")}
-                  className={`h-8 shrink-0 inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-black transition cursor-pointer active:scale-95 ${
-                    adminStaffFilter === "all"
-                      ? "border-amber-600 dark:border-[#dfc39e] bg-amber-500/20 dark:bg-[#dfc39e] text-amber-950 dark:text-[#1a110b] shadow-sm"
-                      : "border-stone-300 dark:border-white/10 bg-white dark:bg-[#141416] text-stone-700 dark:text-stone-300 hover:border-stone-400"
-                  }`}
-                >
-                  <User className="h-3 w-3" />
-                  <span>Tümü</span>
-                  <span className="text-[10px] opacity-80">({dayFilteredActiveAppointments.length})</span>
-                </button>
-
-                {realBarbers.map((b) => {
-                  const staffCount = dayFilteredActiveAppointments.filter(
-                    (a) =>
-                      !a.isBlockedSlot &&
-                      (a.barberId === b.id ||
-                        (a.barberName &&
-                          a.barberName.toLowerCase().includes(b.name.toLowerCase())))
-                  ).length;
-                  const isSelected = adminStaffFilter === b.id;
-                  return (
-                    <button
-                      key={b.id}
-                      type="button"
-                      onClick={() => setAdminStaffFilter(b.id)}
-                      className={`h-8 shrink-0 inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-black transition cursor-pointer active:scale-95 ${
-                        isSelected
-                          ? "border-amber-600 dark:border-[#dfc39e] bg-amber-500/20 dark:bg-[#dfc39e] text-amber-950 dark:text-[#1a110b] shadow-sm"
-                          : "border-stone-300 dark:border-white/10 bg-white dark:bg-[#141416] text-stone-700 dark:text-stone-300 hover:border-stone-400"
-                      }`}
-                    >
-                      <span>💈 {b.name}</span>
-                      {b.chairName && b.chairName !== b.name && (
-                        <span className="text-[10px] opacity-75 font-normal hidden sm:inline">({b.chairName})</span>
-                      )}
-                      <span className="text-[10px] opacity-80">({staffCount})</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* DİKKAT: Bekleyen / Yedek / Geçmiş sekme barı BURADA YOKTUR (GİZLİDİR)! */}
-
-            {/* DOĞRUDAN SAATLİK TAKVİM ÇİZELGESİ */}
-            <div className="w-full max-w-full overflow-hidden box-border rounded-2xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#141416] p-2 sm:p-3 shadow-xl">
-              {/* Eğer tüm günler seçiliyse çizelge için hızlı gün değiştirici */}
-              {adminDayMode === "all" && (
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-2 mb-2 border-b border-stone-200 dark:border-white/10">
-                  <span className="shrink-0 text-[10px] font-bold text-stone-500 dark:text-stone-400">
-                    Çizelge Günü:
+            {/* Üst Özet Kartları: BUGÜN & BU HAFTA (Yan Yana 2 Sade Kart) */}
+            <div className="grid grid-cols-2 gap-2.5">
+              {/* BUGÜN Kartı */}
+              <div
+                style={{ backgroundColor: "#FFFFFF", borderColor: "#E2E8F0" }}
+                className="admin-light-keep rounded-2xl border p-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#64748B]">
+                    BUGÜN
                   </span>
-                  {liveDays.slice(0, 5).map((d) => (
-                    <button
-                      key={d.id}
-                      type="button"
-                      onClick={() => {
-                        if (d.id === todayDay.id) setAdminDayMode("today");
-                        else if (d.id === tomorrowDay.id) setAdminDayMode("tomorrow");
-                        else {
-                          setAdminDayMode("calendar");
-                          setSelectedCalendarDayId(d.id);
-                        }
-                      }}
-                      className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-black transition cursor-pointer ${
-                        currentTimelineDayId === d.id
-                          ? "bg-[#dfc39e] text-[#1a110b]"
-                          : "bg-stone-100 dark:bg-white/5 text-stone-700 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-white/10"
-                      }`}
-                    >
-                      {d.chipLabel}
-                    </button>
-                  ))}
+                  <span className="text-[10px] font-semibold text-[#94A3B8]">
+                    {todayDay.dateStr}
+                  </span>
                 </div>
-              )}
-
-              {/* Bugün seçiliyse: Geçmiş (Önceki) Saatleri Göster / Gizle Kompakt Barı */}
-              {isTimelineToday && hiddenPastSlots.length > 0 && (
-                <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Clock className="h-3.5 w-3.5 text-amber-500 dark:text-amber-300 shrink-0" />
-                    <span className="truncate font-bold text-stone-700 dark:text-amber-200">
-                      {showPastTimelineSlots
-                        ? `Önceki saatler açık (${hiddenPastSlots[0]} - ${hiddenPastSlots[hiddenPastSlots.length - 1]})`
-                        : `🕒 Geçmiş Saatler Gizlendi (${hiddenPastSlots.length})`}
-                    </span>
+                <div className="mt-2 flex items-center gap-3 sm:gap-4">
+                  <div>
+                    <div
+                      style={{ color: "#16A34A" }}
+                      className="text-lg sm:text-xl font-black leading-none"
+                    >
+                      {calendarSummaryCounts.todayApproved}
+                    </div>
+                    <div className="mt-1 text-[10px] sm:text-[11px] font-bold text-[#16A34A]">
+                      Onaylanan
+                    </div>
                   </div>
+                  <div className="h-7 w-px bg-[#E2E8F0]" />
+                  <div>
+                    <div
+                      style={{ color: "#EA580C" }}
+                      className="text-lg sm:text-xl font-black leading-none"
+                    >
+                      {calendarSummaryCounts.todayPending}
+                    </div>
+                    <div
+                      style={{ color: "#EA580C" }}
+                      className="mt-1 text-[10px] sm:text-[11px] font-bold"
+                    >
+                      Bekleyen
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* BU HAFTA Kartı */}
+              <div
+                style={{ backgroundColor: "#FFFFFF", borderColor: "#E2E8F0" }}
+                className="admin-light-keep rounded-2xl border p-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#64748B]">
+                    BU HAFTA
+                  </span>
+                  <span className="text-[10px] font-bold text-[#475569]">
+                    Toplam {calendarSummaryCounts.weekTotal}
+                  </span>
+                </div>
+                <div className="mt-2 flex items-center gap-3 sm:gap-4">
+                  <div>
+                    <div
+                      style={{ color: "#16A34A" }}
+                      className="text-lg sm:text-xl font-black leading-none"
+                    >
+                      {calendarSummaryCounts.weekApproved}
+                    </div>
+                    <div className="mt-1 text-[10px] sm:text-[11px] font-bold text-[#16A34A]">
+                      Onaylanan
+                    </div>
+                  </div>
+                  <div className="h-7 w-px bg-[#E2E8F0]" />
+                  <div>
+                    <div
+                      style={{ color: "#EA580C" }}
+                      className="text-lg sm:text-xl font-black leading-none"
+                    >
+                      {calendarSummaryCounts.weekPending}
+                    </div>
+                    <div
+                      style={{ color: "#EA580C" }}
+                      className="mt-1 text-[10px] sm:text-[11px] font-bold"
+                    >
+                      Bekleyen
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Tam Genişlikte, Temiz Çerçeveli 2 Hızlı Aksiyon Butonu */}
+            <div className="flex flex-col sm:grid sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => openQuickCreateModal({ mode: "registered" })}
+                style={{
+                  backgroundColor: "#FFFFFF",
+                  borderColor: "#E2E8F0",
+                  color: "#0F172A",
+                }}
+                className="admin-light-keep flex h-11 w-full items-center justify-center gap-2 rounded-xl border px-4 text-xs sm:text-[13px] font-extrabold shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition hover:border-[#10B981] hover:bg-[#F8FAFC] active:scale-[0.99] cursor-pointer"
+              >
+                <UserCheck className="h-4 w-4 shrink-0 text-[#10B981]" />
+                <span>Kayıtlı Müşteri Randevusu Oluştur</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openQuickCreateModal({ mode: "new" })}
+                style={{
+                  backgroundColor: "#FFFFFF",
+                  borderColor: "#10B981",
+                  color: "#059669",
+                }}
+                className="admin-light-keep flex h-11 w-full items-center justify-center gap-2 rounded-xl border px-4 text-xs sm:text-[13px] font-extrabold shadow-[0_1px_2px_rgba(16,185,129,0.08)] transition hover:bg-[#ECFDF5] active:scale-[0.99] cursor-pointer"
+              >
+                <UserPlus className="h-4 w-4 shrink-0 text-[#10B981]" />
+                <span>Yeni Müşteri Randevusu Oluştur</span>
+              </button>
+            </div>
+
+            {/* Sade Filtre ve Tarih Çubuğu */}
+            <div
+              style={{ backgroundColor: "#FFFFFF", borderColor: "#E2E8F0" }}
+              className="admin-light-keep rounded-2xl border p-3 space-y-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+            >
+              {/* Filtre Satırı: Personel + Müşteri Arama + Görünüm Türü */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {/* 1. Personel Filtresi */}
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wide text-[#64748B] mb-1">
+                    Personel
+                  </label>
+                  <select
+                    value={adminStaffFilter}
+                    onChange={(e) => setAdminStaffFilter(e.target.value)}
+                    className="h-9 w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 text-xs font-bold text-[#0F172A] outline-none"
+                  >
+                    <option value="all">Tüm Personel</option>
+                    {realBarbers.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name.replace(/\s*\(.*?\)/, "")}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* 2. Görünüm Türü */}
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wide text-[#64748B] mb-1">
+                    Görünüm Türü
+                  </label>
+                  <select
+                    value={calendarViewType}
+                    onChange={(e) =>
+                      setCalendarViewType(
+                        e.target.value === "list" ? "list" : "horizontal"
+                      )
+                    }
+                    className="h-9 w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 text-xs font-bold text-[#0F172A] outline-none"
+                  >
+                    <option value="horizontal">Personel Yatay</option>
+                    <option value="list">Liste Görünümü</option>
+                  </select>
+                </div>
+
+                {/* 3. Müşteri Filtresi */}
+                <div className="col-span-2 sm:col-span-1">
+                  <label className="block text-[10px] font-bold uppercase tracking-wide text-[#64748B] mb-1">
+                    Müşteri Filtresi
+                  </label>
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#94A3B8]" />
+                    <input
+                      type="text"
+                      value={calendarCustomerQuery}
+                      onChange={(e) => setCalendarCustomerQuery(e.target.value)}
+                      placeholder="Müşteri adı veya telefon..."
+                      className="h-9 w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] pl-8 pr-7 text-xs font-semibold text-[#0F172A] outline-none"
+                    />
+                    {calendarCustomerQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setCalendarCustomerQuery("")}
+                        aria-label="Aramayı Temizle"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-[#94A3B8] hover:text-[#334155] cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Tarih Seçici Satırı: < | 19 Aralık 2026 Cumartesi | > | Bugün */}
+              <div className="flex items-center justify-between gap-1.5 border-t border-[#F1F5F9] pt-2.5">
+                <div className="flex flex-1 items-center justify-between gap-1 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-1.5 py-1">
                   <button
                     type="button"
-                    onClick={() => setShowPastTimelineSlots((prev) => !prev)}
-                    className="shrink-0 rounded-lg border border-amber-400/60 bg-amber-500/20 hover:bg-amber-500/30 px-2.5 py-1 text-[11px] font-black text-amber-900 dark:text-amber-200 transition active:scale-95 cursor-pointer"
+                    onClick={() => stepCalendarDate(-1)}
+                    aria-label="Önceki Gün"
+                    className="admin-light-keep flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white border border-[#E2E8F0] text-[#334155] hover:bg-slate-100 active:scale-95 transition cursor-pointer"
                   >
-                    {showPastTimelineSlots ? "🔼 Öncesini Gizle" : "🕘 Göster"}
+                    <ChevronLeft className="h-4 w-4 stroke-[2.4]" />
+                  </button>
+
+                  {/* Ortada Tarih (Tıklayınca yerel takvim açar) */}
+                  <div className="relative flex-1 text-center px-1 cursor-pointer">
+                    <span className="block truncate text-xs sm:text-[13px] font-extrabold text-[#0F172A]">
+                      {formatFullTurkishCalendarDate(currentTimelineDayId)}
+                    </span>
+                    <input
+                      type="date"
+                      aria-label="Tarih Seçin"
+                      value={toStrictIsoDate(currentTimelineDayId)}
+                      onClick={(e) => {
+                        try {
+                          e.currentTarget.showPicker?.();
+                        } catch {
+                          // fallback native date input
+                        }
+                      }}
+                      onChange={(e) => {
+                        if (e.target.value) {
+                          selectCalendarIsoDate(e.target.value);
+                        }
+                      }}
+                      className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => stepCalendarDate(1)}
+                    aria-label="Sonraki Gün"
+                    className="admin-light-keep flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white border border-[#E2E8F0] text-[#334155] hover:bg-slate-100 active:scale-95 transition cursor-pointer"
+                  >
+                    <ChevronRight className="h-4 w-4 stroke-[2.4]" />
                   </button>
                 </div>
-              )}
 
-              {/* Çizelge Satırları - Her saat alt alta dizilen, asla kaymayan standart satır */}
-              <div className="w-full max-w-full box-border border-stone-200 dark:border-white/10">
-                {visibleTimelineSlots.map((slotTime) => {
-                  const slotData = timelineSlotMap.get(slotTime) || {
-                    startingApts: [],
-                    ongoingApts: [],
-                    startingBlocks: [],
-                    ongoingBlocks: [],
-                    freeBarbers: realBarbers,
-                  };
-
-                  const hasStartingApts = slotData.startingApts.length > 0;
-                  const hasStartingBlocks = slotData.startingBlocks.length > 0;
-                  const hasOngoingApts = slotData.ongoingApts.length > 0;
-                  const hasOngoingBlocks = slotData.ongoingBlocks.length > 0;
-                  const hasAnyContent = hasStartingApts || hasStartingBlocks || hasOngoingApts || hasOngoingBlocks;
-
-                  const isDragTarget = dragOverSlotTime === slotTime;
-                  const slotM = timeToMinutes(slotTime);
-                  const isCurrentSlot =
-                    isTimelineToday && currentActiveSlotTime === slotTime;
-                  const isPastSlot =
-                    isTimelineToday && !isCurrentSlot && slotM + 30 <= nowMinutes;
-
-                  return (
-                    <div
-                      key={`timeline-row-${slotTime}`}
-                      ref={isCurrentSlot ? currentSlotRowRef : undefined}
-                      className={`relative flex items-stretch h-16 w-full max-w-full box-border border-b transition-all ${
-                        isCurrentSlot
-                          ? "border-amber-400 dark:border-amber-400/90 bg-gradient-to-r from-amber-500/20 via-emerald-500/15 to-amber-500/10 dark:from-amber-500/25 dark:via-emerald-500/15 dark:to-amber-500/5 ring-2 ring-amber-400/80 dark:ring-amber-400/80 rounded-xl my-1 shadow-lg shadow-amber-500/15 z-[5]"
-                          : isPastSlot
-                          ? "border-stone-200/70 dark:border-white/5 opacity-60 bg-stone-100/40 dark:bg-black/20"
-                          : "border-stone-200 dark:border-white/10"
-                      }`}
-                    >
-                      {/* Sol Sütun (w-16 shrink-0): Saat yazısı her satırda sabit h-16, şu anki saatte renkli ve parlak */}
-                      <div
-                        className={`w-16 h-16 shrink-0 flex flex-col items-center justify-center font-mono select-none ${
-                          isCurrentSlot
-                            ? "rounded-l-xl bg-gradient-to-b from-amber-400 via-amber-500 to-amber-600 text-[#1a110b] shadow-md"
-                            : "text-xs font-bold text-stone-500 dark:text-stone-400"
-                        }`}
-                      >
-                        {isCurrentSlot ? (
-                          <>
-                            <span className="flex items-center gap-1 text-[9px] font-black uppercase tracking-tighter leading-none">
-                              <span className="h-1.5 w-1.5 rounded-full bg-[#1a110b] animate-ping" />
-                              <span>ŞU AN</span>
-                            </span>
-                            <span className="text-xs sm:text-sm font-black leading-tight mt-0.5">
-                              {slotTime}
-                            </span>
-                          </>
-                        ) : (
-                          <span>{slotTime}</span>
-                        )}
-                      </div>
-
-                      {/* Sağ Sütun: Randevu kartı başladığı satırda absolute olarak yerleşir ve süresi kadar aşağı uzanır */}
-                      <div
-                        onDragOver={(e) => {
-                          e.preventDefault();
-                          e.dataTransfer.dropEffect = "move";
-                          if (dragOverSlotTime !== slotTime) {
-                            setDragOverSlotTime(slotTime);
-                          }
-                        }}
-                        onDragLeave={() => {
-                          if (dragOverSlotTime === slotTime) {
-                            setDragOverSlotTime(null);
-                          }
-                        }}
-                        onDrop={(e) => {
-                          e.preventDefault();
-                          handleDropOnSlot(slotTime);
-                        }}
-                        className={`relative flex-1 min-w-0 max-w-full h-16 ml-2 mr-1 box-border flex items-center transition-colors bg-transparent ${
-                          isDragTarget
-                            ? "bg-emerald-500/10 outline-2 outline-dashed outline-emerald-500 rounded-lg"
-                            : ""
-                        }`}
-                      >
-                        {/* 1. Kilitli / Mola Saatleri Başlangıcı (tek parça blok) */}
-                        {hasStartingBlocks &&
-                          slotData.startingBlocks.map((blk) => (
-                            <div
-                              key={blk.id}
-                              style={getTimelineBlockStyle(blk.id, slotTime)}
-                              className="w-auto max-w-full overflow-hidden box-border rounded-lg px-2.5 py-2 flex items-start justify-between gap-2 transition-all duration-200 bg-stone-100 dark:bg-[#161618] border border-stone-300 dark:border-stone-600/50 shadow-sm"
-                            >
-                              <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
-                                <Lock className="h-4 w-4 text-stone-500 dark:text-stone-400 shrink-0" />
-                                <div className="min-w-0 flex-1 overflow-hidden">
-                                  <span className="text-xs font-black text-stone-800 dark:text-stone-200 block truncate">
-                                    ⛔ Mola / Kapalı: {blk.blockReason || "Kapalı Saat"}
-                                  </span>
-                                  <span className="text-[10px] text-stone-500 dark:text-stone-400 block truncate">
-                                    {blk.barberName} ({blk.time} - {blk.endTime})
-                                  </span>
-                                </div>
-                              </div>
-                              <button
-                                type="button"
-                                disabled={updatingId === blk.id}
-                                onClick={() => {
-                                  void runWithUpdatingLock(blk.id, async () => {
-                                    const res = await removeAppointmentOrBlock(blk.id);
-                                    if (!res.ok) {
-                                      triggerToast(
-                                        "Saat Kilidi Açılamadı! ⚠️",
-                                        res.error || "Veritabanı işlemi başarısız oldu.",
-                                        "error"
-                                      );
-                                      return;
-                                    }
-                                    triggerToast(
-                                      "Saat Kilidi Açıldı",
-                                      `${blk.time} saati tekrar randevuya açıldı.`,
-                                      "success"
-                                    );
-                                  });
-                                }}
-                                className="inline-flex items-center gap-1 rounded-lg border border-stone-300 dark:border-stone-600 bg-white dark:bg-stone-800/80 px-2 py-1 text-[10px] font-black text-stone-700 dark:text-stone-300 hover:text-stone-950 dark:hover:text-white transition-all duration-150 active:scale-95 cursor-pointer shrink-0 disabled:opacity-50 disabled:pointer-events-none touch-manipulation"
-                              >
-                                <Unlock className="h-3 w-3" />
-                                <span>{updatingId === blk.id ? "..." : "Kilidi Aç"}</span>
-                              </button>
-                            </div>
-                          ))}
-
-                        {/* 2. Bu Saatte Başlayan Randevular */}
-                        {hasStartingApts &&
-                          slotData.startingApts.map((apt) => {
-                            const geo = getTimelineCardGeometry(apt.id, slotTime);
-                            const isBlacklistApt =
-                              Boolean(apt.requiresDeposit) ||
-                              Boolean(apt.isBlacklisted) ||
-                              (hasValidCustomerPhone(apt.customerPhone) &&
-                                Boolean(isPhoneBlacklisted(apt.customerPhone)));
-                            return (
-                              <TimelineAppointmentCard
-                                key={apt.id}
-                                apt={apt}
-                                isBlacklistApt={isBlacklistApt}
-                                offsetPx={geo.offsetPx}
-                                heightPx={geo.heightPx}
-                                slotCount={geo.slotCount}
-                                lane={geo.lane}
-                                lanes={geo.lanes}
-                                isUpdating={updatingId === apt.id}
-                                onOpen={handleTimelineOpen}
-                                onConfirm={handleTimelineConfirm}
-                                onComplete={handleTimelineComplete}
-                                onMove={handleTimelineMove}
-                                onCancel={handleTimelineCancel}
-                                onDragStartApt={handleTimelineDragStart}
-                                onDragEndApt={handleTimelineDragEnd}
-                              />
-                            );
-                          })}
-
-                        {/* 4. Tamamen Boş Saat */}
-                        {!hasAnyContent && (
-                          <div className="flex items-center justify-between gap-2 w-full max-w-full min-w-0 overflow-hidden box-border h-full transition-opacity opacity-90 hover:opacity-100 bg-transparent">
-                            <span
-                              className={`truncate min-w-0 text-[11px] ${
-                                isCurrentSlot
-                                  ? "font-black text-amber-800 dark:text-amber-300"
-                                  : "font-medium text-stone-500 dark:text-stone-400"
-                              }`}
-                            >
-                              {isDragTarget
-                                ? "📍 Buraya Bırakın!"
-                                : isCurrentSlot
-                                ? `🟢 ŞU ANKİ SAAT (${nowTimeLabel}) • ${
-                                    adminStaffFilter === "all" && slotData.freeBarbers.length > 0
-                                      ? `Boş (${slotData.freeBarbers.length} Koltuk)`
-                                      : "Boş"
-                                  }`
-                                : adminStaffFilter === "all" && slotData.freeBarbers.length > 0
-                                ? `• Boş (${slotData.freeBarbers.length} Koltuk)`
-                                : "• Boş"}
-                            </span>
-
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setQuickDayId(currentTimelineDayId);
-                                  setQuickTime(slotTime);
-                                  if (adminStaffFilter !== "all") {
-                                    setQuickBarberId(adminStaffFilter);
-                                  } else if (slotData.freeBarbers[0]?.id) {
-                                    setQuickBarberId(slotData.freeBarbers[0].id);
-                                  }
-                                  setBottomTab("quick_add");
-                                }}
-                                className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-[10px] font-black text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 transition active:scale-95 cursor-pointer shadow-sm"
-                                title="Bu saate müşteri randevusu ekle"
-                              >
-                                <Plus className="h-2.5 w-2.5" />
-                                <span>Randevu Ekle</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const defaultBarber =
-                                    adminStaffFilter !== "all"
-                                      ? adminStaffFilter
-                                      : slotData.freeBarbers[0]?.id || realBarbers[0]?.id || "";
-                                  setBlockModal({
-                                    isOpen: true,
-                                    barberId: defaultBarber,
-                                    dayId: currentTimelineDayId,
-                                    startTime: slotTime,
-                                    endTime: minutesToTime(timeToMinutes(slotTime) + 30),
-                                    reason: "Yemek Molası",
-                                  });
-                                }}
-                                className="inline-flex items-center gap-1 rounded-lg border border-stone-300 dark:border-white/10 bg-stone-100 dark:bg-white/5 px-2 py-1 text-[10px] font-bold text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white transition active:scale-95 cursor-pointer"
-                                title="Saati kapat veya mola ver"
-                              >
-                                <Lock className="h-2.5 w-2.5" />
-                                <span>Mola</span>
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
+                {/* En Sağda Yeşil "Bugün" Butonu */}
+                <button
+                  type="button"
+                  onClick={() => selectCalendarIsoDate(todayDay.id)}
+                  style={{
+                    backgroundColor: isTimelineToday ? "#059669" : "#10B981",
+                    color: "#FFFFFF",
+                  }}
+                  className="admin-light-keep h-10 shrink-0 rounded-xl px-3.5 text-xs font-extrabold shadow-sm transition hover:opacity-95 active:scale-95 cursor-pointer"
+                >
+                  Bugün
+                </button>
               </div>
             </div>
+
+            {/* Ana Takvim İçeriği: Personel Yatay Grid VEYA Sade Liste Görünümü */}
+            {calendarViewType === "horizontal" ? (
+              <AdminHorizontalCalendar
+                allBarbers={realBarbers.length > 0 ? realBarbers : barbers}
+                visibleBarbers={visibleCalendarBarbers}
+                shopSettings={shopSettings}
+                dayAppointments={selectedDayCalendarAppointments}
+                customerSearchQuery={calendarCustomerQuery}
+                isSelectedDateToday={isTimelineToday}
+                nowMinutes={nowMinutes}
+                onSelectAppointment={(apt) => setSelectedDetailApt(apt)}
+                onSelectEmptySlot={(clickedBarberId, clickedTime) =>
+                  openQuickCreateModal({
+                    mode: "new",
+                    dateIso: toStrictIsoDate(currentTimelineDayId),
+                    time: clickedTime,
+                    barberId: clickedBarberId,
+                    allowBlockTab: true,
+                  })
+                }
+              />
+            ) : (
+              <div className="space-y-2">
+                {filteredCalendarListAppointments.length === 0 ? (
+                  <div
+                    style={{
+                      backgroundColor: "#FFFFFF",
+                      borderColor: "#E2E8F0",
+                    }}
+                    className="admin-light-keep rounded-2xl border p-8 text-center"
+                  >
+                    <CalendarIcon className="mx-auto h-8 w-8 text-[#94A3B8]" />
+                    <p className="mt-2 text-sm font-extrabold text-[#0F172A]">
+                      Bu tarihte kayıtlı randevu bulunmuyor
+                    </p>
+                    <p className="mt-0.5 text-xs text-[#64748B]">
+                      Yukarıdaki butonlardan hızlıca yeni randevu ekleyebilirsiniz.
+                    </p>
+                  </div>
+                ) : (
+                  filteredCalendarListAppointments.map((apt) => {
+                    const bIdx = Math.max(
+                      0,
+                      realBarbers.findIndex((b) => b.id === apt.barberId)
+                    );
+                    const palette =
+                      BARBER_PASTEL_THEMES[bIdx % BARBER_PASTEL_THEMES.length];
+                    const srvLabel = apt.isBlockedSlot
+                      ? apt.blockReason || "Kapalı / Mola"
+                      : apt.services.map((s) => s.name).join(" + ");
+                    return (
+                      <button
+                        key={apt.id}
+                        type="button"
+                        onClick={() => setSelectedDetailApt(apt)}
+                        style={{
+                          backgroundColor: "#FFFFFF",
+                          borderColor: "#E2E8F0",
+                        }}
+                        className="admin-light-keep flex w-full items-center justify-between gap-3 rounded-2xl border p-3 text-left shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:border-[#CBD5E1] transition cursor-pointer"
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <div
+                            style={{
+                              backgroundColor: apt.isBlockedSlot
+                                ? "#F1F5F9"
+                                : palette.blockBg,
+                              borderColor: apt.isBlockedSlot
+                                ? "#CBD5E1"
+                                : palette.blockBorder,
+                              color: apt.isBlockedSlot
+                                ? "#475569"
+                                : palette.blockTitle,
+                            }}
+                            className="admin-light-keep shrink-0 rounded-xl border px-2.5 py-1.5 text-center font-mono text-xs font-extrabold"
+                          >
+                            {apt.time}
+                          </div>
+
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate text-xs sm:text-sm font-extrabold text-[#0F172A]">
+                                {apt.isBlockedSlot
+                                  ? "Kapalı / Mola"
+                                  : apt.customerName}
+                              </span>
+                              {apt.status === "pending" && !apt.isBlockedSlot && (
+                                <span
+                                  style={{
+                                    backgroundColor: "#FEF3C7",
+                                    color: "#B45309",
+                                  }}
+                                  className="admin-light-keep shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold"
+                                >
+                                  Bekleyen
+                                </span>
+                              )}
+                            </div>
+                            <div className="mt-0.5 truncate text-[11px] font-medium text-[#64748B]">
+                              {srvLabel} • {apt.barberName?.replace(/\s*\(.*?\)/, "")}
+                            </div>
+                          </div>
+                        </div>
+
+                        <ChevronRight className="h-4 w-4 shrink-0 text-[#94A3B8]" />
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            )}
           </div>
         )}
 
@@ -7144,82 +7516,77 @@ export default function AdminDashboardPage() {
         <PwaInstallBanner mode="admin" />
 
         {/* ===================================================================== */}
-        {/* SABİT ALT NAVİGASYON BARI (BOTTOM NAVIGATION BAR — 4 SEKME)          */}
+        {/* SABİT ALT NAVİGASYON BARI (CLEAN LIGHT MODE — 4 SEKME)               */}
         {/* ===================================================================== */}
         <nav
           aria-label="Berber Alt Menü"
-          className="fixed inset-x-0 bottom-0 z-50 border-t border-stone-200 dark:border-[#dfc39e]/35 bg-white/95 dark:bg-[#0e0b09]/95 px-2 py-2 backdrop-blur-xl shadow-lg"
+          className="admin-light-keep fixed inset-x-0 bottom-0 z-40 border-t border-[#E2E8F0] bg-white/95 px-2 py-1.5 backdrop-blur-md shadow-[0_-4px_16px_rgba(15,23,42,0.04)]"
         >
           <div className="mx-auto grid max-w-xl grid-cols-4 gap-1.5">
-            {/* 1. 📋 Randevular */}
-            <button
-              type="button"
-              onClick={() => setBottomTab("appointments")}
-              className={`flex flex-col items-center justify-center gap-1 rounded-2xl px-1.5 py-2 text-xs font-black transition cursor-pointer ${
-                bottomTab === "appointments"
-                  ? "bg-gradient-to-r from-[#d4af7a] via-[#e5cbb0] to-[#c69d65] text-[#1a110b] shadow-lg shadow-[#dfc39e]/25"
-                  : "text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-[#fdf8f5]"
-              }`}
-            >
-              <span className="text-base leading-none">📋</span>
-              <span className="truncate text-[11px] sm:text-xs">Randevular</span>
-            </button>
-
-            {/* 2. 📅 Takvim */}
+            {/* 1. 📅 Takvim (Personel Yatay) */}
             <button
               type="button"
               onClick={() => {
                 if (adminDayMode === "all") {
                   setAdminDayMode("today");
                 }
-                setShowPastTimelineSlots(false);
+                setCalendarViewType("horizontal");
                 setBottomTab("calendar");
               }}
-              className={`flex flex-col items-center justify-center gap-1 rounded-2xl px-1.5 py-2 text-xs font-black transition cursor-pointer ${
-                bottomTab === "calendar"
-                  ? "bg-gradient-to-r from-[#d4af7a] via-[#e5cbb0] to-[#c69d65] text-[#1a110b] shadow-lg shadow-[#dfc39e]/25"
-                  : "text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-[#fdf8f5]"
-              }`}
+              style={
+                bottomTab === "calendar" && calendarViewType === "horizontal"
+                  ? { backgroundColor: "#ECFDF5", color: "#059669" }
+                  : { backgroundColor: "transparent", color: "#64748B" }
+              }
+              className="admin-light-keep flex flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-1.5 text-xs font-extrabold transition cursor-pointer"
             >
-              <span className="text-base leading-none">📅</span>
-              <span className="truncate text-[11px] sm:text-xs">Takvim</span>
+              <CalendarIcon className="h-4 w-4" />
+              <span className="truncate text-[11px]">Takvim</span>
             </button>
 
-            {/* 3. ➕ Ekle */}
+            {/* 2. 📋 Liste */}
             <button
               type="button"
-              onClick={() => {
-                if (!strictQuickDayId || strictQuickDayId < todayIsoStr) {
-                  setQuickDayId(todayIsoStr);
-                  setQuickTime("");
-                }
-                setBottomTab("quick_add");
-              }}
-              className={`flex flex-col items-center justify-center gap-1 rounded-2xl px-1.5 py-2 text-xs font-black transition cursor-pointer ${
-                bottomTab === "quick_add"
-                  ? "bg-gradient-to-r from-emerald-500 to-teal-400 text-[#06150f] shadow-lg shadow-emerald-500/25"
-                  : "text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-[#fdf8f5]"
-              }`}
+              onClick={() => setBottomTab("appointments")}
+              style={
+                bottomTab === "appointments" ||
+                (bottomTab === "calendar" && calendarViewType === "list")
+                  ? { backgroundColor: "#ECFDF5", color: "#059669" }
+                  : { backgroundColor: "transparent", color: "#64748B" }
+              }
+              className="admin-light-keep flex flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-1.5 text-xs font-extrabold transition cursor-pointer"
             >
-              <span className="text-base leading-none">➕</span>
-              <span className="truncate text-[11px] sm:text-xs">Ekle</span>
+              <CalendarDays className="h-4 w-4" />
+              <span className="truncate text-[11px]">Randevular</span>
             </button>
 
-            {/* 4. ⚙️ Diğer */}
+            {/* 3. ➕ Hızlı Ekle */}
+            <button
+              type="button"
+              onClick={() => openQuickCreateModal({ mode: "new", allowBlockTab: true })}
+              style={{ backgroundColor: "transparent", color: "#16A34A" }}
+              className="admin-light-keep flex flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-1.5 text-xs font-extrabold transition hover:bg-[#ECFDF5] cursor-pointer"
+            >
+              <Plus className="h-4 w-4 stroke-[2.6]" />
+              <span className="truncate text-[11px]">Hızlı Ekle</span>
+            </button>
+
+            {/* 4. ⚙️ Ayarlar / Diğer */}
             <button
               type="button"
               onClick={() => {
                 setOtherSubTab("hub");
                 setBottomTab("other");
               }}
-              className={`flex flex-col items-center justify-center gap-1 rounded-2xl px-1.5 py-2 text-xs font-black transition cursor-pointer ${
+              style={
                 bottomTab === "other"
-                  ? "bg-gradient-to-r from-[#d4af7a] via-[#e5cbb0] to-[#c69d65] text-[#1a110b] shadow-lg shadow-[#dfc39e]/25"
-                  : "text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-[#fdf8f5]"
-              }`}
+                  ? { backgroundColor: "#ECFDF5", color: "#059669" }
+                  : { backgroundColor: "transparent", color: "#64748B" }
+              }
+              className="admin-light-keep flex flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-1.5 text-xs font-extrabold transition cursor-pointer"
             >
-              <span className="text-base leading-none">⚙️</span>
-              <span className="truncate text-[11px] sm:text-xs">Diğer</span>
+              <Settings className="h-4 w-4" />
+              <span className="truncate text-[11px]">Ayarlar</span>
             </button>
           </div>
         </nav>
@@ -8033,6 +8400,42 @@ export default function AdminDashboardPage() {
                 {/* ============================================================== */}
                 {/* RAHAT BASILAN TAM BOY BÜYÜK HIZLI İŞLEM BUTONLARI              */}
                 {/* ============================================================== */}
+                {activeDetailApt.isBlockedSlot ? (
+                  <div className="mt-4 space-y-2.5">
+                    <button
+                      type="button"
+                      disabled={updatingId === activeDetailApt.id}
+                      onClick={() => {
+                        const blk = activeDetailApt;
+                        void runWithUpdatingLock(blk.id, async () => {
+                          const res = await removeAppointmentOrBlock(blk.id);
+                          if (!res.ok) {
+                            triggerToast(
+                              "Saat Kilidi Açılamadı! ⚠️",
+                              res.error || "Veritabanı işlemi başarısız oldu.",
+                              "error"
+                            );
+                            return;
+                          }
+                          triggerToast(
+                            "Saat Kilidi Açıldı ✅",
+                            `${blk.time} saati tekrar randevuya açıldı.`,
+                            "success"
+                          );
+                          setSelectedDetailApt(null);
+                        });
+                      }}
+                      className="w-full flex items-center justify-center gap-2 rounded-2xl bg-emerald-600 hover:bg-emerald-700 py-3.5 px-4 text-sm font-black text-white shadow-sm transition active:scale-[0.98] cursor-pointer disabled:opacity-50"
+                    >
+                      <Unlock className="h-4 w-4 stroke-[2.5]" />
+                      <span>
+                        {updatingId === activeDetailApt.id
+                          ? "Açılıyor..."
+                          : "Kilidi Aç (Saati Randevuya Aç)"}
+                      </span>
+                    </button>
+                  </div>
+                ) : (
                 <div className="mt-4 space-y-2.5">
                   {/* 1. BUTON: MÜŞTERİ GELDİ / BEKLEYENE ÇEVİR / ONAYLA */}
                   {activeDetailApt.status === "completed" ? (
@@ -8158,10 +8561,38 @@ export default function AdminDashboardPage() {
                     <span>{updatingId === activeDetailApt.id ? "Siliniyor..." : "🗑️ Randevuyu Sil / İptal Et"}</span>
                   </button>
                 </div>
+                )}
               </motion.div>
             </div>
           )}
         </AnimatePresence>
+
+        {/* ➕ KAYITLI / YENİ MÜŞTERİ / BOŞ SAAT RANDEVU OLUŞTURMA MODALI */}
+        <AdminQuickCreateModal
+          open={quickCreateModal.open}
+          initialMode={quickCreateModal.mode}
+          initialDateIso={
+            quickCreateModal.dateIso || toStrictIsoDate(currentTimelineDayId)
+          }
+          initialTime={quickCreateModal.time}
+          initialBarberId={quickCreateModal.barberId}
+          allowBlockTab={quickCreateModal.allowBlockTab}
+          todayIso={todayIsoStr}
+          nowMinutes={nowMinutes}
+          shopSlug={currentShop.slug}
+          shopName={currentShop.name}
+          shopSettings={shopSettings}
+          barbers={realBarbers.length > 0 ? realBarbers : barbers}
+          services={services}
+          appointments={appointments}
+          resolveDayMeta={resolveDayMetadata}
+          getSlotsForDay={getSlotsForDay}
+          onClose={() =>
+            setQuickCreateModal((prev) => ({ ...prev, open: false }))
+          }
+          onCreateAppointment={handleQuickCreateModalAppointment}
+          onCreateBlock={handleQuickCreateModalBlock}
+        />
 
         {/* 🔙 ÇIKMAK İÇİN TEKRAR GERİ BASIN UYARISI (2 SANİYE) */}
         <AnimatePresence>
