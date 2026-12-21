@@ -316,7 +316,7 @@ export async function ensureInstanceWebhook(
         url: webhookUrl,
         byEvents: false,
         base64: false,
-        events: ["MESSAGES_UPSERT"],
+        events: ["MESSAGES_UPSERT", "CONNECTION_UPDATE"],
       },
     },
     {
@@ -325,7 +325,7 @@ export async function ensureInstanceWebhook(
         url: webhookUrl,
         webhookByEvents: false,
         webhookBase64: false,
-        events: ["MESSAGES_UPSERT"],
+        events: ["MESSAGES_UPSERT", "CONNECTION_UPDATE"],
       },
     },
     {
@@ -333,7 +333,7 @@ export async function ensureInstanceWebhook(
       url: webhookUrl,
       webhook_by_events: false,
       webhook_base64: false,
-      events: ["MESSAGES_UPSERT"],
+      events: ["MESSAGES_UPSERT", "CONNECTION_UPDATE"],
     },
   ];
 
@@ -418,6 +418,18 @@ export async function createAndPairInstance(
   }
 
   try {
+    // OTURUM KORUMASI: Instance zaten "open" (bağlı) durumdaysa ASLA /instance/create veya /instance/connect çağırma!
+    const preStatus = await getInstanceStatus(cleanInstance);
+    if (preStatus.connected) {
+      await ensureInstanceWebhook(cleanInstance);
+      return {
+        ok: true,
+        instanceName: cleanInstance,
+        phoneNumber: cleanPhone,
+        alreadyConnected: true,
+      };
+    }
+
     // Adım 1: Instance yoksa oluştur (zaten varsa hata vermeden devam et)
     let pairingFromCreate: string | null = null;
     const createRes = await evolutionFetch(
@@ -556,6 +568,17 @@ export async function createAndGetQrCode(
   }
 
   try {
+    // OTURUM KORUMASI: Instance zaten "open" (bağlı) durumdaysa ASLA /instance/create veya /instance/connect çağırma!
+    const preStatus = await getInstanceStatus(cleanInstance);
+    if (preStatus.connected) {
+      await ensureInstanceWebhook(cleanInstance);
+      return {
+        ok: true,
+        instanceName: cleanInstance,
+        alreadyConnected: true,
+      };
+    }
+
     let qrFromCreate: string | null = null;
     let pairingFromCreate: string | null = null;
 

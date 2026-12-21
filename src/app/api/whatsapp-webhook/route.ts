@@ -4,6 +4,7 @@ import {
   buildBarberInstanceName,
   buildShopInstanceName,
   getEvolutionConfig,
+  getInstanceStatus,
   normalizeEvolutionPhone,
   sanitizeEvolutionInstanceName,
   sendEvolutionMessage,
@@ -35,12 +36,21 @@ interface ResolvedSender {
 // Eşzamanlı/çift webhook teslimatlarına karşı in-memory hız kilidi (Kalıcı sayaç ve pencere Supabase'dedir)
 const globalForAutoReply = globalThis as unknown as {
   __waAutoReplyWindowMem?: Map<string, MemoryAutoReplyWindow>;
+  __waDisconnectAlertCooldownMap?: Map<string, number>;
 };
 const memoryAutoReplyMap: Map<string, MemoryAutoReplyWindow> =
   globalForAutoReply.__waAutoReplyWindowMem ??
   (globalForAutoReply.__waAutoReplyWindowMem = new Map<
     string,
     MemoryAutoReplyWindow
+  >());
+
+const DISCONNECT_ALERT_COOLDOWN_MS = 15 * 60 * 1000; // 15 dakika (aynı instance için spam koruması)
+const disconnectAlertCooldownMap: Map<string, number> =
+  globalForAutoReply.__waDisconnectAlertCooldownMap ??
+  (globalForAutoReply.__waDisconnectAlertCooldownMap = new Map<
+    string,
+    number
   >());
 
 function logWebhookSkip(
@@ -343,6 +353,293 @@ function findMatchingShopAndBarber(
   return null;
 }
 
+function extractConnectionUpdateFields(payload: Record<string, unknown>): {
+  state: string;
+  statusReason: string;
+  isDisconnect: boolean;
+} {
+  const dataObj =
+    payload.data && typeof payload.data === "object" && !Array.isArray(payload.data)
+      ? (payload.data as Record<string, unknown>)
+      : {};
+
+  const rawState =
+    dataObj.state ??
+    dataObj.status ??
+    payload.state ??
+    payload.status ??
+    "";
+  const state = typeof rawState === "string" ? rawState.trim() : String(rawState || "").trim();
+  const stateLower = state.toLowerCase();
+
+  const rawReason =
+    dataObj.statusReason ??
+    dataObj.reason ??
+    dataObj.disconnectReason ??
+    payload.statusReason ??
+    payload.reason ??
+    "";
+  const statusReason =
+    rawReason !== null && rawReason !== undefined ? String(rawReason).trim() : "";
+  const reasonLower = statusReason.toLowerCase();
+
+  const isDisconnect =
+    stateLower === "close" ||
+    stateLower === "closed" ||
+    stateLower === "loggedout" ||
+    stateLower === "logged_out" ||
+    stateLower === "disconnected" ||
+    stateLower === "logout" ||
+    statusReason === "401" ||
+    reasonLower.includes("401") ||
+    reasonLower.includes("loggedout") ||
+    reasonLower.includes("logged_out");
+
+  return { state, statusReason, isDisconnect };
+}
+
+async function resolveWorkingAlertInstance(
+  shops: TenantShop[],
+  disconnectedInstance: string
+): Promise<string | null> {
+  const envAlertInstance = (process.env.ADMIN_ALERT_INSTANCE || "").trim();
+  if (
+    envAlertInstance &&
+    !instanceNamesMatch(envAlertInstance, disconnectedInstance)
+  ) {
+    return envAlertInstance;
+  }
+
+  // ADMIN_ALERT_INSTANCE tanımlı değilse veya kopan instance ile aynıysa çalışan başka bir aktif instance bul
+  const candidates: string[] = [];
+  const seen = new Set<string>();
+  const pushCandidate = (name?: string | null) => {
+    const clean = (name || "").trim();
+    if (!clean) return;
+    if (instanceNamesMatch(clean, disconnectedInstance)) return;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    candidates.push(clean);
+  };
+
+  for (const shop of shops) {
+    if (!shop) continue;
+    pushCandidate(shop.whatsappInstanceName);
+    pushCandidate(shop.shopSettings?.whatsappInstanceName);
+    if (Array.isArray(shop.barbers)) {
+      for (const barber of shop.barbers) {
+        if (barber && !barber.isAnyOption) {
+          pushCandidate(barber.whatsappInstance);
+        }
+      }
+    }
+  }
+
+  for (const candidate of candidates) {
+    const status = await getInstanceStatus(candidate);
+    if (status.connected) {
+      return candidate;
+    }
+  }
+
+  return null;
+}
+
+async function handleConnectionUpdateEvent(
+  payload: Record<string, unknown>,
+  requestUrl: string
+): Promise<NextResponse> {
+  const rawInstance = extractIncomingInstance(payload, requestUrl);
+  if (!rawInstance) {
+    logWebhookSkip("connection_update_missing_instance");
+    return NextResponse.json({
+      ok: true,
+      ignored: true,
+      reason: "connection_update_missing_instance",
+    });
+  }
+
+  const { state, statusReason, isDisconnect } =
+    extractConnectionUpdateFields(payload);
+
+  if (!isDisconnect) {
+    console.log("[WhatsApp Webhook] connection_update_ignored", {
+      instance: rawInstance,
+      state: state || "unknown",
+      statusReason: statusReason || null,
+    });
+    return NextResponse.json({
+      ok: true,
+      ignored: true,
+      reason: "connection_state_not_closed",
+      instance: rawInstance,
+      state,
+      statusReason,
+    });
+  }
+
+  // Dükkan & Usta bilgisini Supabase app_state üzerinden çöz
+  let shops: TenantShop[] = [];
+  if (isSupabaseConfigured && supabase) {
+    const { data: stateRow, error: stateErr } = await supabase
+      .from("app_state")
+      .select("data")
+      .eq("key", "global_state")
+      .maybeSingle();
+
+    if (stateErr) {
+      console.warn(
+        "[WhatsApp Webhook] connection_update db read warning:",
+        stateErr.message
+      );
+    } else if (
+      Array.isArray((stateRow?.data as { shops?: TenantShop[] } | null)?.shops)
+    ) {
+      shops = (stateRow?.data as { shops?: TenantShop[] }).shops as TenantShop[];
+    }
+  }
+
+  const matched = findMatchingShopAndBarber(shops, rawInstance);
+  const shopName = matched?.shop?.name || "Bilinmeyen Dükkan";
+  const lineLabel = matched?.matchedBarber
+    ? matched.matchedBarber.name
+    : "Ana Hat";
+  const reasonDisplay = statusReason
+    ? state
+      ? `${statusReason} (${state})`
+      : statusReason
+    : state || "close";
+
+  console.error("[WhatsApp Disconnect Alert] Bağlantı koptu!", {
+    shopName,
+    shopSlug: matched?.shop?.slug || null,
+    line: lineLabel,
+    barberId: matched?.matchedBarber?.id || null,
+    instance: rawInstance,
+    state: state || "close",
+    statusReason: statusReason || null,
+    timestamp: new Date().toISOString(),
+  });
+
+  // Aynı instance için 15 dakikalık bellek içi spam koruması
+  const cooldownKey = rawInstance.trim().toLowerCase();
+  const nowMs = Date.now();
+  const lastAlertMs = disconnectAlertCooldownMap.get(cooldownKey) || 0;
+  if (lastAlertMs > 0 && nowMs - lastAlertMs < DISCONNECT_ALERT_COOLDOWN_MS) {
+    const remainingSec = Math.ceil(
+      (DISCONNECT_ALERT_COOLDOWN_MS - (nowMs - lastAlertMs)) / 1000
+    );
+    console.log("[WhatsApp Disconnect Alert] cooldown_active", {
+      instance: rawInstance,
+      remainingSec,
+    });
+    return NextResponse.json({
+      ok: true,
+      event: "connection.update",
+      alertSent: false,
+      reason: "disconnect_alert_cooldown",
+      instance: rawInstance,
+      remainingSec,
+    });
+  }
+
+  const adminAlertPhone = (process.env.ADMIN_ALERT_PHONE || "").trim();
+  if (!adminAlertPhone) {
+    console.warn(
+      "[WhatsApp Disconnect Alert] ADMIN_ALERT_PHONE tanımlı değil; uyarı yalnızca sunucu loguna yazıldı.",
+      { instance: rawInstance, shopName, line: lineLabel, reason: reasonDisplay }
+    );
+    return NextResponse.json({
+      ok: true,
+      event: "connection.update",
+      alertSent: false,
+      reason: "admin_alert_phone_not_configured",
+      instance: rawInstance,
+    });
+  }
+
+  if (!getEvolutionConfig().configured) {
+    console.warn(
+      "[WhatsApp Disconnect Alert] Evolution API yapılandırılmamış; WhatsApp uyarısı gönderilemedi."
+    );
+    return NextResponse.json({
+      ok: true,
+      event: "connection.update",
+      alertSent: false,
+      reason: "evolution_not_configured",
+      instance: rawInstance,
+    });
+  }
+
+  const alertInstance = await resolveWorkingAlertInstance(shops, rawInstance);
+  if (!alertInstance) {
+    console.error(
+      "[WhatsApp Disconnect Alert] Uyarı gönderecek aktif başka bir Evolution instance bulunamadı.",
+      { disconnectedInstance: rawInstance, shopName, line: lineLabel }
+    );
+    return NextResponse.json({
+      ok: true,
+      event: "connection.update",
+      alertSent: false,
+      reason: "no_active_alert_instance",
+      instance: rawInstance,
+    });
+  }
+
+  // Eşzamanlı kopma webhook'larında çift gönderimi engellemek için cooldown'ı hemen işaretle
+  disconnectAlertCooldownMap.set(cooldownKey, nowMs);
+
+  const alertMessage = [
+    "⚠️ WhatsApp Bağlantısı Koptu!",
+    `Dükkan: ${shopName}`,
+    `Hat/Usta: ${lineLabel}`,
+    `Instance: ${rawInstance}`,
+    `Sebep: ${reasonDisplay}`,
+  ].join("\n");
+
+  const sendRes = await sendEvolutionMessage(
+    alertInstance,
+    adminAlertPhone,
+    alertMessage,
+    { maxRetries: 1 }
+  );
+
+  if (!sendRes.ok) {
+    // Gönderim başarısız olduysa cooldown'ı geri al ki sonraki denemede tekrar şans olsun
+    if (lastAlertMs > 0) {
+      disconnectAlertCooldownMap.set(cooldownKey, lastAlertMs);
+    } else {
+      disconnectAlertCooldownMap.delete(cooldownKey);
+    }
+    console.error("[WhatsApp Disconnect Alert] WhatsApp uyarısı gönderilemedi:", {
+      alertInstance,
+      adminAlertPhone,
+      disconnectedInstance: rawInstance,
+      error: sendRes.error || sendRes.reason || "unknown",
+    });
+  } else {
+    console.log("[WhatsApp Disconnect Alert] Yönetici uyarısı gönderildi:", {
+      alertInstance,
+      adminAlertPhone: sendRes.toPhone || adminAlertPhone,
+      disconnectedInstance: rawInstance,
+      shopName,
+      line: lineLabel,
+    });
+  }
+
+  return NextResponse.json({
+    ok: true,
+    event: "connection.update",
+    alertSent: sendRes.ok,
+    alertInstance,
+    instance: rawInstance,
+    shopName,
+    line: lineLabel,
+    reason: reasonDisplay,
+  });
+}
+
 /**
  * GET /api/whatsapp-webhook
  * Evolution API veya manuel sağlık kontrolü için hızlı 200 OK döner.
@@ -379,9 +676,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true, ignored: true, reason: "empty_payload" });
     }
 
-    // 1. Event kontrolü: Hem "MESSAGES_UPSERT" hem "messages.upsert" desteklenir
+    // 1. Event kontrolü: Hem "MESSAGES_UPSERT" hem "CONNECTION_UPDATE" desteklenir
     const rawEvent = String(payload.event || "").trim();
     const normalizedEvent = rawEvent.toLowerCase().replace(/_/g, ".");
+
+    if (normalizedEvent === "connection.update") {
+      return await handleConnectionUpdateEvent(payload, request.url);
+    }
+
     if (normalizedEvent !== "messages.upsert") {
       logWebhookSkip("unsupported_event", { event: rawEvent });
       return NextResponse.json({

@@ -89,6 +89,8 @@ export default function BarberWhatsAppConnectPanel({
   const [qrCodeBase64, setQrCodeBase64] = useState<string | null>(null);
   const [pairingCode, setPairingCode] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState<boolean>(false);
+  const [confirmDisconnectOpen, setConfirmDisconnectOpen] = useState<boolean>(false);
+  const [confirmDisconnectChecked, setConfirmDisconnectChecked] = useState<boolean>(false);
 
   useEffect(() => {
     setInstanceDraft(barber.whatsappInstance || "");
@@ -209,6 +211,14 @@ export default function BarberWhatsAppConnectPanel({
   };
 
   const handleConnectQr = async () => {
+    if (statusState.connected) {
+      notify(
+        "Aktif Oturum Koruması",
+        `${barber.name} WhatsApp hattı şu an bağlı (open). Yeni QR üretmek için önce bağlantıyı onaylayarak kesmelisiniz.`,
+        "warning"
+      );
+      return;
+    }
     const targetInst = effectiveInstance || suggestedName;
     setInstanceDraft(targetInst);
     setLoadingAction("qr");
@@ -273,6 +283,14 @@ export default function BarberWhatsAppConnectPanel({
   };
 
   const handleConnectPairing = async () => {
+    if (statusState.connected) {
+      notify(
+        "Aktif Oturum Koruması",
+        `${barber.name} WhatsApp hattı şu an bağlı (open). Yeni eşleştirme kodu üretmek için önce bağlantıyı onaylayarak kesmelisiniz.`,
+        "warning"
+      );
+      return;
+    }
     const cleanPhone = phoneDraft.trim();
     if (!cleanPhone) {
       notify(
@@ -374,6 +392,8 @@ export default function BarberWhatsAppConnectPanel({
 
       setQrCodeBase64(null);
       setPairingCode(null);
+      setConfirmDisconnectOpen(false);
+      setConfirmDisconnectChecked(false);
       if (clearInstance) {
         setInstanceDraft("");
         onInstanceSaved(undefined, { skipCloudSync: true });
@@ -482,21 +502,35 @@ export default function BarberWhatsAppConnectPanel({
       <div className="flex flex-wrap items-center gap-1.5">
         <button
           type="button"
-          disabled={loadingAction !== null}
+          disabled={loadingAction !== null || statusState.connected}
           onClick={handleConnectQr}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-teal-500 px-3 py-1.5 text-[11px] font-black text-[#051a12] shadow-sm transition hover:brightness-110 active:scale-95 disabled:opacity-60 cursor-pointer"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-teal-500 px-3 py-1.5 text-[11px] font-black text-[#051a12] shadow-sm transition hover:brightness-110 active:scale-95 disabled:opacity-50 cursor-pointer"
+          title={
+            statusState.connected
+              ? "Hat zaten bağlı (open). Yeniden bağlamak için önce bağlantıyı kesin."
+              : "QR kod ile WhatsApp bağla"
+          }
         >
           <QrCode className="h-3.5 w-3.5" />
           <span>
-            {loadingAction === "qr" ? "QR Üretiliyor..." : "QR Kod ile Bağla"}
+            {loadingAction === "qr"
+              ? "QR Üretiliyor..."
+              : statusState.connected
+              ? "Bağlı (Oturum Korumalı)"
+              : "QR Kod ile Bağla"}
           </span>
         </button>
 
         <button
           type="button"
-          disabled={loadingAction !== null}
+          disabled={loadingAction !== null || statusState.connected}
           onClick={() => setShowPairingInput((v) => !v)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-black text-amber-800 dark:text-amber-300 transition hover:bg-amber-500/25 disabled:opacity-60 cursor-pointer"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-black text-amber-800 dark:text-amber-300 transition hover:bg-amber-500/25 disabled:opacity-50 cursor-pointer"
+          title={
+            statusState.connected
+              ? "Hat zaten bağlı (open). Yeniden bağlamak için önce bağlantıyı kesin."
+              : "8 haneli kod ile bağla"
+          }
         >
           <KeyRound className="h-3.5 w-3.5" />
           <span>8 Haneli Kod</span>
@@ -522,20 +556,69 @@ export default function BarberWhatsAppConnectPanel({
           <button
             type="button"
             disabled={loadingAction !== null}
-            onClick={() => handleDisconnect(true)}
+            onClick={() => {
+              setConfirmDisconnectOpen((v) => !v);
+              setConfirmDisconnectChecked(false);
+            }}
             className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 py-1.5 text-[11px] font-black text-rose-700 dark:text-rose-300 transition hover:bg-rose-500/25 disabled:opacity-60 cursor-pointer"
             title="Bu ustanın özel hattını kapat ve dükkan ana hattına dön"
           >
             <Power className="h-3.5 w-3.5" />
             <span>
-              {loadingAction === "disconnect" ? "Kapatılıyor..." : "Kes / Ana Hatta Dön"}
+              {loadingAction === "disconnect" ? "Kapatılıyor..." : "Bağlantıyı Kes"}
             </span>
           </button>
         )}
       </div>
 
+      {/* Bağlantıyı Kesme Onay Kutusu */}
+      {confirmDisconnectOpen && (
+        <div className="space-y-2 rounded-xl border border-rose-500/40 bg-rose-500/10 p-2.5 text-xs">
+          <p className="font-bold text-rose-800 dark:text-rose-200">
+            ⚠️ {barber.name} ({effectiveInstance || barber.whatsappInstance}) WhatsApp oturumunu kapatmak üzeresiniz.
+          </p>
+          <label className="flex cursor-pointer items-center gap-2 text-[11px] text-rose-700 dark:text-rose-200/90 select-none">
+            <input
+              type="checkbox"
+              checked={confirmDisconnectChecked}
+              onChange={(e) => setConfirmDisconnectChecked(e.target.checked)}
+              className="h-3.5 w-3.5 accent-rose-600 cursor-pointer"
+            />
+            <span>Oturumun kesileceğini onaylıyorum</span>
+          </label>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              disabled={!confirmDisconnectChecked || loadingAction !== null}
+              onClick={() => handleDisconnect(false)}
+              className="rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-black text-white hover:bg-rose-500 disabled:opacity-40 cursor-pointer"
+            >
+              Sadece Oturumu Kes
+            </button>
+            <button
+              type="button"
+              disabled={!confirmDisconnectChecked || loadingAction !== null}
+              onClick={() => handleDisconnect(true)}
+              className="rounded-lg border border-rose-500/50 bg-rose-950/50 px-2.5 py-1 text-[11px] font-black text-rose-200 hover:bg-rose-600 hover:text-white disabled:opacity-40 cursor-pointer"
+            >
+              Kes ve Ana Hatta Dön
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setConfirmDisconnectOpen(false);
+                setConfirmDisconnectChecked(false);
+              }}
+              className="rounded-lg border border-stone-300 dark:border-white/15 px-2.5 py-1 text-[11px] font-bold text-stone-600 dark:text-stone-300 cursor-pointer"
+            >
+              Vazgeç
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Opsiyonel 8 Haneli Kod İçin Telefon Girişi */}
-      {showPairingInput && (
+      {showPairingInput && !statusState.connected && (
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2">
           <input
             type="tel"

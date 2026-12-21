@@ -8,6 +8,8 @@ import {
   buildShopInstanceName,
   createAndGetQrCode,
   createAndPairInstance,
+  ensureInstanceWebhook,
+  getInstanceStatus,
   loadAuthorizedShopOrSuperAdminState,
   matchesShopIdentifier,
   normalizeEvolutionPhone,
@@ -72,7 +74,12 @@ export async function POST(request: Request) {
       let pairingCode: string | null = null;
       let formattedPairingCode: string | null = null;
 
-      if (mode === "pairing") {
+      // OTURUM KORUMASI: Instance zaten "open" (bağlı) durumdaysa ASLA yeniden connect/QR/kod üretme!
+      const preStatus = await getInstanceStatus(instanceName);
+      if (preStatus.connected) {
+        alreadyConnected = true;
+        await ensureInstanceWebhook(instanceName);
+      } else if (mode === "pairing") {
         const cleanPhone = normalizeEvolutionPhone(phone);
         if (!cleanPhone) {
           return NextResponse.json(
@@ -175,15 +182,19 @@ export async function POST(request: Request) {
       );
     }
 
-    if (!phone) {
+    const instanceName = requestedInstanceName
+      ? sanitizeEvolutionInstanceName(requestedInstanceName)
+      : buildShopInstanceName(targetShop);
+
+    if (!instanceName) {
       return NextResponse.json(
-        { ok: false, error: "shopId ve phone alanları zorunludur." },
+        { ok: false, error: "Geçerli bir WhatsApp instance adı girin." },
         { status: 400 }
       );
     }
 
-    const cleanPhone = normalizeEvolutionPhone(phone);
-    if (!cleanPhone) {
+    const cleanPhone = phone ? normalizeEvolutionPhone(phone) : null;
+    if (mode === "pairing" && !cleanPhone) {
       return NextResponse.json(
         {
           ok: false,
@@ -193,21 +204,55 @@ export async function POST(request: Request) {
       );
     }
 
-    const instanceName = buildShopInstanceName(targetShop);
-    const pairResult = await createAndPairInstance(instanceName, cleanPhone);
+    let alreadyConnected = false;
+    let qrCodeBase64: string | null = null;
+    let pairingCode: string | null = null;
+    let formattedPairingCode: string | null = null;
 
-    if (!pairResult.ok) {
-      return NextResponse.json(
-        {
-          ok: false,
-          instanceName,
-          error: pairResult.error || "Eşleştirme kodu üretilemedi.",
-        },
-        { status: 502 }
-      );
+    // OTURUM KORUMASI: Dükkan ana hattı zaten "open" (bağlı) durumdaysa ASLA yeniden connect/QR/kod üretme!
+    const preShopStatus = await getInstanceStatus(instanceName);
+    if (preShopStatus.connected) {
+      alreadyConnected = true;
+      await ensureInstanceWebhook(instanceName);
+    } else if (mode === "pairing") {
+      const pairResult = await createAndPairInstance(instanceName, cleanPhone!);
+      if (!pairResult.ok) {
+        return NextResponse.json(
+          {
+            ok: false,
+            instanceName,
+            error: pairResult.error || "Eşleştirme kodu üretilemedi.",
+          },
+          { status: 502 }
+        );
+      }
+      alreadyConnected = Boolean(pairResult.alreadyConnected);
+      pairingCode = pairResult.pairingCode || null;
+      formattedPairingCode = pairResult.formattedPairingCode || null;
+    } else {
+      const qrResult = await createAndGetQrCode(instanceName);
+      if (!qrResult.ok) {
+        return NextResponse.json(
+          {
+            ok: false,
+            instanceName,
+            error: qrResult.error || "QR kod üretilemedi.",
+          },
+          { status: 502 }
+        );
+      }
+      alreadyConnected = Boolean(qrResult.alreadyConnected);
+      qrCodeBase64 = qrResult.qrCodeBase64 || null;
+      pairingCode = qrResult.pairingCode || null;
+      formattedPairingCode = qrResult.formattedPairingCode || null;
     }
 
-    const nextEnabled = Boolean(pairResult.alreadyConnected);
+    const nextEnabled = alreadyConnected;
+    const resolvedPhone =
+      cleanPhone ||
+      targetShop.whatsappPhone ||
+      targetShop.shopSettings?.whatsappPhone ||
+      "";
     const nowTs = Date.now();
 
     const shopCasOutcome = await withServerAppStateLock(() =>
@@ -220,13 +265,13 @@ export async function POST(request: Request) {
           return {
             ...s,
             whatsappInstanceName: instanceName,
-            whatsappPhone: cleanPhone,
+            ...(resolvedPhone ? { whatsappPhone: resolvedPhone } : {}),
             whatsappEnabled: nextEnabled,
             whatsapp_enabled: nextEnabled,
             shopSettings: {
               ...s.shopSettings,
               whatsappInstanceName: instanceName,
-              whatsappPhone: cleanPhone,
+              ...(resolvedPhone ? { whatsappPhone: resolvedPhone } : {}),
               whatsappEnabled: nextEnabled,
               whatsapp_enabled: nextEnabled,
             },
@@ -260,11 +305,12 @@ export async function POST(request: Request) {
       ok: true,
       shopSlug: targetShop.slug,
       whatsappInstanceName: instanceName,
-      whatsappPhone: cleanPhone,
+      whatsappPhone: resolvedPhone,
       whatsappEnabled: nextEnabled,
-      alreadyConnected: Boolean(pairResult.alreadyConnected),
-      pairingCode: pairResult.pairingCode || null,
-      formattedPairingCode: pairResult.formattedPairingCode || null,
+      alreadyConnected,
+      qrCodeBase64,
+      pairingCode,
+      formattedPairingCode,
     });
   } catch (error) {
     console.error("[Admin WhatsApp Connect Exception]:", error);
