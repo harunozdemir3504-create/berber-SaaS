@@ -683,7 +683,7 @@ export default function VipLandingPage({
         {/* ============================================================= */}
         {/* ÜST MENÜ                                                      */}
         {/* ============================================================= */}
-        <header className="fixed top-0 inset-x-0 z-50 border-b border-white/10 bg-[#0A0A0B]/90 backdrop-blur-md">
+        <header className="fixed top-0 inset-x-0 z-50 border-b border-white/10 bg-[#0A0A0B]/90 pt-[env(safe-area-inset-top)] backdrop-blur-md">
           <div className="mx-auto flex h-[60px] sm:h-[68px] max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
             <a
               href="#"

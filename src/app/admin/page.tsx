@@ -829,7 +829,7 @@ export default function AdminDashboardPage() {
       }
     };
     document.addEventListener("mousedown", handleOutside);
-    document.addEventListener("touchstart", handleOutside);
+    document.addEventListener("touchstart", handleOutside, { passive: true });
     return () => {
       document.removeEventListener("mousedown", handleOutside);
       document.removeEventListener("touchstart", handleOutside);
@@ -3254,7 +3254,7 @@ export default function AdminDashboardPage() {
 
   return (
     <AdminPinGate>
-      <div className="admin-page-theme relative mx-auto max-w-5xl px-3 pb-28 pt-16 sm:px-6 sm:pt-18 touch-manipulation select-none">
+      <div className="admin-page-theme relative mx-auto max-w-5xl px-3 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-[calc(4rem+env(safe-area-inset-top))] sm:px-6 sm:pt-[calc(4.5rem+env(safe-area-inset-top))] touch-manipulation select-none">
         {/* SABİT TEK SATIR ÜST BAR (STICKY TOP HEADER — LIGHT & VIP DARK MODE) */}
         <header
           style={
@@ -3268,7 +3268,7 @@ export default function AdminDashboardPage() {
                   borderColor: "#E2E8F0",
                 }
           }
-          className="admin-light-keep fixed inset-x-0 top-0 z-40 border-b backdrop-blur-md"
+          className="admin-light-keep fixed inset-x-0 top-0 z-[45] border-b pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] backdrop-blur-md"
         >
           <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-2 px-3 sm:px-6">
             {/* Sol: Menü / Geri İkonu (+ Dükkan Adı) */}
@@ -3298,9 +3298,9 @@ export default function AdminDashboardPage() {
                           color: "#0F172A",
                         }
                   }
-                  className="admin-light-keep flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition active:scale-95 cursor-pointer"
+                  className="admin-light-keep flex h-10 w-10 shrink-0 items-center justify-center rounded-full border transition active:scale-95 cursor-pointer touch-manipulation"
                 >
-                  <ArrowLeft className="h-4 w-4 stroke-[2.3]" />
+                  <ArrowLeft className="pointer-events-none h-4 w-4 stroke-[2.3]" />
                 </button>
               ) : (
                 <button
@@ -3324,9 +3324,9 @@ export default function AdminDashboardPage() {
                           color: "#0F172A",
                         }
                   }
-                  className="admin-light-keep flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition active:scale-95 cursor-pointer"
+                  className="admin-light-keep flex h-10 w-10 shrink-0 items-center justify-center rounded-full border transition active:scale-95 cursor-pointer touch-manipulation"
                 >
-                  <Menu className="h-4 w-4 stroke-[2.3]" />
+                  <Menu className="pointer-events-none h-4 w-4 stroke-[2.3]" />
                 </button>
               )}
 
@@ -3434,7 +3434,7 @@ export default function AdminDashboardPage() {
                           borderColor: "#E2E8F0",
                         }
                   }
-                  className="admin-light-keep flex h-9 w-9 items-center justify-center rounded-full border p-0.5 transition active:scale-95 cursor-pointer"
+                  className="admin-light-keep flex h-10 w-10 items-center justify-center rounded-full border p-0.5 transition active:scale-95 cursor-pointer touch-manipulation"
                 >
                   <ShopLogo
                     shopName={currentShop.name}

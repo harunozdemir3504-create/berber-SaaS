@@ -143,7 +143,7 @@ export default function AdminNotificationsPopover({
       }
     };
     document.addEventListener("mousedown", handleOutside);
-    document.addEventListener("touchstart", handleOutside);
+    document.addEventListener("touchstart", handleOutside, { passive: true });
     return () => {
       document.removeEventListener("mousedown", handleOutside);
       document.removeEventListener("touchstart", handleOutside);
@@ -323,15 +323,15 @@ export default function AdminNotificationsPopover({
                 color: "#334155",
               }
         }
-        className="admin-light-keep relative flex h-9 w-9 items-center justify-center rounded-full border transition-all active:scale-95 cursor-pointer"
+        className="admin-light-keep relative flex h-10 w-10 items-center justify-center rounded-full border transition-all active:scale-95 cursor-pointer touch-manipulation"
       >
-        <Bell className="h-4 w-4 stroke-[2.2]" />
+        <Bell className="pointer-events-none h-4 w-4 stroke-[2.2]" />
         {unreadCount > 0 && (
           <span
             style={{
               boxShadow: isDark ? "0 0 0 2px #141416" : "0 0 0 2px #FFFFFF",
             }}
-            className="admin-light-keep absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#EF4444] px-1 text-[10px] font-extrabold leading-none text-white"
+            className="admin-light-keep pointer-events-none absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#EF4444] px-1 text-[10px] font-extrabold leading-none text-white"
           >
             {unreadCount > 9 ? "9+" : unreadCount}
           </span>
@@ -351,7 +351,7 @@ export default function AdminNotificationsPopover({
                   borderColor: "#E2E8F0",
                 }
           }
-          className="admin-light-keep fixed left-3 right-3 top-14 z-[120] sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[370px] overflow-hidden rounded-2xl border shadow-2xl"
+          className="admin-light-keep fixed left-3 right-3 top-[calc(3.75rem+env(safe-area-inset-top))] z-[120] sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[370px] overflow-hidden rounded-2xl border shadow-2xl"
         >
           {/* Üst Başlık */}
           <div
@@ -441,7 +441,7 @@ export default function AdminNotificationsPopover({
           {/* Bildirim Listesi */}
           <div
             style={{ backgroundColor: isDark ? "#161519" : "#FFFFFF" }}
-            className="max-h-[340px] overflow-y-auto divide-y divide-[#F1F5F9] dark:divide-white/5"
+            className="max-h-[min(340px,calc(100dvh-8.5rem-env(safe-area-inset-top)-env(safe-area-inset-bottom)))] overflow-y-auto overscroll-contain divide-y divide-[#F1F5F9] dark:divide-white/5"
           >
             {feedItems.length === 0 ? (
               <div className="px-4 py-8 text-center">

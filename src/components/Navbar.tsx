@@ -47,7 +47,7 @@ export default function Navbar() {
 
   return (
     <header
-      className={`sticky top-0 z-40 border-b backdrop-blur-xl print:hidden transition-colors duration-200 ${
+      className={`sticky top-0 z-40 border-b pt-[env(safe-area-inset-top)] backdrop-blur-xl print:hidden transition-colors duration-200 ${
         isShopAdmin && theme === "light"
           ? "border-stone-200 bg-white/95 text-[#1a1a1a] shadow-sm"
           : isCustomerView
