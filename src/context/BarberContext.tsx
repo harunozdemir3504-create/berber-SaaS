@@ -32,7 +32,9 @@ import {
   resolveBarberWorkingHours,
   resolveDayMetadata,
   getLiveDaysMetadata,
+  getShopActiveDays,
   getTurkeyNow,
+  parseCloseTimeToMinutes,
   toStrictIsoDate,
   getAppointmentIsoDate,
 } from "@/data/mockData";
@@ -474,7 +476,10 @@ export function isAppointmentPast(appointment: Appointment): boolean {
   const computedEndM = startM + duration;
   const rawEndM =
     appointment.endTime && !String(appointment.endTime).includes("NaN")
-      ? timeToMinutes(appointment.endTime)
+      ? parseCloseTimeToMinutes(
+          appointment.endTime,
+          appointment.appointment_time || appointment.time
+        )
       : computedEndM;
   const endM = Math.max(
     Number.isFinite(rawEndM) && rawEndM > startM ? rawEndM : computedEndM,
@@ -2905,7 +2910,10 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
       // KESİN ÇÖZÜM: Seçili tarihi YYYY-MM-DD formatında birebir eşleştir
       const selectedDate = toStrictIsoDate(dayId);
       const startMins = timeToMinutes(resolvedHours.openTime);
-      const endMins = timeToMinutes(resolvedHours.closeTime);
+      const endMins = parseCloseTimeToMinutes(
+        resolvedHours.closeTime,
+        resolvedHours.openTime
+      );
       const interval = Math.max(15, resolvedHours.slotInterval || 30);
 
       const slots: TimeSlot[] = [];
@@ -2927,7 +2935,7 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
           const slotCount = Math.ceil(duration / 30);
           const rawEndM =
             a.endTime && !String(a.endTime).includes("NaN")
-              ? timeToMinutes(a.endTime)
+              ? parseCloseTimeToMinutes(a.endTime, a.appointment_time || a.time)
               : startM + duration;
           const endM = Math.max(
             Number.isFinite(rawEndM) && rawEndM > startM ? rawEndM : startM + duration,
@@ -4429,6 +4437,45 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
               : shop.bookingConfirmationTemplate ??
                 shop.shopSettings?.bookingConfirmationTemplate;
 
+          const nextShopSettings: ShopSettings = {
+            ...shop.shopSettings,
+            ...updated,
+            auto_sms_enabled: nextAutoSms,
+            autoSmsEnabled: nextAutoSms,
+            ...(nextReminderMinutes !== undefined
+              ? { reminderMinutes: nextReminderMinutes }
+              : {}),
+            ...(nextReminderTemplate !== undefined
+              ? { reminderTemplate: nextReminderTemplate }
+              : {}),
+            ...(nextBookingConfirmationTemplate !== undefined
+              ? {
+                  bookingConfirmationTemplate:
+                    nextBookingConfirmationTemplate,
+                }
+              : {}),
+            breakEnabled: false,
+          };
+
+          const shouldSyncBarberHours =
+            updated.openTime !== undefined ||
+            updated.closeTime !== undefined ||
+            updated.slotInterval !== undefined;
+
+          const nextBarbers = shouldSyncBarberHours
+            ? (shop.barbers || []).map((b) =>
+                b.workingHours?.isCustom
+                  ? b
+                  : {
+                      ...b,
+                      workingHours: resolveBarberWorkingHours(
+                        null,
+                        nextShopSettings
+                      ),
+                    }
+              )
+            : shop.barbers;
+
           return {
             ...shop,
             auto_sms_enabled: nextAutoSms,
@@ -4444,25 +4491,8 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
                   bookingConfirmationTemplate: nextBookingConfirmationTemplate,
                 }
               : {}),
-            shopSettings: {
-              ...shop.shopSettings,
-              ...updated,
-              auto_sms_enabled: nextAutoSms,
-              autoSmsEnabled: nextAutoSms,
-              ...(nextReminderMinutes !== undefined
-                ? { reminderMinutes: nextReminderMinutes }
-                : {}),
-              ...(nextReminderTemplate !== undefined
-                ? { reminderTemplate: nextReminderTemplate }
-                : {}),
-              ...(nextBookingConfirmationTemplate !== undefined
-                ? {
-                    bookingConfirmationTemplate:
-                      nextBookingConfirmationTemplate,
-                  }
-                : {}),
-              breakEnabled: false,
-            },
+            shopSettings: nextShopSettings,
+            barbers: nextBarbers,
             appointments: nextAppointments,
             updatedAt: Date.now(),
           };
@@ -4578,14 +4608,19 @@ export function BarberProvider({ children }: { children: React.ReactNode }) {
         const nextShops = prevShops.map((shop) => {
           if (shop.slug !== currentShop.slug) return shop;
           const exists = shop.shopSettings.closedDays.includes(dayOfWeek);
+          const nextShopSettings: ShopSettings = {
+            ...shop.shopSettings,
+            closedDays: exists
+              ? shop.shopSettings.closedDays.filter((d) => d !== dayOfWeek)
+              : [...shop.shopSettings.closedDays, dayOfWeek],
+          };
+          const nextActiveDays = getShopActiveDays(nextShopSettings);
           return {
             ...shop,
-            shopSettings: {
-              ...shop.shopSettings,
-              closedDays: exists
-                ? shop.shopSettings.closedDays.filter((d) => d !== dayOfWeek)
-                : [...shop.shopSettings.closedDays, dayOfWeek],
-            },
+            shopSettings: nextShopSettings,
+            barbers: (shop.barbers || []).map((b) =>
+              b.hasCustomActiveDays ? b : { ...b, activeDays: nextActiveDays }
+            ),
           };
         });
         syncDirectlyToCloud(nextShops);

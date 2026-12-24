@@ -162,7 +162,9 @@ export default function AdminPinGate({
       setSelectedSlug(rememberedShop.slug);
       setCurrentShopSlug(rememberedShop.slug);
       setAuthenticatedSlug(rememberedShop.slug);
-      router.replace(`/admin?shop=${rememberedShop.slug}`, { scroll: false });
+      if (urlSlug !== rememberedShop.slug.toLowerCase()) {
+        router.replace(`/admin?shop=${rememberedShop.slug}`, { scroll: false });
+      }
       setChecked(true);
       return;
     }
@@ -204,7 +206,9 @@ export default function AdminPinGate({
           localStorage.setItem(PWA_INSTALL_ROLE_KEY, "admin");
         } catch {}
         setAuthenticatedSlug(matchedShop.slug);
-        router.replace(`/admin?shop=${matchedShop.slug}`, { scroll: false });
+        if (urlSlug !== matchedShop.slug.toLowerCase()) {
+          router.replace(`/admin?shop=${matchedShop.slug}`, { scroll: false });
+        }
       } else {
         setAuthenticatedSlug(null);
       }

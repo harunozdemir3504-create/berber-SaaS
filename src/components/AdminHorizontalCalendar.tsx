@@ -1,9 +1,17 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeftRight, Clock, Lock, Move, X, Zap } from "lucide-react";
+import { ArrowLeftRight, CalendarOff, Clock, Lock, Move, X, Zap } from "lucide-react";
 import { useTheme } from "@/context/ThemeContext";
-import type { Appointment, Barber, ShopSettings } from "@/data/mockData";
+import {
+  parseCloseTimeToMinutes,
+  resolveBarberActiveDays,
+  resolveBarberWorkingHours,
+  resolveDayMetadata,
+  type Appointment,
+  type Barber,
+  type ShopSettings,
+} from "@/data/mockData";
 
 export interface BarberPastelPalette {
   headerBg: string;
@@ -291,26 +299,70 @@ export default function AdminHorizontalCalendar({
     });
   }, [dayAppointments, customerSearchQuery]);
 
-  // Dükkan ve ustaların çalışma saatlerine göre 30 dakikalık net satırlar (08:00, 08:30 ... 22:30)
+  // Seçili gün bilgisi ve dükkanın/aktif ustaların o gün açık olup olmadığı kontrolü
+  const selectedDayMeta = useMemo(
+    () => resolveDayMetadata(selectedDateIso || todayIso),
+    [selectedDateIso, todayIso]
+  );
+
+  const activeBarbersForDay = useMemo(() => {
+    const targetList = visibleBarbers.length > 0 ? visibleBarbers : allBarbers;
+    return targetList.filter((b) =>
+      resolveBarberActiveDays(b, shopSettings).includes(
+        selectedDayMeta.dayOfWeek
+      )
+    );
+  }, [visibleBarbers, allBarbers, shopSettings, selectedDayMeta.dayOfWeek]);
+
+  const isShopClosedForSelectedDay = useMemo(() => {
+    const shopClosed = Array.isArray(shopSettings?.closedDays)
+      ? shopSettings.closedDays.includes(selectedDayMeta.dayOfWeek)
+      : false;
+    return shopClosed && activeBarbersForDay.length === 0;
+  }, [shopSettings?.closedDays, selectedDayMeta.dayOfWeek, activeBarbersForDay.length]);
+
+  // Dükkan ve seçili günde aktif ustaların gerçek workingHours aralığına göre 30 dakikalık satırlar
   const { timeSlots, gridStartMinutes } = useMemo(() => {
-    let minOpenM = timeToMinutes(shopSettings?.openTime || "09:00");
-    let maxCloseM = timeToMinutes(shopSettings?.closeTime || "21:00");
+    const shopOpenStr = shopSettings?.openTime || "09:00";
+    const shopCloseStr = shopSettings?.closeTime || "21:00";
 
-    allBarbers.forEach((b) => {
-      if (b.workingHours?.openTime) {
-        minOpenM = Math.min(minOpenM, timeToMinutes(b.workingHours.openTime));
-      }
-      if (b.workingHours?.closeTime) {
-        maxCloseM = Math.max(maxCloseM, timeToMinutes(b.workingHours.closeTime));
-      }
-    });
+    const barbersForRange =
+      activeBarbersForDay.length > 0 ? activeBarbersForDay : visibleBarbers;
 
-    // O gün çalışma saati dışında girilmiş randevu varsa tabloyu genişlet (hiçbir randevu kesilmesin)
+    let minOpenM: number;
+    let maxCloseM: number;
+
+    if (barbersForRange.length > 0) {
+      minOpenM = Infinity;
+      maxCloseM = 0;
+      barbersForRange.forEach((b) => {
+        const resolved = resolveBarberWorkingHours(b, shopSettings);
+        const openM = timeToMinutes(resolved.openTime);
+        const closeM = parseCloseTimeToMinutes(
+          resolved.closeTime,
+          resolved.openTime
+        );
+        if (openM < minOpenM) minOpenM = openM;
+        if (closeM > maxCloseM) maxCloseM = closeM;
+      });
+    } else {
+      minOpenM = timeToMinutes(shopOpenStr);
+      maxCloseM = parseCloseTimeToMinutes(shopCloseStr, shopOpenStr);
+    }
+
+    if (!Number.isFinite(minOpenM)) {
+      minOpenM = timeToMinutes(shopOpenStr);
+    }
+    if (maxCloseM <= minOpenM) {
+      maxCloseM = parseCloseTimeToMinutes(shopCloseStr, shopOpenStr);
+    }
+
+    // O gün çalışma saati dışında önceden girilmiş randevu varsa tabloyu güvenli genişlet (hiçbir randevu gizlenmesin)
     activeDayRecords.forEach((apt) => {
       const startM = timeToMinutes(apt.appointment_time || apt.time);
       const dur = Math.max(30, Number(apt.totalDuration) || 30);
       const slotSpan = Math.max(1, Math.ceil(dur / 30));
-      const endM = startM + slotSpan * 30;
+      const endM = Math.min(24 * 60, startM + slotSpan * 30);
       if (startM < minOpenM) minOpenM = startM;
       if (endM > maxCloseM) maxCloseM = endM;
     });
@@ -318,7 +370,7 @@ export default function AdminHorizontalCalendar({
     const alignedStart = Math.max(0, Math.floor(minOpenM / 30) * 30);
     const alignedEnd = Math.min(
       24 * 60,
-      Math.max(alignedStart + 60, Math.ceil(maxCloseM / 30) * 30)
+      Math.max(alignedStart + 30, Math.ceil(maxCloseM / 30) * 30)
     );
 
     const slots: string[] = [];
@@ -330,7 +382,7 @@ export default function AdminHorizontalCalendar({
       timeSlots: slots,
       gridStartMinutes: alignedStart,
     };
-  }, [shopSettings, allBarbers, activeDayRecords]);
+  }, [shopSettings, activeBarbersForDay, visibleBarbers, activeDayRecords]);
 
   // Randevuları ustaların sütunlarına dağıt ve aynı ustada çakışma varsa yan yana böl
   const blocksByBarberId = useMemo(() => {
@@ -473,8 +525,68 @@ export default function AdminHorizontalCalendar({
     );
   }
 
+  if (isShopClosedForSelectedDay && activeDayRecords.length === 0) {
+    return (
+      <div
+        style={{ backgroundColor: surfaceBg, borderColor }}
+        className="admin-light-keep flex flex-col items-center justify-center gap-2 rounded-2xl border px-6 py-12 text-center shadow-sm"
+      >
+        <div
+          style={{
+            backgroundColor: isDark ? "rgba(244,63,94,0.14)" : "#FFF1F2",
+            color: isDark ? "#fda4af" : "#E11D48",
+          }}
+          className="admin-light-keep flex h-12 w-12 items-center justify-center rounded-2xl"
+        >
+          <CalendarOff className="h-6 w-6" />
+        </div>
+        <p
+          className={`text-sm font-extrabold ${
+            isDark ? "text-[#fdf8f5]" : "text-[#0F172A]"
+          }`}
+        >
+          Bu gün için dükkan kapalı
+        </p>
+        <p
+          className={`max-w-xs text-xs font-medium ${
+            isDark ? "text-stone-400" : "text-[#64748B]"
+          }`}
+        >
+          {selectedDayMeta.fullDate} haftalık tatil günü olarak ayarlıdır.
+          Çalışma günlerini Ayarlar &gt; Çalışma Saatleri bölümünden
+          güncelleyebilirsiniz.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-1.5">
+      {/* Dükkan bu gün kapalıysa ancak önceden kayıtlı randevu varsa bilgi şeridi göster */}
+      {isShopClosedForSelectedDay && activeDayRecords.length > 0 && (
+        <div
+          style={
+            isDark
+              ? {
+                  backgroundColor: "rgba(244,63,94,0.12)",
+                  borderColor: "rgba(244,63,94,0.3)",
+                  color: "#fda4af",
+                }
+              : {
+                  backgroundColor: "#FFF1F2",
+                  borderColor: "#FECDD3",
+                  color: "#9F1239",
+                }
+          }
+          className="admin-light-keep flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold"
+        >
+          <CalendarOff className="h-4 w-4 shrink-0" />
+          <span>
+            Bu gün için dükkan kapalı (önceden kayıtlı {activeDayRecords.length}{" "}
+            kayıt görüntüleniyor).
+          </span>
+        </div>
+      )}
       {/* Basılı Tutarak Taşıma Modu Aktif Bandı */}
       {movingApt && (
         <div

@@ -41,12 +41,14 @@ export interface Barber {
     openTime: string;
     closeTime: string;
     slotInterval?: number;
+    isCustom?: boolean;
   };
   /**
    * Opsiyonel ustanın aktif çalıştığı günler (0 = Pazar .. 6 = Cumartesi).
    * Boş/eksik bırakılırsa dükkanın shopSettings.closedDays dışındaki tüm günler aktif sayılır.
    */
   activeDays?: number[];
+  hasCustomActiveDays?: boolean;
   /**
    * Opsiyonel ustanın sunduğu hizmet ID listesi.
    * Boş/eksik bırakılırsa dükkanın tüm hizmetleri bu usta için geçerlidir.
@@ -376,6 +378,35 @@ export function getShopActiveDays(
   return ALL_WEEKDAYS.filter((d) => !closed.includes(d));
 }
 
+export function parseTimeToMinutes(timeStr?: string | null): number {
+  if (!timeStr || typeof timeStr !== "string") return 0;
+  const trimmed = timeStr.trim();
+  const parts = trimmed.split(":");
+  const h = Number(parts[0]);
+  const m = Number(parts[1]);
+  if (!Number.isFinite(h)) return 0;
+  return h * 60 + (Number.isFinite(m) ? m : 0);
+}
+
+/**
+ * Kapanış saatini dakika cinsine çevirir.
+ * "24:00" veya açılış saatinden küçük/eşit "00:00" değerlerini gün sonu (1440 dk) olarak hesaplar.
+ */
+export function parseCloseTimeToMinutes(
+  closeTimeStr?: string | null,
+  openTimeStr?: string | null
+): number {
+  const raw = (closeTimeStr || "").trim();
+  const openM = parseTimeToMinutes(openTimeStr || INITIAL_SHOP_SETTINGS.openTime);
+  if (!raw) return Math.max(openM + 60, 21 * 60);
+  if (raw === "24:00") return 24 * 60;
+  const closeM = parseTimeToMinutes(raw);
+  if (raw === "00:00" || closeM === 0 || closeM <= openM) {
+    return 24 * 60;
+  }
+  return Math.min(24 * 60, closeM);
+}
+
 export function resolveBarberWorkingHours(
   barber?: Barber | null,
   shopSettings?: Partial<ShopSettings> | null
@@ -393,15 +424,27 @@ export function resolveBarberWorkingHours(
     Number(shopSettings?.slotInterval) || INITIAL_SHOP_SETTINGS.slotInterval
   );
 
-  const bOpen = barber?.workingHours?.openTime?.trim();
-  const bClose = barber?.workingHours?.closeTime?.trim();
-  const bInterval = Number(barber?.workingHours?.slotInterval);
+  // Yalnızca ustaya özel (isCustom: true) çalışma saati tanımlandıysa kullan;
+  // aksi halde dükkanın güncel shopSettings saatleri her zaman geçerlidir.
+  if (barber?.workingHours?.isCustom) {
+    const bOpen = barber.workingHours.openTime?.trim();
+    const bClose = barber.workingHours.closeTime?.trim();
+    const bInterval = Number(barber.workingHours.slotInterval);
+
+    return {
+      openTime: bOpen && /^\d{1,2}:\d{2}$/.test(bOpen) ? bOpen : fallbackOpen,
+      closeTime: bClose && /^\d{1,2}:\d{2}$/.test(bClose) ? bClose : fallbackClose,
+      slotInterval:
+        Number.isFinite(bInterval) && bInterval >= 15
+          ? bInterval
+          : fallbackInterval,
+    };
+  }
 
   return {
-    openTime: bOpen && /^\d{1,2}:\d{2}$/.test(bOpen) ? bOpen : fallbackOpen,
-    closeTime: bClose && /^\d{1,2}:\d{2}$/.test(bClose) ? bClose : fallbackClose,
-    slotInterval:
-      Number.isFinite(bInterval) && bInterval >= 15 ? bInterval : fallbackInterval,
+    openTime: fallbackOpen,
+    closeTime: fallbackClose,
+    slotInterval: fallbackInterval,
   };
 }
 
@@ -409,7 +452,11 @@ export function resolveBarberActiveDays(
   barber?: Barber | null,
   shopSettings?: Partial<ShopSettings> | null
 ): number[] {
-  if (Array.isArray(barber?.activeDays) && barber.activeDays.length > 0) {
+  if (
+    barber?.hasCustomActiveDays &&
+    Array.isArray(barber.activeDays) &&
+    barber.activeDays.length > 0
+  ) {
     const valid = barber.activeDays.filter(
       (d) => typeof d === "number" && d >= 0 && d <= 6
     );

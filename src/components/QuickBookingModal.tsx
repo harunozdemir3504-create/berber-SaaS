@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   X,
@@ -20,7 +20,9 @@ import {
 import {
   getLiveDaysMetadata,
   getTurkeyNow,
+  parseCloseTimeToMinutes,
   resolveBarberActiveDays,
+  resolveBarberWorkingHours,
   resolveDayMetadata,
   toStrictIsoDate,
   Appointment,
@@ -142,9 +144,17 @@ export default function QuickBookingModal({
     );
   }, [realBarbers, blockBarberSearch]);
 
+  const wasOpenRef = useRef(false);
+  const backdropDownRef = useRef(false);
+
   // Reset form ONLY when opened transitions from false to true
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
     setError("");
     setCustomerName("");
     setCustomerPhone("");
@@ -210,11 +220,34 @@ export default function QuickBookingModal({
   const phoneSlots = useMemo(() => {
     if (isPhoneDayClosed) return [];
     const raw = getSlotsForDay(strictDayId, barberId || undefined);
-    if (!isPhoneDayToday) return raw;
-    const nowTr = getTurkeyNow();
-    const currentMinutes = nowTr.getHours() * 60 + nowTr.getMinutes();
-    return raw.filter((s) => timeToMinutes(s.time) + 30 > currentMinutes);
-  }, [getSlotsForDay, strictDayId, barberId, isPhoneDayToday, isPhoneDayClosed]);
+    const resolvedHours = resolveBarberWorkingHours(selectedBarber, shopSettings);
+    const closeM = parseCloseTimeToMinutes(
+      resolvedHours.closeTime,
+      resolvedHours.openTime
+    );
+    const step = Math.max(15, resolvedHours.slotInterval || 30);
+    const duration = Number(totalDuration) || 30;
+    const nowTr = isPhoneDayToday ? getTurkeyNow() : null;
+    const currentMinutes = nowTr
+      ? nowTr.getHours() * 60 + nowTr.getMinutes()
+      : 0;
+
+    return raw.filter((s) => {
+      const slotM = timeToMinutes(s.time);
+      if (isPhoneDayToday && slotM + step <= currentMinutes) return false;
+      if (slotM + duration > closeM) return false;
+      return true;
+    });
+  }, [
+    getSlotsForDay,
+    strictDayId,
+    barberId,
+    isPhoneDayToday,
+    isPhoneDayClosed,
+    selectedBarber,
+    shopSettings,
+    totalDuration,
+  ]);
 
   useEffect(() => {
     if (tab !== "phone") return;
@@ -237,12 +270,18 @@ export default function QuickBookingModal({
   const blockEndOptions = useMemo(() => {
     if (!blockStart) return [];
     const startM = timeToMinutes(blockStart);
+    const closeM = parseCloseTimeToMinutes(
+      shopSettings.closeTime,
+      shopSettings.openTime
+    );
     const opts = blockSlots
       .map((s) => s.time)
       .filter((t) => timeToMinutes(t) > startM);
-    if (!opts.includes(shopSettings.closeTime)) opts.push(shopSettings.closeTime);
+    if (closeM > startM && !opts.includes(shopSettings.closeTime)) {
+      opts.push(shopSettings.closeTime);
+    }
     return opts;
-  }, [blockStart, blockSlots, shopSettings.closeTime]);
+  }, [blockStart, blockSlots, shopSettings.closeTime, shopSettings.openTime]);
 
   const toggleService = (id: string) => {
     setServiceIds((prev) =>
@@ -360,7 +399,9 @@ export default function QuickBookingModal({
       setError("Lütfen kapatılacak saati seçiniz veya 'Tüm Günü Kapat' butonuna tıklayınız.");
       return;
     }
-    if (timeToMinutes(end) <= timeToMinutes(start)) {
+    const endM =
+      end === "24:00" || end === "00:00" ? 24 * 60 : timeToMinutes(end);
+    if (endM <= timeToMinutes(start)) {
       setError("Bitiş saati başlangıç saatinden sonra olmalıdır.");
       return;
     }
@@ -397,7 +438,15 @@ export default function QuickBookingModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           className="fixed inset-0 z-[60] flex items-end justify-center bg-black/75 p-0 backdrop-blur-sm sm:items-center sm:p-4"
-          onClick={onClose}
+          onMouseDown={(e) => {
+            backdropDownRef.current = e.target === e.currentTarget;
+          }}
+          onClick={(e) => {
+            if (backdropDownRef.current && e.target === e.currentTarget) {
+              onClose();
+            }
+            backdropDownRef.current = false;
+          }}
         >
           <motion.div
             initial={{ opacity: 0, y: 40, scale: 0.98 }}

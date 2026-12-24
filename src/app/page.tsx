@@ -35,6 +35,7 @@ import { checkCustomerBlockedForShop } from "@/lib/customers";
 import {
   getLiveDaysMetadata,
   getTurkeyNow,
+  parseCloseTimeToMinutes,
   resolveBarberActiveDays,
   resolveBarberServices,
   resolveBarberWorkingHours,
@@ -225,29 +226,22 @@ export default function CustomerBookingPage() {
     return !hasRemainingSlot;
   }, [todayMeta, shopSettings.closedDays, getSlotsForDay, isSlotPassedOrImminent]);
 
-  // Adım 2: Gün ve Saat Seçimi (Mesai bittiyse varsayılan olarak Yarın seçili gelir)
+  // Adım 2: Gün ve Saat Seçimi (Varsayılan Bugün; dükkanın gerçek kapanış saatine göre mesai bittiyse Yarın'a geçer)
   const [selectedDay, setSelectedDay] = useState<DayMetadata>(() => {
     const days = getLiveDaysMetadata(7);
-    const tDay = days[0];
-    const tomDay = days[1] || days[0];
-    const nowTr = getTurkeyNow();
-    const currentMins = nowTr.getHours() * 60 + nowTr.getMinutes();
-    // 21:00 kapanış sonrasında bugün için randevu kalmamıştır
-    if (currentMins >= 21 * 60) {
-      return tomDay;
-    }
-    return tDay;
+    return days[0];
   });
   const [selectedSlot, setSelectedSlot] = useState<TimeSlot | null>(null);
 
   // Akıllı UX: Mesai bittiyse ve bugün hiçbir boş saat kalmadıysa otomatik "Yarın" gününü seçili getir
   const [hasAutoSwitchedDay, setHasAutoSwitchedDay] = useState<boolean>(false);
   useEffect(() => {
+    if (!hydrated) return;
     if (!hasAutoSwitchedDay && isTodayWorkEnded && tomorrowMeta) {
       setSelectedDay(tomorrowMeta);
       setHasAutoSwitchedDay(true);
     }
-  }, [isTodayWorkEnded, tomorrowMeta, hasAutoSwitchedDay]);
+  }, [hydrated, isTodayWorkEnded, tomorrowMeta, hasAutoSwitchedDay]);
 
   // Adım 3: İsim, Telefon ve Onay
   const [customerName, setCustomerName] = useState<string>("");
@@ -551,7 +545,10 @@ export default function CustomerBookingPage() {
   // Seçilen süreye (örn: 45 dk, 60 dk) ve usta/dükkan çalışma saatlerine göre gerçek alınabilir slotlar
   const validAvailableSlots = useMemo(() => {
     const resolvedHours = resolveBarberWorkingHours(selectedBarber, shopSettings);
-    const closeM = timeToMinutes(resolvedHours.closeTime);
+    const closeM = parseCloseTimeToMinutes(
+      resolvedHours.closeTime,
+      resolvedHours.openTime
+    );
     const step = Math.max(15, resolvedHours.slotInterval || 30);
     const slotCount = Math.ceil((Number(totalDuration) || 30) / step);
 

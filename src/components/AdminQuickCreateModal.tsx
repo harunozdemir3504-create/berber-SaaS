@@ -26,6 +26,7 @@ import type {
   TimeSlot,
 } from "@/data/mockData";
 import {
+  parseCloseTimeToMinutes,
   resolveBarberActiveDays,
   resolveBarberServices,
   resolveBarberWorkingHours,
@@ -103,9 +104,11 @@ function timeToMinutes(t: string): number {
 }
 
 function minutesToTime(totalMin: number): string {
-  const clamped = Math.max(0, Math.min(23 * 60 + 59, totalMin));
-  const h = Math.floor(clamped / 60);
-  const m = clamped % 60;
+  const safeTotal = Number.isFinite(totalMin)
+    ? Math.max(0, Math.round(totalMin))
+    : 0;
+  const h = Math.floor(safeTotal / 60) % 24;
+  const m = safeTotal % 60;
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
@@ -160,10 +163,21 @@ export default function AdminQuickCreateModal({
   const [blockReason, setBlockReason] = useState<string>("Mola");
 
   const submitLockRef = useRef(false);
+  const wasOpenRef = useRef(false);
+  const backdropDownRef = useRef(false);
+  const appointmentsRef = useRef(appointments);
+  appointmentsRef.current = appointments;
 
-  // Modal açıldığında başlangıç değerlerini senkronize et (geçmiş tarih seçiliyse bugüne çek)
+  // Modal YALNIZCA kapalıdan açığa (false -> true) geçtiğinde formu başlat/sıfırla.
+  // Modal açıkken arka plan polling, Realtime, nowMinutes veya barbers/services yenilemesi formu ASLA sıfırlamaz.
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
+
     setMode(initialMode);
     const safeDate =
       initialDateIso && initialDateIso >= todayIso ? initialDateIso : todayIso;
@@ -198,25 +212,17 @@ export default function AdminQuickCreateModal({
       setBlockEndTime("13:00");
     }
     setBlockReason("Mola");
-  }, [
-    open,
-    initialMode,
-    initialDateIso,
-    initialTime,
-    initialBarberId,
-    todayIso,
-    nowMinutes,
-    barbers,
-    services,
-  ]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
-  // Kayıtlı müşterileri yükle
+  // Kayıtlı müşterileri yalnızca modal açıldığında veya dükkan değiştiğinde yükle
+  // (arka plan polling / appointments güncellemelerinde liste tekrar yüklenip arama akışını bozmaz)
   useEffect(() => {
     if (!open || !shopSlug) return;
     let active = true;
     setLoadingCustomers(true);
     void fetchShopCustomers(shopSlug, {
-      fallbackAppointments: appointments,
+      fallbackAppointments: appointmentsRef.current,
     })
       .then((res) => {
         if (active) {
@@ -229,7 +235,7 @@ export default function AdminQuickCreateModal({
     return () => {
       active = false;
     };
-  }, [open, shopSlug, appointments]);
+  }, [open, shopSlug]);
 
   const filteredCustomers = useMemo(() => {
     const q = customerSearch.trim().toLocaleLowerCase("tr-TR");
@@ -313,7 +319,10 @@ export default function AdminQuickCreateModal({
     );
     const step = Math.max(15, resolvedHours.slotInterval || 30);
     const slotCount = Math.ceil(duration / step);
-    const closeM = timeToMinutes(resolvedHours.closeTime);
+    const closeM = parseCloseTimeToMinutes(
+      resolvedHours.closeTime,
+      resolvedHours.openTime
+    );
     const isToday = dateIso === todayIso;
 
     return rawSlots.filter((slot) => {
@@ -394,7 +403,11 @@ export default function AdminQuickCreateModal({
 
     if (mode === "block") {
       const startTime = selectedTime || initialTime || "12:00";
-      if (timeToMinutes(blockEndTime) <= timeToMinutes(startTime)) {
+      const endM =
+        blockEndTime === "24:00" || blockEndTime === "00:00"
+          ? 24 * 60
+          : timeToMinutes(blockEndTime);
+      if (endM <= timeToMinutes(startTime)) {
         setErrorMsg("Bitiş saati başlangıç saatinden sonra olmalıdır.");
         return;
       }
@@ -515,7 +528,15 @@ export default function AdminQuickCreateModal({
 
   return (
     <div
-      onClick={onClose}
+      onMouseDown={(e) => {
+        backdropDownRef.current = e.target === e.currentTarget;
+      }}
+      onClick={(e) => {
+        if (backdropDownRef.current && e.target === e.currentTarget) {
+          onClose();
+        }
+        backdropDownRef.current = false;
+      }}
       className="fixed inset-0 z-[130] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-[2px] px-0 pt-[calc(env(safe-area-inset-top)+4rem)] pb-0 sm:p-4"
     >
       <div

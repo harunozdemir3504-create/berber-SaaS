@@ -48,6 +48,8 @@ export default function CustomerAutocompleteFields({
   const containerRef = useRef<HTMLDivElement>(null);
   const reqIdRef = useRef(0);
   const skipNextSearchRef = useRef(false);
+  const fallbackAppointmentsRef = useRef(fallbackAppointments);
+  fallbackAppointmentsRef.current = fallbackAppointments;
 
   const activeQuery =
     activeField === "name"
@@ -101,7 +103,7 @@ export default function CustomerAutocompleteFields({
     const timer = setTimeout(async () => {
       const found = await searchShopCustomers(shopId, activeQuery, {
         limit: 7,
-        fallbackAppointments,
+        fallbackAppointments: fallbackAppointmentsRef.current,
       });
       if (reqIdRef.current !== currentReqId) return;
       setResults(found);
@@ -110,7 +112,7 @@ export default function CustomerAutocompleteFields({
     }, 180);
 
     return () => clearTimeout(timer);
-  }, [activeField, activeQuery, shopId, fallbackAppointments]);
+  }, [activeField, activeQuery, shopId]);
 
   const handleSelect = (customer: CustomerRecord) => {
     skipNextSearchRef.current = true;

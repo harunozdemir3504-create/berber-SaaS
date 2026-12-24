@@ -101,6 +101,7 @@ import {
   getAppointmentIsoDate,
   getLiveDaysMetadata,
   getTurkeyNow,
+  parseCloseTimeToMinutes,
   REMINDER_MINUTE_OPTIONS,
   resolveBarberActiveDays,
   resolveBarberServices,
@@ -283,6 +284,8 @@ export default function AdminDashboardPage() {
     ).padStart(2, "0")}`;
   }, []);
 
+  const isModalOrFormActiveRef = useRef<boolean>(false);
+
   useEffect(() => {
     if (!hydrated) return;
     setLastSyncedTimeLabel((prev) => prev || formatTrClockLabel());
@@ -293,6 +296,21 @@ export default function AdminDashboardPage() {
         document.visibilityState !== "visible"
       ) {
         return;
+      }
+      // Herhangi bir modal açıkken veya kullanıcı bir form alanına yazı yazarken
+      // sessiz polling çalıştırma (iOS Safari klavye / state çakışmasını kesin önle)
+      if (isModalOrFormActiveRef.current) {
+        return;
+      }
+      if (typeof document !== "undefined") {
+        const activeTag = document.activeElement?.tagName?.toUpperCase();
+        if (
+          activeTag === "INPUT" ||
+          activeTag === "TEXTAREA" ||
+          activeTag === "SELECT"
+        ) {
+          return;
+        }
       }
       const res = await refreshFromCloud({ force: false });
       if (res.ok && res.updated) {
@@ -847,6 +865,7 @@ export default function AdminDashboardPage() {
       noShowConfirmModal.isOpen ||
       removeBlacklistModal.isOpen
   );
+  isModalOrFormActiveRef.current = hasAnyAdminModalOpen;
 
   const adminBackStateRef = useRef({
     quickCreateModalOpen: quickCreateModal.open,
@@ -1400,7 +1419,10 @@ export default function AdminDashboardPage() {
     );
     const step = Math.max(15, resolvedHours.slotInterval || 30);
     const slotCount = Math.ceil(duration / step);
-    const closeM = timeToMinutes(resolvedHours.closeTime);
+    const closeM = parseCloseTimeToMinutes(
+      resolvedHours.closeTime,
+      resolvedHours.openTime
+    );
 
     return rawSlots.filter((slot) => {
       const slotMinutes = timeToMinutes(slot.time);
@@ -1722,7 +1744,10 @@ export default function AdminDashboardPage() {
   const timelineSlots = useMemo(() => {
     const slots: string[] = [];
     let openM = shopSettings?.openTime ? timeToMinutes(shopSettings.openTime) : 9 * 60;
-    let closeM = shopSettings?.closeTime ? timeToMinutes(shopSettings.closeTime) : 21 * 60;
+    let closeM = parseCloseTimeToMinutes(
+      shopSettings?.closeTime,
+      shopSettings?.openTime
+    );
 
     // Erken veya geç randevu varsa çizelgeyi dışına taşırmadan kapsayacak şekilde genişlet
     timelineAppointments.forEach((apt) => {
@@ -1731,7 +1756,7 @@ export default function AdminDashboardPage() {
       const slotCount = Math.ceil(duration / 30);
       const rawEndM =
         apt.endTime && !String(apt.endTime).includes("NaN")
-          ? timeToMinutes(apt.endTime)
+          ? parseCloseTimeToMinutes(apt.endTime, apt.time)
           : startM + duration;
       const endM = Math.max(rawEndM, startM + slotCount * 30);
       if (startM < openM) openM = startM;
@@ -2133,7 +2158,10 @@ export default function AdminDashboardPage() {
     const startM = timeToMinutes(targetTime);
     const endM = startM + duration;
     const blockedEndM = startM + slotCount * 30;
-    const closeM = shopSettings?.closeTime ? timeToMinutes(shopSettings.closeTime) : 21 * 60;
+    const closeM = parseCloseTimeToMinutes(
+      shopSettings?.closeTime,
+      shopSettings?.openTime
+    );
 
     if (endM > closeM) {
       triggerToast(
@@ -2210,7 +2238,10 @@ export default function AdminDashboardPage() {
       const blockedEndM = startM + slotCount * 30;
       const targetBarber = realBarbers.find((b) => b.id === targetBarberId);
       const resolvedHours = resolveBarberWorkingHours(targetBarber, shopSettings);
-      const closeM = timeToMinutes(resolvedHours.closeTime || "21:00");
+      const closeM = parseCloseTimeToMinutes(
+        resolvedHours.closeTime,
+        resolvedHours.openTime
+      );
 
       if (endM > closeM) {
         triggerToast(
