@@ -337,7 +337,19 @@ export default function AdminDashboardPage() {
   const currentSlotRowRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const updateClock = () => setNowDate(getTurkeyNow());
+    const updateClock = () => {
+      if (isModalOrFormActiveRef.current) return;
+      const next = getTurkeyNow();
+      setNowDate((prev) =>
+        prev.getFullYear() === next.getFullYear() &&
+        prev.getMonth() === next.getMonth() &&
+        prev.getDate() === next.getDate() &&
+        prev.getHours() === next.getHours() &&
+        prev.getMinutes() === next.getMinutes()
+          ? prev
+          : next
+      );
+    };
     updateClock();
     const timer = setInterval(updateClock, 15000);
     return () => clearInterval(timer);
@@ -3235,6 +3247,15 @@ export default function AdminDashboardPage() {
       );
     },
     [addAppointment, currentShop.slug, currentShop.name]
+  );
+
+  const handleCloseQuickCreateModal = useCallback(() => {
+    setQuickCreateModal((prev) => ({ ...prev, open: false }));
+  }, []);
+
+  const quickCreateBarbers = useMemo(
+    () => (realBarbers.length > 0 ? realBarbers : barbers),
+    [realBarbers, barbers]
   );
 
   const handleQuickCreateModalBlock = useCallback(
@@ -9230,14 +9251,12 @@ export default function AdminDashboardPage() {
           shopSlug={currentShop.slug}
           shopName={currentShop.name}
           shopSettings={shopSettings}
-          barbers={realBarbers.length > 0 ? realBarbers : barbers}
+          barbers={quickCreateBarbers}
           services={services}
           appointments={appointments}
           resolveDayMeta={resolveDayMetadata}
           getSlotsForDay={getSlotsForDay}
-          onClose={() =>
-            setQuickCreateModal((prev) => ({ ...prev, open: false }))
-          }
+          onClose={handleCloseQuickCreateModal}
           onCreateAppointment={handleQuickCreateModalAppointment}
           onCreateBlock={handleQuickCreateModalBlock}
         />

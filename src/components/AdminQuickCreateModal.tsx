@@ -112,7 +112,7 @@ function minutesToTime(totalMin: number): string {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
-export default function AdminQuickCreateModal({
+function AdminQuickCreateModal({
   open,
   initialMode,
   initialDateIso,
@@ -529,6 +529,9 @@ export default function AdminQuickCreateModal({
   return (
     <div
       onMouseDown={(e) => {
+        backdropDownRef.current = e.target === e.currentTarget;
+      }}
+      onTouchStart={(e) => {
         backdropDownRef.current = e.target === e.currentTarget;
       }}
       onClick={(e) => {
@@ -1356,3 +1359,5 @@ export default function AdminQuickCreateModal({
     </div>
   );
 }
+
+export default React.memo(AdminQuickCreateModal);
