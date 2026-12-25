@@ -52,8 +52,8 @@ export interface EvolutionSendResult {
 
 const CONNECT_TIMEOUT_MS = 12000;
 const SEND_TIMEOUT_MS = 10000;
-const DEFAULT_SEND_MAX_RETRIES = 2; // İlk deneme + 2 otomatik tekrar deneme = toplam 3 deneme
-const INSTANCE_SEND_PACING_MS = 300; // Aynı instance üzerinde art arda hızlı mesajlar arası Baileys soket koruması
+const DEFAULT_SEND_MAX_RETRIES = 0; // Hatalı/kopuk hatta seri tekrar deneme (spam) yapma
+const INSTANCE_SEND_PACING_MS = 2500; // Aynı iPhone hattında mesajlar arası en az 2.5 saniye bekle
 
 function sleepEvolution(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -305,10 +305,6 @@ export async function ensureInstanceWebhook(
     ? `${baseSiteUrl}/api/whatsapp-webhook?secret=${encodeURIComponent(webhookSecret)}`
     : `${baseSiteUrl}/api/whatsapp-webhook`;
 
-  // Evolution API sürümleri arasında /webhook/set payload şemaları farklılık gösterir:
-  // 1) v2.1 / v2.2 / v2.3: { webhook: { enabled, url, byEvents, base64, events } }
-  // 2) v2.0.x:             { webhook: { enabled, url, webhookByEvents, webhookBase64, events } }
-  // 3) v1.x:               { enabled, url, webhook_by_events, webhook_base64, events }
   const payloads: Record<string, unknown>[] = [
     {
       webhook: {
@@ -361,7 +357,6 @@ export async function ensureInstanceWebhook(
       lastStatus = res.status;
       lastErrBody = (await res.text().catch(() => "")).slice(0, 250);
 
-      // Sadece şema/validation hatalarında (400/422) bir sonraki sürüm formatını dene
       if (res.status !== 400 && res.status !== 422) {
         break;
       }
@@ -387,11 +382,6 @@ export async function ensureInstanceWebhook(
   }
 }
 
-/**
- * 1) Önce Evolution API üzerinde instance yoksa oluşturur (POST /instance/create).
- * 2) Ardından telefon numarasıyla 8 haneli eşleştirme kodunu (pairingCode) çeker
- *    (GET /instance/connect/{instanceName}?number={temizNumara}).
- */
 export async function createAndPairInstance(
   instanceName: string,
   phoneNumber: string
@@ -418,7 +408,6 @@ export async function createAndPairInstance(
   }
 
   try {
-    // OTURUM KORUMASI: Instance zaten "open" (bağlı) durumdaysa ASLA /instance/create veya /instance/connect çağırma!
     const preStatus = await getInstanceStatus(cleanInstance);
     if (preStatus.connected) {
       await ensureInstanceWebhook(cleanInstance);
@@ -430,7 +419,6 @@ export async function createAndPairInstance(
       };
     }
 
-    // Adım 1: Instance yoksa oluştur (zaten varsa hata vermeden devam et)
     let pairingFromCreate: string | null = null;
     const createRes = await evolutionFetch(
       "/instance/create",
@@ -460,7 +448,6 @@ export async function createAndPairInstance(
         };
       }
     } else {
-      // Zaten mevcutsa (400/403/409) mevcut durumu kontrol et
       const statusCheck = await getInstanceStatus(cleanInstance);
       if (statusCheck.connected) {
         await ensureInstanceWebhook(cleanInstance);
@@ -473,10 +460,8 @@ export async function createAndPairInstance(
       }
     }
 
-    // Instance oluşturulduktan veya mevcut olduğu doğrulandıktan sonra webhook'u otomatik bağla
     await ensureInstanceWebhook(cleanInstance);
 
-    // Adım 2: 8 haneli eşleştirme kodunu çek (GET /instance/connect/{instanceName}?number={cleanPhone})
     const connectRes = await evolutionFetch(
       `/instance/connect/${encodeURIComponent(cleanInstance)}?number=${encodeURIComponent(cleanPhone)}`,
       { method: "GET" },
@@ -551,10 +536,6 @@ export async function createAndPairInstance(
   }
 }
 
-/**
- * 1) Evolution API üzerinde instance yoksa QR destekli oluşturur (POST /instance/create, qrcode: true).
- * 2) Bağlı değilse GET /instance/connect/{instanceName} ile QR kod (base64) döndürür.
- */
 export async function createAndGetQrCode(
   instanceName: string
 ): Promise<EvolutionQrResult> {
@@ -568,7 +549,6 @@ export async function createAndGetQrCode(
   }
 
   try {
-    // OTURUM KORUMASI: Instance zaten "open" (bağlı) durumdaysa ASLA /instance/create veya /instance/connect çağırma!
     const preStatus = await getInstanceStatus(cleanInstance);
     if (preStatus.connected) {
       await ensureInstanceWebhook(cleanInstance);
@@ -634,7 +614,6 @@ export async function createAndGetQrCode(
       }
     }
 
-    // Yeni veya mevcut QR instance'ına webhook URL'ini otomatik bağla
     await ensureInstanceWebhook(cleanInstance);
 
     const connectRes = await evolutionFetch(
@@ -703,9 +682,6 @@ export async function createAndGetQrCode(
   }
 }
 
-/**
- * GET /instance/connectionState/{instanceName} ile bağlantının "open" (aktif) olup olmadığını sorgular.
- */
 export async function getInstanceStatus(
   instanceName: string
 ): Promise<EvolutionStatusResult> {
@@ -759,10 +735,6 @@ export async function getInstanceStatus(
   }
 }
 
-/**
- * DELETE /instance/logout/{instanceName} ve DELETE /instance/delete/{instanceName}
- * çağırarak oturumu ve instance'ı Evolution API'den tamamen kapatır.
- */
 export async function disconnectInstance(
   instanceName: string
 ): Promise<{ ok: boolean; error?: string }> {
@@ -802,7 +774,7 @@ export async function disconnectInstance(
 }
 
 function isRetryableEvolutionStatus(status?: number): boolean {
-  if (!status) return true; // Timeout / ağ kopması
+  if (!status) return true;
   return (
     status === 408 ||
     status === 425 ||
@@ -811,13 +783,6 @@ function isRetryableEvolutionStatus(status?: number): boolean {
   );
 }
 
-/**
- * POST /message/sendText/{instanceName} ile dükkanın veya ustanın WhatsApp hattından mesaj gönderir.
- * - WAHA_ALLOWED_PHONES güvenlik kilidini denetler.
- * - Aynı instance üzerindeki paralel istekleri sıraya alarak Baileys soket çakışmasını önler.
- * - Gönderim başarısız olursa (timeout, ağ hatası, 408, 425, 429, 5xx) 1.5 - 2 saniye bekleyerek
- *   varsayılan olarak en az 2 kez otomatik tekrar dener (retry).
- */
 export async function sendEvolutionMessage(
   instanceName: string,
   toPhone: string | null | undefined,
@@ -851,7 +816,6 @@ export async function sendEvolutionMessage(
     (lowerTarget.endsWith("@lid") || lowerTarget.endsWith("@s.whatsapp.net")) &&
     (rawTarget.split("@")[0]?.trim().length || 0) > 0;
 
-  // @lid veya @s.whatsapp.net JID geldiyse telefon normalizasyonunu (90 ekleme / rakam ayıklama) atla
   const cleanPhone = isRawJid ? rawTarget : normalizeEvolutionPhone(rawTarget);
   if (!cleanPhone) {
     console.warn(
@@ -865,7 +829,6 @@ export async function sendEvolutionMessage(
     };
   }
 
-  // GÜVENLİK KİLİDİ: WAHA_ALLOWED_PHONES tanımlıysa sadece izinli numaralara gönder
   if (!isPhoneAllowedByGuard(cleanPhone)) {
     console.warn(
       `[Evolution Güvenlik Kilidi] Mesaj engellendi: ${cleanPhone} numarası WAHA_ALLOWED_PHONES listesinde yer almıyor (instance=${cleanInstance}).`
@@ -920,7 +883,6 @@ export async function sendEvolutionMessage(
             SEND_TIMEOUT_MS
           );
 
-          // Evolution API v1 geriye dönük uyumluluk (textMessage.text bekliyorsa)
           if (res.status === 400) {
             const errBody = await res.text().catch(() => "");
             if (errBody.includes("textMessage")) {
@@ -1007,7 +969,6 @@ export async function sendEvolutionMessage(
 
     lastResult = singleAttemptResult;
 
-    // Tekrar denenebilir bir hata değilse (örn. 400/404 veya WhatsApp'ta kayıtlı olmayan numara) döngüden çık
     if (
       singleAttemptResult.phoneNotOnWhatsApp ||
       !isRetryableEvolutionStatus(singleAttemptResult.status)
@@ -1016,7 +977,6 @@ export async function sendEvolutionMessage(
     }
 
     if (attempt < totalAttempts) {
-      // 1.5 - 2.0 saniye arası bekleme (1. retry ~1600ms, 2. retry ~2000ms)
       const retryDelayMs = attempt === 1 ? 1600 : 2000;
       console.warn(
         `[Evolution Retry] ${retryDelayMs}ms sonra tekrar denenecek (deneme ${attempt + 1}/${totalAttempts}, instance=${cleanInstance}, phone=${cleanPhone})...`
@@ -1028,9 +988,6 @@ export async function sendEvolutionMessage(
   return lastResult;
 }
 
-/**
- * Dükkan için benzersiz ve URL-güvenli Evolution instance adı üretir (örn: "shop-atelier-noir").
- */
 export function buildShopInstanceName(shop: TenantShop): string {
   const existing = (
     shop.whatsappInstanceName ||
@@ -1048,10 +1005,6 @@ export function buildShopInstanceName(shop: TenantShop): string {
   return rawId.startsWith("shop-") ? rawId : `shop-${rawId}`;
 }
 
-/**
- * Super Admin kimlik doğrulama ve Supabase global_state yükleme yardımcısı.
- * Mevcut Super Admin Master PIN mekanizmasını doğrular; yetkisizse authorized: false döner.
- */
 export async function loadAuthorizedGlobalState(request: Request): Promise<
   | {
       authorized: false;
@@ -1153,9 +1106,6 @@ export function matchesShopIdentifier(
   );
 }
 
-/**
- * Evolution API instance adını güvenli ASCII/URL-uyumlu biçime temizler.
- */
 export function sanitizeEvolutionInstanceName(raw: string): string {
   const trMap: Record<string, string> = {
     ç: "c",
@@ -1182,10 +1132,6 @@ export function sanitizeEvolutionInstanceName(raw: string): string {
     .replace(/^-|-$/g, "");
 }
 
-/**
- * Usta / personel için varsayılan önerilen benzersiz Evolution API instance adı üretir.
- * Örn: "shop-atelier-noir-harun-usta"
- */
 export function buildBarberInstanceName(
   shop: Pick<TenantShop, "id" | "slug" | "whatsappInstanceName" | "shopSettings">,
   barber: Pick<Barber, "id" | "name" | "whatsappInstance">
@@ -1203,9 +1149,6 @@ export function buildBarberInstanceName(
   return `${prefix}-${barberPart}`.slice(0, 64);
 }
 
-/**
- * Dükkanın ana WhatsApp hattının aktif olup olmadığını döner.
- */
 export function isShopMainWhatsAppEnabled(shop?: TenantShop | null): boolean {
   if (!shop) return false;
   const raw =
@@ -1216,13 +1159,6 @@ export function isShopMainWhatsAppEnabled(shop?: TenantShop | null): boolean {
   return raw === true;
 }
 
-/**
- * Randevu için gönderim yapılacak birincil ve yedek (fallback) Evolution API instance adlarını çözer:
- * 1) Randevunun atandığı ustanın kendi `whatsappInstance` tanımı varsa birincil olarak onu döner;
- *    dükkanın ana `whatsappInstanceName` tanımı varsa onu da `fallbackInstanceName` olarak hazır tutar.
- * 2) Ustanın özel hattı yoksa dükkanın ana WhatsApp hattı aktif ve tanımlıysa onu döner.
- * 3) Aksi halde boş string döner (gönderim sessizce atlanır).
- */
 export function resolveBookingWhatsAppInstance(
   shop: TenantShop | null | undefined,
   barberId?: string | null,
@@ -1298,12 +1234,6 @@ export function resolveBookingWhatsAppInstance(
   };
 }
 
-/**
- * Randevu onay, iptal ve hatırlatma mesajlarını otomatik retry + usta hattından dükkan ana hattına
- * güvenli fallback korumasıyla gönderir:
- * - Ustanın özel `whatsappInstance` hattı bağlı değilse veya hata verirse detaylı şekilde loglar
- *   ve sessizce düşmek yerine dükkanın ana `whatsappInstanceName` hattından göndermeyi dener.
- */
 export async function sendBookingWhatsAppWithFallback(params: {
   shop: TenantShop | null | undefined;
   barberId?: string | null;
@@ -1336,7 +1266,6 @@ export async function sendBookingWhatsAppWithFallback(params: {
     };
   }
 
-  // Senaryo 1: Gönderim doğrudan dükkanın ana hattından yapılıyorsa (2 kez otomatik retry ile gönder)
   if (resolved.source !== "barber") {
     return sendEvolutionMessage(
       resolved.instanceName,
@@ -1346,11 +1275,9 @@ export async function sendBookingWhatsAppWithFallback(params: {
     );
   }
 
-  // Senaryo 2: Ustanın özel whatsappInstance hattı tanımlıysa
   const barberInstance = resolved.instanceName;
   const fallbackInstance = resolved.fallbackInstanceName;
 
-  // Önce 1. denemeyi usta hattından hızlıca yap (bağlıysa ekstra durum sorgusu gecikmesi olmadan anında gider)
   const firstTry = await sendEvolutionMessage(
     barberInstance,
     params.toPhone,
@@ -1362,7 +1289,6 @@ export async function sendBookingWhatsAppWithFallback(params: {
     return firstTry;
   }
 
-  // Güvenlik kilidi, geçersiz telefon, boş metin veya müşterinin numarası WhatsApp'ta kayıtlı değilse fallback gereksizdir
   if (
     firstTry.blocked ||
     firstTry.skipped ||
@@ -1374,17 +1300,16 @@ export async function sendBookingWhatsAppWithFallback(params: {
   let primaryFinalResult = firstTry;
   let barberDisconnectedState: string | null = null;
 
-  // Geçici olabilecek bir hata alındıysa (timeout / 429 / 5xx) ustanın hattı gerçekten bağlı mı ("open") kontrol et
   if (isRetryableEvolutionStatus(firstTry.status)) {
     const barberStatus = await getInstanceStatus(barberInstance);
     if (barberStatus.connected) {
-      // Usta hattı açık, geçici ağ/yoğunluk hatası -> 1.5 - 2 sn bekleyerek 2 kez daha usta hattında retry yap
-      await sleepEvolution(1600);
+      // Usta hattı açık, geçici ağ/yoğunluk hatası -> 2.5 sn bekleyip sadece 1 kez daha dene
+      await sleepEvolution(2500);
       const retryRes = await sendEvolutionMessage(
         barberInstance,
         params.toPhone,
         params.text,
-        { maxRetries: 1 } // 2. deneme + gerekirse 2000ms bekleyip 3. deneme = toplam 3 deneme
+        { maxRetries: 0 }
       );
       if (retryRes.ok) {
         return {
@@ -1400,7 +1325,6 @@ export async function sendBookingWhatsAppWithFallback(params: {
       barberDisconnectedState = barberStatus.state || "disconnected";
     }
   } else {
-    // HTTP 400 / 404 vb. -> Usta instance'ı bağlı değil veya silinmiş
     barberDisconnectedState = `http_${firstTry.status || "error"}`;
   }
 
@@ -1416,7 +1340,6 @@ export async function sendBookingWhatsAppWithFallback(params: {
     } -> Hata: ${primaryErrDetail}`
   );
 
-  // Dükkanın ana WhatsApp hattına (whatsappInstanceName) güvenli fallback
   if (!fallbackInstance) {
     console.error(
       `[Evolution Fallback Unavailable - ${label}] shop=${shop.slug}: Usta hattı (${barberInstance}) başarısız oldu ve dükkanda tanımlı ayrı bir ana whatsappInstanceName bulunamadı.`
@@ -1428,7 +1351,6 @@ export async function sendBookingWhatsAppWithFallback(params: {
     };
   }
 
-  // Ana hat dükkanda aktif mi veya Evolution üzerinde açık ("open") durumda mı kontrol et
   let canUseShopFallback = isShopMainWhatsAppEnabled(shop);
   if (!canUseShopFallback) {
     const mainStatus = await getInstanceStatus(fallbackInstance);
@@ -1477,11 +1399,6 @@ export async function sendBookingWhatsAppWithFallback(params: {
   };
 }
 
-/**
- * Hem Super Admin (`x-super-admin-pin`) hem de ilgili dükkanın admin paneli (`x-shop-admin-pin`)
- * için Supabase global_state doğrulaması yapar.
- * Dükkan admin PIN'i yalnızca kendi `shopId`'si ile eşleşirse yetki verir.
- */
 export async function loadAuthorizedShopOrSuperAdminState(
   request: Request,
   shopId: string

@@ -22,9 +22,6 @@ import {
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-// Sunucu tarafında (in-memory) gönderilen randevu ID'lerini en az 3 saat tutan önbellek (120 dk penceresini de kapsar).
-// Veritabanı gecikmesi, eşzamanlı cron tetiklenmesi veya eski state yazılması durumunda
-// aynı randevuya asla ikinci kez hatırlatma gönderilmemesini garanti eder.
 const REMINDER_MEMORY_TTL_MS = 3 * 60 * 60 * 1000; // 3 saat
 const MIN_REMAINING_MINUTES = 5; // Randevuya 5 dk veya daha az kala gereksiz geç hatırlatma gönderme
 const MIN_CREATION_AGE_MINUTES = 5; // Online randevuda ilk onay mesajından hemen sonra üst üste çift mesajı önle
@@ -82,10 +79,6 @@ interface TurkeyClock {
   trAsUtcMs: number;
 }
 
-/**
- * Sunucu hangi saat diliminde (UTC vb.) çalışırsa çalışsın
- * kesin Europe/Istanbul (UTC+3) duvar saatini döndürür.
- */
 function getTurkeyClock(now: Date = new Date()): TurkeyClock {
   try {
     const parts = new Intl.DateTimeFormat("en-US", {
@@ -129,7 +122,6 @@ function getTurkeyClock(now: Date = new Date()): TurkeyClock {
       trAsUtcMs,
     };
   } catch {
-    // Fallback: Türkiye kalıcı UTC+3
     const shifted = new Date(now.getTime() + 3 * 60 * 60 * 1000);
     const year = shifted.getUTCFullYear();
     const month = shifted.getUTCMonth() + 1;
@@ -180,10 +172,6 @@ function parseTimeParts(
   return { hour, minute };
 }
 
-/**
- * Randevu tarih/saatini Europe/Istanbul saat diliminde mevcut TR saatiyle karşılaştırır
- * ve kalan dakikayı döndürür (gece yarısı geçişleri dahil).
- */
 function getRemainingMinutesUntilAppointment(
   aptIso: string,
   aptTime: { hour: number; minute: number },
@@ -198,10 +186,6 @@ function getRemainingMinutesUntilAppointment(
   return (aptTrAsUtcMs - clock.trAsUtcMs) / 60000;
 }
 
-/**
- * Randevu oluşturulma zamanını (ms) `createdAtMs` alanından veya ID'den ("apt-1733..." / "apt-1733...-abcd") çıkarır.
- * Mevcut app_state şemasını değiştirmeden son dakika randevularını tespit eder.
- */
 function extractAppointmentCreatedAtMs(apt: Appointment): number | null {
   if (
     typeof apt.createdAtMs === "number" &&
@@ -366,6 +350,8 @@ async function runEvolutionReminderScan() {
     error: string;
   }[] = [];
 
+  const brokenInstances = new Set<string>();
+
   for (const shop of shops) {
     if (
       !shop ||
@@ -376,7 +362,6 @@ async function runEvolutionReminderScan() {
       continue;
     }
 
-    // Dükkanın ana WhatsApp hattı VEYA herhangi bir ustanın özel whatsappInstance'ı yoksa sessizce atla
     const shopMainInstance = (
       shop.whatsappInstanceName ||
       shop.shopSettings?.whatsappInstanceName ||
@@ -394,7 +379,6 @@ async function runEvolutionReminderScan() {
     }
 
     const shopReminderMinutes = resolveShopReminderMinutes(shop);
-    // Dükkanın reminderMinutes değeri 0 (Kapalı) ise randevularını atla
     if (shopReminderMinutes <= 0) {
       continue;
     }
@@ -452,8 +436,6 @@ async function runEvolutionReminderScan() {
         continue;
       }
 
-      // Kaçırmaz mantık: Hatırlatma zamanı gelmiş veya geçmiş (<= shopReminderMinutes)
-      // ama randevu saati henüz dolmamış (> 0) randevuları yakala.
       if (remainingMinutes <= 0) {
         recordSkip("past_appointment");
         continue;
@@ -464,13 +446,11 @@ async function runEvolutionReminderScan() {
         continue;
       }
 
-      // Son dakika randevularında (<= 5 dk kala) gereksiz geç hatırlatmayı önle
       if (remainingMinutes <= MIN_REMAINING_MINUTES) {
         recordSkip("within_5min_of_start");
         continue;
       }
 
-      // Online randevu az önce oluşturulduysa (< 5 dk), ilk onay mesajıyla üst üste çift mesajı önle
       const createdAtMs = extractAppointmentCreatedAtMs(apt);
       if (
         createdAtMs !== null &&
@@ -487,7 +467,6 @@ async function runEvolutionReminderScan() {
         continue;
       }
 
-      // Randevunun atandığı ustanın kendi whatsappInstance'ı varsa ondan, yoksa dükkan ana hattından gönder
       const resolvedWa = resolveBookingWhatsAppInstance(
         shop,
         apt.barberId,
@@ -499,8 +478,12 @@ async function runEvolutionReminderScan() {
         continue;
       }
 
+      if (brokenInstances.has(aptInstanceName)) {
+        recordSkip("instance_failed_in_this_run");
+        continue;
+      }
+
       const cacheKey = getReminderCacheKey(shop.slug, apt.id);
-      // Eşzamanlı ikinci bir cron isteğinin aynı randevuyu göndermesini engellemek için hemen işaretle
       sentReminderIds.set(cacheKey, Date.now());
 
       const reminderMessage = renderReminderTemplate(shopReminderTemplate, {
@@ -522,9 +505,9 @@ async function runEvolutionReminderScan() {
       const effectiveInstanceName = evoResult.instanceName || aptInstanceName;
 
       if (!evoResult.ok) {
-        // Güvenlik kilidi engellediyse veya numara WhatsApp'ta kayıtlı değilse tekrar denemesin;
-        // ağ/bağlantı hatasıysa bir sonraki döngüde deneyebilsin
         if (!evoResult.blocked && !evoResult.phoneNotOnWhatsApp) {
+          brokenInstances.add(effectiveInstanceName);
+          brokenInstances.add(aptInstanceName);
           sentReminderIds.delete(cacheKey);
         }
         failedAppointments.push({
@@ -563,8 +546,6 @@ async function runEvolutionReminderScan() {
     }
   }
 
-  // En az 1 randevuya hatırlatma gönderildiyse mükerrer gönderimi engellemek için Supabase'e CAS korumalı kaydet.
-  // Eşzamanlı yeni randevu veya dükkan ayarlarını ASLA ezmez!
   let dbPersisted = true;
   if (newlySentMap.size > 0) {
     const casOutcome = await withServerAppStateLock(() =>
